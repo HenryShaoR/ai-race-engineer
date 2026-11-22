@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     db_path = args.db or cfg.db.path
 
     registry = default_registry()
-    profile = registry.resolve(game_id)
+    profile = registry.get(game_id)
     decoder = profile.build_decoder()
 
     conn = connect_db(db_path, busy_timeout_ms=cfg.db.busy_timeout_ms)

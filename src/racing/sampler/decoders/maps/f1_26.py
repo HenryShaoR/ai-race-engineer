@@ -7,10 +7,7 @@ from typing import Any, Callable, Mapping
 
 from racing.common.canonical import CanonicalFrame, OwnCarState
 from racing.sampler.buffers.base import RawSnapshot
-from racing.sampler.decoders.maps.f1_25 import (
-    F125Spec,
-    F1_HEADER_STRUCT,
-)
+from racing.sampler.decoders.maps.f1_25 import F125Spec
 
 PACKET_CAR_TELEMETRY_2 = 16
 

@@ -10,9 +10,9 @@ from racing.sampler.buffers.base import TelemetryBuffer
 from racing.sampler.buffers.udp import UdpBuffer
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.maps.f1 import (
-    build_f1_25_decoder,
-    build_f1_26_decoder,
-    build_f1_auto_decoder,
+    F1AutoDecoder,
+    F1_25_SPEC,
+    F1_26_SPEC,
     classify_f1_packet,
 )
 
@@ -44,18 +44,14 @@ class GameRegistry:
     def list_games(self) -> list[str]:
         return sorted(self._profiles)
 
-    def resolve(self, game_id: str) -> GameProfile:
-        """Resolve a registered game_id to its GameProfile."""
-        return self.get(game_id)
-
 
 def default_registry() -> GameRegistry:
     """Build the default GameRegistry populated with Phase 1 games."""
     registry = GameRegistry()
     for game_id, decoder_fn in (
-        ("f1", build_f1_auto_decoder),
-        ("f1_25", build_f1_25_decoder),
-        ("f1_26", build_f1_26_decoder),
+        ("f1", F1AutoDecoder),
+        ("f1_25", F1_25_SPEC.build_decoder),
+        ("f1_26", F1_26_SPEC.build_decoder),
     ):
         registry.register(
             GameProfile(
