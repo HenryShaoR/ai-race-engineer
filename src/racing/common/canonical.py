@@ -238,6 +238,9 @@ class OwnCarState:
     last_lap_time_ms: int | None = None
     best_lap_time_ms: int | None = None
     sector: int | None = None
+    sector1_time_ms: int | None = None
+    sector2_time_ms: int | None = None
+    current_lap_invalid: bool | None = None
     lap_distance_m: float | None = None
     speed_kph: float | None = None
     gear: int | None = None

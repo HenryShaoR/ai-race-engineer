@@ -1,0 +1,241 @@
+"""Data-driven FieldMapDecoder with automatic capabilities, incremental decode, and sanity checks."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import dataclass
+from typing import Any, Callable, Iterable, Mapping
+
+from racing.common.canonical import (
+    CanonicalFrame,
+    FlagsState,
+    FuelState,
+    NativeEvent,
+    OwnCarState,
+    Provenance,
+    SessionState,
+    StandingsState,
+    TyresState,
+    WeatherState,
+)
+from racing.sampler.buffers.base import RawEvent, RawSnapshot
+from racing.sampler.decoders.base import ALL_CANONICAL_FIELDS, GameDecoder
+
+ExtractorFn = Callable[[bytes, Mapping[str, Any]], Any]
+TransformFn = Callable[[Any], Any]
+EventDecoderFn = Callable[[RawEvent], NativeEvent | None]
+OverrideFn = Callable[[RawSnapshot, CanonicalFrame, set[str]], None]
+
+
+@dataclass(frozen=True)
+class FieldSpec:
+    """Mapping from one canonical field path to a transport channel extractor and bounds."""
+
+    channel: str
+    extractor: ExtractorFn
+    transform: TransformFn | None = None
+    min_val: float | None = None
+    max_val: float | None = None
+
+
+def _ensure_domain(frame: CanonicalFrame, domain: str, game_id: str) -> Any:
+    current = getattr(frame, domain)
+    if current is not None:
+        return current
+    factories: dict[str, Callable[[], Any]] = {
+        "session": lambda: SessionState(game_id=game_id, session_uid=""),
+        "standings": StandingsState,
+        "own_car": OwnCarState,
+        "fuel": FuelState,
+        "tyres": TyresState,
+        "weather": WeatherState,
+        "flags": FlagsState,
+    }
+    created = factories[domain]()
+    setattr(frame, domain, created)
+    return created
+
+
+def _get_field_path(frame: CanonicalFrame, path: str) -> Any:
+    obj: Any = frame
+    for part in path.split("."):
+        if obj is None:
+            return None
+        obj = getattr(obj, part)
+    return obj
+
+
+def _set_field_path(frame: CanonicalFrame, path: str, value: Any, game_id: str) -> None:
+    parts = path.split(".")
+    target = _ensure_domain(frame, parts[0], game_id)
+    for part in parts[1:-1]:
+        target = getattr(target, part)
+    setattr(target, parts[-1], value)
+
+
+def _within_bounds(value: Any, spec: FieldSpec) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return True
+    if spec.min_val is not None and value < spec.min_val:
+        return False
+    if spec.max_val is not None and value > spec.max_val:
+        return False
+    return True
+
+
+class FieldMapDecoder(GameDecoder):
+    """Generic decoder driven by a per-game field map, incremental sequence tracking, and sanity checks."""
+
+    def __init__(
+        self,
+        *,
+        game_id: str,
+        field_map: Mapping[str, FieldSpec],
+        all_fields: Iterable[str] = ALL_CANONICAL_FIELDS,
+        event_decoder: EventDecoderFn | None = None,
+        overrides: Iterable[OverrideFn] = (),
+        override_channels: Mapping[str, tuple[str, ...]] | None = None,
+        native_override_fields: Iterable[str] = (),
+        extra_channels: Iterable[str] = (),
+    ) -> None:
+        self.game_id = game_id
+        self.field_map = dict(field_map)
+        self._all_fields = tuple(all_fields)
+        self._event_decoder = event_decoder
+        self._overrides = list(overrides)
+        self._override_channels = dict(override_channels or {})
+        self._native_override_fields = set(native_override_fields)
+        self._extra_channels = set(extra_channels)
+
+        self._channel_fields: dict[str, list[tuple[str, FieldSpec]]] = {}
+        for field_path, spec in self.field_map.items():
+            self._channel_fields.setdefault(spec.channel, []).append((field_path, spec))
+
+        self._capabilities = self._compute_capabilities()
+        self._last_seq: dict[str, int] = {}
+        self._parsed_cache: dict[str, Any] = {}
+        self._cached_frame: CanonicalFrame | None = None
+        self._last_session_uid: str | None = None
+
+    @property
+    def last_seq(self) -> dict[str, int]:
+        """Return the last decoded sequence number per slot channel."""
+        return dict(self._last_seq)
+
+    def capabilities(self) -> dict[str, Provenance]:
+        return dict(self._capabilities)
+
+    def decode(self, raw: RawSnapshot) -> CanonicalFrame:
+        changed_channels: set[str] = set()
+        for channel, slot in raw.slots.items():
+            if self._last_seq.get(channel) != slot.seq:
+                changed_channels.add(channel)
+
+        if self._cached_frame is None:
+            frame = CanonicalFrame(
+                timestamp_s=raw.timestamp_s,
+                provenance=dict(self._capabilities),
+            )
+        else:
+            frame = deepcopy(self._cached_frame)
+            frame.timestamp_s = raw.timestamp_s
+            frame.native_events = []
+
+        for channel in changed_channels:
+            slot = raw.slots[channel]
+            self._last_seq[channel] = slot.seq
+            self._decode_channel_fields(frame, channel, slot.data, slot.timestamp_s)
+
+        if changed_channels and self._overrides:
+            for override in self._overrides:
+                override(raw, frame, changed_channels)
+            for domain, channels in self._override_channels.items():
+                timestamps = [
+                    raw.slots[ch].timestamp_s
+                    for ch in channels
+                    if ch in raw.slots and ch in changed_channels
+                ]
+                if timestamps:
+                    frame.freshness[domain] = max(
+                        frame.freshness.get(domain, 0.0), max(timestamps)
+                    )
+
+        self._apply_sanity_checks(frame)
+        self._decode_events(raw, frame)
+
+        self._cached_frame = deepcopy(frame)
+        return frame
+
+    def _compute_capabilities(self) -> dict[str, Provenance]:
+        native_fields = set(self.field_map.keys()) | self._native_override_fields
+        caps: dict[str, Provenance] = {}
+        for field_path in self._all_fields:
+            caps[field_path] = (
+                Provenance.NATIVE if field_path in native_fields else Provenance.UNAVAILABLE
+            )
+        for field_path in native_fields:
+            caps.setdefault(field_path, Provenance.NATIVE)
+        return caps
+
+    def _decode_channel_fields(
+        self,
+        frame: CanonicalFrame,
+        channel: str,
+        payload: bytes,
+        slot_ts: float,
+    ) -> None:
+        field_entries = self._channel_fields.get(channel, [])
+        if not field_entries:
+            return
+        updated_domains: set[str] = set()
+        for field_path, spec in field_entries:
+            try:
+                value = spec.extractor(payload, self._parsed_cache)
+                if value is not None and spec.transform is not None:
+                    value = spec.transform(value)
+            except Exception:
+                continue
+            if value is None or not _within_bounds(value, spec):
+                continue
+            _set_field_path(frame, field_path, value, self.game_id)
+            updated_domains.add(field_path.split(".")[0])
+
+        for domain in updated_domains:
+            frame.freshness[domain] = max(frame.freshness.get(domain, 0.0), slot_ts)
+
+    def _apply_sanity_checks(self, frame: CanonicalFrame) -> None:
+        curr_uid = frame.session.session_uid if frame.session is not None else None
+        prev = self._cached_frame
+
+        if curr_uid and curr_uid != self._last_session_uid:
+            self._last_session_uid = curr_uid
+            return
+
+        if prev is None:
+            return
+
+        if frame.own_car is not None and prev.own_car is not None:
+            prev_lap = prev.own_car.current_lap
+            curr_lap = frame.own_car.current_lap
+            if prev_lap is not None and curr_lap is not None and curr_lap < prev_lap:
+                frame.own_car.current_lap = prev_lap
+
+        if frame.fuel is not None and prev.fuel is not None:
+            prev_fuel = prev.fuel.fuel_in_tank_kg
+            curr_fuel = frame.fuel.fuel_in_tank_kg
+            in_pits = frame.own_car.in_pits if frame.own_car is not None else None
+            if (
+                prev_fuel is not None
+                and curr_fuel is not None
+                and in_pits is False
+                and curr_fuel > prev_fuel + 0.05
+            ):
+                frame.fuel.fuel_in_tank_kg = prev_fuel
+
+    def _decode_events(self, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        if self._event_decoder is None:
+            return
+        for raw_evt in raw.events:
+            decoded = self._event_decoder(raw_evt)
+            if decoded is not None:
+                frame.native_events.append(decoded)
