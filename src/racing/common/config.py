@@ -21,7 +21,7 @@ class DatabaseConfig:
 class SamplerConfig:
     """Sampler loop and transport configuration."""
 
-    game_id: str = "auto"
+    game_id: str = "f1"
     tick_hz: float = 20.0
     udp_host: str = "127.0.0.1"
     udp_port: int = 20777
@@ -67,7 +67,7 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     busy_timeout = int(
         os.environ.get("RACING_BUSY_TIMEOUT_MS") or db_data.get("busy_timeout_ms", 5000)
     )
-    game_id = str(os.environ.get("RACING_GAME_ID") or sampler_data.get("game_id", "auto"))
+    game_id = str(os.environ.get("RACING_GAME_ID") or sampler_data.get("game_id", "f1"))
     tick_hz = float(os.environ.get("RACING_TICK_HZ") or sampler_data.get("tick_hz", 20.0))
     udp_host = str(os.environ.get("RACING_UDP_HOST") or sampler_data.get("udp_host", "127.0.0.1"))
     udp_port = int(os.environ.get("RACING_UDP_PORT") or sampler_data.get("udp_port", 20777))

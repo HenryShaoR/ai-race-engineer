@@ -65,6 +65,14 @@ class FakeClock:
 
 class ConfigAndLoggingTests(unittest.TestCase):
     def test_load_default_and_toml_and_env_overrides(self) -> None:
+        prev_default_env = os.environ.pop("RACING_GAME_ID", None)
+        try:
+            default_cfg = load_config()
+            self.assertEqual(default_cfg.sampler.game_id, "f1")
+        finally:
+            if prev_default_env is not None:
+                os.environ["RACING_GAME_ID"] = prev_default_env
+
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "racing.toml"
             cfg_path.write_text(
@@ -234,7 +242,7 @@ class DatabaseTests(unittest.TestCase):
                 self.assertEqual(str(mode).lower(), "wal")
 
                 first_run = apply_migrations(conn)
-                self.assertEqual(first_run, [1])
+                self.assertEqual(first_run, [1, 2])
                 second_run = apply_migrations(conn)
                 self.assertEqual(second_run, [])
 

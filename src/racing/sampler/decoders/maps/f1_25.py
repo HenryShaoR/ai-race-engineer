@@ -17,7 +17,7 @@ from racing.common.canonical import (
     StandingsState,
 )
 from racing.sampler.buffers.base import RawEvent, RawSnapshot
-from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
+from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec, SlotTiming
 
 MAX_MARSHAL_ZONES = 21
 MAX_WEATHER_SAMPLES = 64
@@ -352,6 +352,12 @@ class F125Spec:
             return {"vehicle_index": int(details[0]), "reason": int(details[1])}
         if code == "COLL" and len(details) >= 2:
             return {"vehicle1_index": int(details[0]), "vehicle2_index": int(details[1])}
+        if code == "FLBK" and len(details) >= 8:
+            fb_frame, fb_time = struct.unpack_from("<If", details, 0)
+            return {
+                "flashback_frame_identifier": int(fb_frame),
+                "flashback_session_time_s": float(fb_time),
+            }
         return {}
 
     def decode_event(self, raw_event: RawEvent) -> NativeEvent | None:
@@ -690,6 +696,18 @@ class F125Spec:
             "standings.entries",
         )
 
+    def extract_slot_timing(self, _channel: str, payload: bytes) -> SlotTiming | None:
+        """Extract simulation timestamp and frame counters from an F1 packet header."""
+        if len(payload) < F1_HEADER_STRUCT.size:
+            return None
+        hdr = parse_f1_header(payload)
+        return SlotTiming(
+            session_uid=str(hdr.session_uid) if hdr.session_uid else None,
+            game_time_s=float(hdr.session_time),
+            frame_id=int(hdr.frame_identifier),
+            overall_frame_id=int(hdr.overall_frame_identifier),
+        )
+
     def build_decoder(self) -> FieldMapDecoder:
         """Build a FieldMapDecoder configured for this F1 specification."""
         return FieldMapDecoder(
@@ -699,6 +717,7 @@ class F125Spec:
             overrides=self.overrides(),
             override_channels=self.override_channels(),
             native_override_fields=self.native_override_fields(),
+            slot_timing_extractor=self.extract_slot_timing,
         )
 
     # ------------------------------------------------------------------

@@ -7,7 +7,10 @@ import io
 import json
 from pathlib import Path
 import socket
+import struct
 import tempfile
+import threading
+import time
 import unittest
 
 from racing.common.canonical import (
@@ -23,14 +26,16 @@ from racing.common.canonical import (
 )
 from racing.common.db import apply_migrations, connect_db
 from racing.devtools.inspect_db import inspect_database, main as inspect_db_cli
+from racing.devtools.record import record_udp
 from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot
-from racing.sampler.buffers.replay import RecordingWriter, ReplayBuffer
+from racing.sampler.buffers.replay import RecordType, RecordingReader, RecordingWriter, ReplayBuffer
 from racing.sampler.buffers.udp import UdpBuffer
 from racing.sampler.context import ContextTracker
 from racing.sampler.decoders.maps.f1 import (
     F1_25_SPEC,
     F1_26_SPEC,
     F1_FIELD_MAP,
+    F1_HEADER_STRUCT,
     build_f1_26_decoder,
     build_f1_decoder,
     classify_f1_packet,
@@ -902,6 +907,547 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             self.assertIn(f"[session={sid2}] lap=1 time_ms=79500", stdout_text)
             self.assertIn(f"[session={sid2}] race_finished", stdout_text)
             self.assertNotIn(f"[session={sid1}]", stdout_text)
+
+    def test_f1_decodes_flbk_event_details(self) -> None:
+        raw_evt = RawEvent(
+            channel="f1.event",
+            data=F1_26_SPEC.pack_event_packet("FLBK", struct.pack("<If", 1234, 56.75)),
+            timestamp_s=12.0,
+            seq=1,
+        )
+        decoded = F1_26_SPEC.decode_event(raw_evt)
+        self.assertIsNotNone(decoded)
+        assert decoded is not None
+        self.assertEqual(decoded.code, "FLBK")
+        self.assertEqual(decoded.payload["flashback_frame_identifier"], 1234)
+        self.assertAlmostEqual(decoded.payload["flashback_session_time_s"], 56.75, places=5)
+
+    def test_record_udp_auto_classifies_f1_26_packets_and_flbk_events(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            rec_path = Path(tmp) / "f1_26_capture.rec"
+            probe_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            probe_sock.bind(("127.0.0.1", 0))
+            port = probe_sock.getsockname()[1]
+            probe_sock.close()
+
+            pkts = _sample_f1_packets(session_uid=9090, lap=2)
+            flbk_pkt = F1_26_SPEC.pack_event_packet("FLBK", struct.pack("<If", 1234, 56.75), session_uid=9090)
+
+            def send_packets() -> None:
+                time.sleep(0.05)
+                sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                try:
+                    sender.sendto(pkts["f1.session"], ("127.0.0.1", port))
+                    sender.sendto(pkts["f1.lap_data"], ("127.0.0.1", port))
+                    sender.sendto(flbk_pkt, ("127.0.0.1", port))
+                finally:
+                    sender.close()
+
+            thread = threading.Thread(target=send_packets, daemon=True)
+            thread.start()
+            count = record_udp(
+                port=port,
+                output_path=rec_path,
+                game_id="f1_26",
+                host="127.0.0.1",
+                duration_s=2.0,
+                max_packets=3,
+            )
+            thread.join(timeout=2.0)
+
+            self.assertEqual(count, 3)
+            header, records = RecordingReader(rec_path).read_all()
+            self.assertEqual(header.game_id, "f1_26")
+            self.assertEqual([(r.record_type, r.channel) for r in records], [
+                (RecordType.SLOT, "f1.session"),
+                (RecordType.SLOT, "f1.lap_data"),
+                (RecordType.EVENT, "f1.event"),
+            ])
+
+    def test_f1_game_alias_auto_detects_25_and_26_and_auto_removed(self) -> None:
+        reg = default_registry()
+        with self.assertRaises(KeyError):
+            reg.resolve("auto")
+
+        decoder = reg.resolve("f1").build_decoder()
+        self.assertEqual(decoder.game_id, "f1")
+        self.assertIsNone(decoder.active_spec_year)
+
+        # Decode F1 25 packets -> switches dynamically to f1_25
+        pkts_25 = _sample_f1_packets(session_uid=202501, lap=2, speed_kph=275)
+        slots_25 = {
+            ch: RawSlot(ch, payload, 1.0, idx + 1)
+            for idx, (ch, payload) in enumerate(pkts_25.items())
+        }
+        frame25 = decoder.decode(RawSnapshot(1.0, slots_25))
+        self.assertEqual(decoder.game_id, "f1_25")
+        self.assertEqual(decoder.active_spec_year, 2025)
+        self.assertIsNotNone(frame25.session)
+        assert frame25.session is not None
+        self.assertEqual(frame25.session.game_id, "f1_25")
+        self.assertEqual(frame25.own_car.speed_kph, 275.0)
+
+        # Simulate F1 25 2026 Season Pack (packet_format=2026, game_year=25) mixed with stale 2025 slots
+        def with_game_year_25(payload: bytes) -> bytes:
+            buf = bytearray(payload)
+            buf[2] = 25
+            return bytes(buf)
+
+        pkts_26 = {
+            "f1.session": with_game_year_25(
+                F1_26_SPEC.pack_session_packet(session_uid=202699, track_id=42, session_type=15)
+            ),
+            "f1.lap_data": with_game_year_25(
+                F1_26_SPEC.pack_lap_data_packet(
+                    session_uid=202699,
+                    player_car_index=0,
+                    cars={0: {"position": 1, "current_lap": 3}},
+                )
+            ),
+            "f1.car_telemetry": with_game_year_25(
+                F1_26_SPEC.pack_car_telemetry_packet(
+                    session_uid=202699,
+                    player_car_index=0,
+                    cars={0: {"speed_kph": 334, "gear": 8, "rpm": 12000}},
+                )
+            ),
+            "f1.car_telemetry_2": with_game_year_25(
+                F1_26_SPEC.pack_car_telemetry2_packet(
+                    session_uid=202699,
+                    player_car_index=0,
+                    cars={0: {"regulations_2026": True, "overtake_available": True}},
+                )
+            ),
+        }
+        mixed_slots = dict(slots_25)
+        for idx, (ch, payload) in enumerate(pkts_26.items()):
+            mixed_slots[ch] = RawSlot(ch, payload, 2.0, 20 + idx)
+
+        frame26 = decoder.decode(RawSnapshot(2.0, mixed_slots))
+        self.assertEqual(decoder.game_id, "f1_26")
+        self.assertEqual(decoder.active_spec_year, 2026)
+        self.assertIsNotNone(frame26.session)
+        assert frame26.session is not None
+        self.assertEqual(frame26.session.game_id, "f1_26")
+        self.assertEqual(frame26.session.track_name, "Madrid")
+        self.assertEqual(frame26.own_car.speed_kph, 334.0)
+
+        # End-to-end Sampler using profile 'f1' persists resolved game_id ('f1_26') in sessions & heartbeat
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "f1_alias.db"
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+            buf = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
+            buf.open()
+            try:
+                for payload in pkts_26.values():
+                    buf.ingest_datagram(payload, timestamp_s=1700000500.0)
+                sampler = Sampler(
+                    buffer=buf,
+                    decoder=reg.resolve("f1").build_decoder(),
+                    conn=conn,
+                    clock=lambda: 1700000500.0,
+                )
+                sampler.tick()
+            finally:
+                buf.close()
+                conn.close()
+
+            summary = inspect_database(db_path)
+            self.assertEqual(len(summary["sessions"]), 1)
+            self.assertEqual(summary["sessions"][0]["game_id"], "f1_26")
+            self.assertIsNotNone(summary["heartbeat"])
+            self.assertEqual(summary["heartbeat"]["game_id"], "f1_26")
+
+    def test_rewind_across_lap_boundary_truncates_future_and_rerecords_lap(self) -> None:
+        def _patch_hdr(
+            payload: bytes,
+            *,
+            session_time: float,
+            frame_identifier: int,
+            overall_frame_identifier: int,
+        ) -> bytes:
+            hdr = parse_f1_header(payload)
+            return (
+                F1_HEADER_STRUCT.pack(
+                    hdr.packet_format,
+                    hdr.game_year,
+                    hdr.game_major,
+                    hdr.game_minor,
+                    hdr.packet_version,
+                    hdr.packet_id,
+                    hdr.session_uid,
+                    float(session_time),
+                    int(frame_identifier),
+                    int(overall_frame_identifier),
+                    hdr.player_car_index,
+                    hdr.secondary_player_car_index,
+                )
+                + payload[F1_HEADER_STRUCT.size :]
+            )
+
+        def _f1_26_tick_packets(
+            *,
+            session_uid: int,
+            session_time: float,
+            frame_id: int,
+            overall_id: int,
+            lap: int,
+            last_lap_ms: int,
+            sector: int = 0,
+            s1_ms: int = 0,
+            s2_ms: int = 0,
+            fuel_kg: float = 11.0,
+            fuel_rem_laps: float = 6.0,
+            fl_wing: int = 0,
+        ) -> dict[str, bytes]:
+            raw = {
+                "f1.session": F1_26_SPEC.pack_session_packet(
+                    session_uid=session_uid,
+                    track_id=21,
+                    session_type=15,
+                    total_laps=5,
+                    track_length_m=4909,
+                ),
+                "f1.lap_data": F1_26_SPEC.pack_lap_data_packet(
+                    session_uid=session_uid,
+                    cars={
+                        0: {
+                            "position": 1,
+                            "current_lap": lap,
+                            "last_lap_ms": last_lap_ms,
+                            "sector": sector,
+                            "sector1_ms": s1_ms,
+                            "sector2_ms": s2_ms,
+                            "lap_distance_m": 2500.0,
+                        }
+                    },
+                ),
+                "f1.car_telemetry": F1_26_SPEC.pack_car_telemetry_packet(
+                    session_uid=session_uid,
+                    cars={0: {"speed_kph": 280, "gear": 7, "rpm": 11500}},
+                ),
+                "f1.car_status": F1_26_SPEC.pack_car_status_packet(
+                    session_uid=session_uid,
+                    cars={
+                        0: {
+                            "fuel_in_tank_kg": fuel_kg,
+                            "fuel_capacity_kg": 110.0,
+                            "fuel_remaining_laps": fuel_rem_laps,
+                            "actual_compound": 16,
+                            "visual_compound": 16,
+                        }
+                    },
+                ),
+                "f1.car_damage": F1_26_SPEC.pack_car_damage_packet(
+                    session_uid=session_uid,
+                    cars={0: {"fl_wing_damage": fl_wing, "fr_wing_damage": 0}},
+                ),
+            }
+            return {
+                ch: _patch_hdr(
+                    payload,
+                    session_time=session_time,
+                    frame_identifier=frame_id,
+                    overall_frame_identifier=overall_id,
+                )
+                for ch, payload in raw.items()
+            }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "rewind.db"
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+            buf = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
+            buf.open()
+            try:
+                now = 1700000600.0
+                sampler = Sampler(
+                    buffer=buf,
+                    decoder=build_f1_26_decoder(),
+                    conn=conn,
+                    sinks=[
+                        CurrentStateSink(min_interval_s=0.0),
+                        SampleSink(min_interval_s=0.0),
+                        LapSink(),
+                        EventSink(rules=[FlagRule(debounce_samples=1), FuelRule(debounce_samples=1)]),
+                    ],
+                    clock=lambda: now,
+                )
+
+                # Tick 1: Lap 1 S3
+                now = 1700000600.0
+                for p in _f1_26_tick_packets(
+                    session_uid=5555,
+                    session_time=75.0,
+                    frame_id=4800,
+                    overall_id=4800,
+                    lap=1,
+                    sector=2,
+                    s1_ms=29021,
+                    s2_ms=27861,
+                    last_lap_ms=0,
+                    fuel_kg=11.0,
+                    fuel_rem_laps=5.5,
+                ).values():
+                    buf.ingest_datagram(p, timestamp_s=now)
+                sampler.tick()
+
+                # Tick 2: Cross finish line into Lap 2 (abandoned lap time 84708)
+                now = 1700000610.0
+                for p in _f1_26_tick_packets(
+                    session_uid=5555,
+                    session_time=84.7,
+                    frame_id=5318,
+                    overall_id=5318,
+                    lap=2,
+                    sector=0,
+                    last_lap_ms=84708,
+                    fuel_kg=10.85,
+                    fuel_rem_laps=4.9,
+                ).values():
+                    buf.ingest_datagram(p, timestamp_s=now)
+                sampler.tick()
+
+                # Tick 3: Front wing damage + PENA event on abandoned Lap 2
+                now = 1700000611.0
+                for p in _f1_26_tick_packets(
+                    session_uid=5555,
+                    session_time=85.5,
+                    frame_id=5370,
+                    overall_id=5370,
+                    lap=2,
+                    sector=0,
+                    last_lap_ms=84708,
+                    fuel_kg=10.80,
+                    fuel_rem_laps=4.8,
+                    fl_wing=100,
+                ).values():
+                    buf.ingest_datagram(p, timestamp_s=now)
+                pena_pkt = _patch_hdr(
+                    F1_26_SPEC.pack_event_packet(
+                        "PENA",
+                        struct.pack("<BBBBBBB", 5, 27, 0, 255, 5, 2, 0),
+                        session_uid=5555,
+                    ),
+                    session_time=85.5,
+                    frame_identifier=5370,
+                    overall_frame_identifier=5370,
+                )
+                buf.ingest_datagram(pena_pkt, timestamp_s=now)
+                sampler.tick()
+
+                pre_summary = inspect_database(db_path)
+                self.assertEqual(len(pre_summary["laps"]), 1)
+                self.assertEqual(pre_summary["laps"][0]["lap_time_ms"], 84708)
+                self.assertTrue(any(ev["type"] == "penalty_issued" for ev in pre_summary["events"]))
+
+                # Tick 4: FLBK event + BUTN countdown event (no slot updates yet)
+                now = 1700000612.0
+                flbk_pkt = _patch_hdr(
+                    F1_26_SPEC.pack_event_packet(
+                        "FLBK",
+                        struct.pack("<If", 5032, 79.924),
+                        session_uid=5555,
+                    ),
+                    session_time=85.6,
+                    frame_identifier=5376,
+                    overall_frame_identifier=5376,
+                )
+                butn_pkt = _patch_hdr(
+                    F1_26_SPEC.pack_event_packet("BUTN", session_uid=5555),
+                    session_time=85.6,
+                    frame_identifier=5032,
+                    overall_frame_identifier=5376,
+                )
+                buf.ingest_datagram(flbk_pkt, timestamp_s=now)
+                buf.ingest_datagram(butn_pkt, timestamp_s=now)
+                sampler.tick()
+
+                # Tick 5: Resumed post-rewind slot burst at st=79.992 (keep telemetry stale to verify stale-slot guard)
+                now = 1700000614.0
+                rewound_pkts = _f1_26_tick_packets(
+                    session_uid=5555,
+                    session_time=79.992,
+                    frame_id=5032,
+                    overall_id=5377,
+                    lap=1,
+                    sector=2,
+                    s1_ms=29021,
+                    s2_ms=27861,
+                    last_lap_ms=0,
+                    fuel_kg=10.99,
+                    fuel_rem_laps=5.2,
+                    fl_wing=0,
+                )
+                for ch, p in rewound_pkts.items():
+                    if ch != "f1.car_telemetry":
+                        buf.ingest_datagram(p, timestamp_s=now)
+                rewound_frame = sampler.tick()
+
+                self.assertIsNotNone(rewound_frame.rewind)
+                assert rewound_frame.rewind is not None
+                self.assertEqual(rewound_frame.rewind.source, "native_event")
+                self.assertAlmostEqual(rewound_frame.rewind.to_game_time_s, 79.992, places=3)
+                assert rewound_frame.own_car is not None
+                self.assertEqual(rewound_frame.own_car.current_lap, 1)
+                self.assertEqual(rewound_frame.own_car.wing_damage_fl_pct, 0.0)
+                # Stale pre-rewind f1.car_telemetry (ovr=5370 < 5377) was excluded
+                self.assertIsNone(rewound_frame.own_car.speed_kph)
+
+                mid_summary = inspect_database(db_path)
+                self.assertEqual(mid_summary["laps"], [])
+                self.assertFalse(any(ev["type"] == "penalty_issued" for ev in mid_summary["events"]))
+                self.assertFalse(any(ev["type"] == "low_fuel" for ev in mid_summary["events"]))
+                self.assertTrue(any(ev["type"] == "flashback" for ev in mid_summary["events"]))
+                max_sample_gt = conn.execute("SELECT MAX(game_time_s) FROM samples").fetchone()[0]
+                self.assertAlmostEqual(max_sample_gt, 79.992, places=3)
+
+                # Tick 6: Drive across finish line again with new Lap 1 time 84463 and re-trigger low_fuel
+                now = 1700000619.0
+                for p in _f1_26_tick_packets(
+                    session_uid=5555,
+                    session_time=84.48,
+                    frame_id=5291,
+                    overall_id=5600,
+                    lap=2,
+                    sector=0,
+                    last_lap_ms=84463,
+                    fuel_kg=10.82,
+                    fuel_rem_laps=4.9,
+                ).values():
+                    buf.ingest_datagram(p, timestamp_s=now)
+                sampler.tick()
+
+                end_summary = inspect_database(db_path)
+                self.assertEqual(len(end_summary["laps"]), 1)
+                lap1 = end_summary["laps"][0]
+                self.assertEqual(lap1["lap_number"], 1)
+                self.assertEqual(lap1["lap_time_ms"], 84463)
+                self.assertEqual(lap1["sector1_ms"], 29021)
+                self.assertEqual(lap1["sector2_ms"], 27861)
+                self.assertEqual(lap1["sector3_ms"], 84463 - 29021 - 27861)
+                self.assertAlmostEqual(lap1["completed_game_time_s"], 84.48, places=2)
+                self.assertTrue(any(ev["type"] == "low_fuel" for ev in end_summary["events"]))
+                self.assertEqual(len(end_summary["sessions"]), 1)
+            finally:
+                buf.close()
+                conn.close()
+
+    def test_clock_regression_fallback_and_cancelled_rewind_ignored(self) -> None:
+        decoder = build_f1_26_decoder()
+
+        def _make_slots(st: float, frm: int, ovr: int, lap: int, fuel_kg: float, seq_base: int) -> dict[str, RawSlot]:
+            lap_pkt = F1_26_SPEC.pack_lap_data_packet(session_uid=7070, cars={0: {"position": 1, "current_lap": lap}})
+            stat_pkt = F1_26_SPEC.pack_car_status_packet(
+                session_uid=7070,
+                cars={0: {"fuel_in_tank_kg": fuel_kg, "fuel_capacity_kg": 110.0, "fuel_remaining_laps": 4.0}},
+            )
+            sess_pkt = F1_26_SPEC.pack_session_packet(session_uid=7070, track_id=21, session_type=15)
+            out: dict[str, RawSlot] = {}
+            for offset, (ch, p) in enumerate([("f1.session", sess_pkt), ("f1.lap_data", lap_pkt), ("f1.car_status", stat_pkt)]):
+                hdr = parse_f1_header(p)
+                patched = (
+                    F1_HEADER_STRUCT.pack(
+                        hdr.packet_format,
+                        hdr.game_year,
+                        hdr.game_major,
+                        hdr.game_minor,
+                        hdr.packet_version,
+                        hdr.packet_id,
+                        hdr.session_uid,
+                        float(st),
+                        int(frm),
+                        int(ovr),
+                        hdr.player_car_index,
+                        hdr.secondary_player_car_index,
+                    )
+                    + p[F1_HEADER_STRUCT.size :]
+                )
+                out[ch] = RawSlot(ch, patched, st, seq_base + offset)
+            return out
+
+        f1 = decoder.decode(RawSnapshot(1.0, _make_slots(183.161, 10546, 13964, lap=3, fuel_kg=9.8, seq_base=1)))
+        self.assertIsNone(f1.rewind)
+
+        # Cancelled rewind jitter (-0.017s) with identical frame_identifier must NOT trigger rewind
+        f2 = decoder.decode(RawSnapshot(2.0, _make_slots(183.144, 10546, 13964, lap=3, fuel_kg=9.8, seq_base=10)))
+        self.assertIsNone(f2.rewind)
+
+        # Dropped FLBK packet: fallback detects large clock regression + frame drop and bypasses sanity clamps
+        f3 = decoder.decode(RawSnapshot(3.0, _make_slots(175.0, 10000, 14000, lap=2, fuel_kg=10.5, seq_base=20)))
+        self.assertIsNotNone(f3.rewind)
+        assert f3.rewind is not None
+        self.assertEqual(f3.rewind.source, "clock_regression")
+        self.assertAlmostEqual(f3.rewind.to_game_time_s, 175.0, places=3)
+        assert f3.own_car is not None
+        assert f3.fuel is not None
+        self.assertEqual(f3.own_car.current_lap, 2)
+        self.assertAlmostEqual(f3.fuel.fuel_in_tank_kg, 10.5, places=3)
+
+    def test_send_event_sets_ended_at_without_false_rewind(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "quit_send.db"
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+            buf = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
+            buf.open()
+            try:
+                now = 1700000700.0
+                sampler = Sampler(buffer=buf, decoder=build_f1_26_decoder(), conn=conn, clock=lambda: now)
+                for ch, payload in _sample_f1_packets(session_uid=6060, lap=2).items():
+                    if ch in ("f1.session", "f1.lap_data"):
+                        hdr = parse_f1_header(payload)
+                        payload = (
+                            F1_HEADER_STRUCT.pack(
+                                2026,
+                                26,
+                                hdr.game_major,
+                                hdr.game_minor,
+                                hdr.packet_version,
+                                hdr.packet_id,
+                                hdr.session_uid,
+                                183.144,
+                                10547,
+                                13965,
+                                hdr.player_car_index,
+                                hdr.secondary_player_car_index,
+                            )
+                            + payload[F1_HEADER_STRUCT.size :]
+                        )
+                        buf.ingest_datagram(payload, timestamp_s=now)
+                sampler.tick()
+                self.assertIsNone(inspect_database(db_path)["sessions"][0]["ended_at"])
+
+                now = 1700000705.0
+                send_raw = F1_26_SPEC.pack_event_packet("SEND", session_uid=6060)
+                send_hdr = parse_f1_header(send_raw)
+                send_patched = (
+                    F1_HEADER_STRUCT.pack(
+                        send_hdr.packet_format,
+                        send_hdr.game_year,
+                        send_hdr.game_major,
+                        send_hdr.game_minor,
+                        send_hdr.packet_version,
+                        send_hdr.packet_id,
+                        send_hdr.session_uid,
+                        183.144,
+                        0,
+                        0,
+                        send_hdr.player_car_index,
+                        send_hdr.secondary_player_car_index,
+                    )
+                    + send_raw[F1_HEADER_STRUCT.size :]
+                )
+                buf.ingest_datagram(send_patched, timestamp_s=now)
+                frame = sampler.tick()
+                self.assertIsNone(frame.rewind)
+
+                summary = inspect_database(db_path)
+                self.assertEqual(summary["sessions"][0]["ended_at"], now)
+            finally:
+                buf.close()
+                conn.close()
 
 
 if __name__ == "__main__":

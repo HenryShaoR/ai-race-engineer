@@ -17,7 +17,7 @@ from racing.sampler.sampler import Sampler
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run the AI Race Engineer telemetry sampler.")
     parser.add_argument("--config", type=Path, default=None, help="Optional TOML/YAML config path")
-    parser.add_argument("--game", default=None, help="Game ID (default from config, e.g. f1)")
+    parser.add_argument("--game", default=None, help="Game ID (default from config, e.g. f1, f1_25, f1_26)")
     parser.add_argument("--db", type=Path, default=None, help="SQLite database path override")
     parser.add_argument("--replay", type=Path, default=None, help="Optional .rec replay file")
     parser.add_argument(

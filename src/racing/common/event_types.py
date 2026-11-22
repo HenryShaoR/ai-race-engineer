@@ -163,6 +163,16 @@ EVENT_CATALOG: dict[str, EventTypeSpec] = {
         required_capabilities=("own_car.drs_allowed",),
         default_ttl_s=15.0,
     ),
+    "flashback": EventTypeSpec(
+        event_type="flashback",
+        description="Simulation timeline rewound via flashback.",
+        priority=3,
+        critical=False,
+        mutable=True,
+        default_subscribed=_session_defaults(race=True, qualifying=True, practice=True),
+        required_capabilities=(),
+        default_ttl_s=15.0,
+    ),
 }
 
 

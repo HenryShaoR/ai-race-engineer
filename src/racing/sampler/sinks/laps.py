@@ -16,7 +16,14 @@ class LapSink(Sink):
         ctx: FrameContext,
         batch: WriteBatch,
     ) -> None:
-        if ctx.session_id is None or not ctx.lap_changed or ctx.completed_lap_number is None:
+        if ctx.session_id is None:
+            return
+        if ctx.rewound and ctx.rewind_to_game_time_s is not None:
+            batch.add(
+                "DELETE FROM laps WHERE session_id = ? AND completed_game_time_s > ?",
+                (ctx.session_id, ctx.rewind_to_game_time_s),
+            )
+        if not ctx.lap_changed or ctx.completed_lap_number is None:
             return
 
         prev = ctx.prev_frame
@@ -55,19 +62,20 @@ class LapSink(Sink):
             INSERT INTO laps (
                 session_id, lap_number, driver_car_index, lap_time_ms,
                 sector1_ms, sector2_ms, sector3_ms, compound,
-                fuel_start_kg, fuel_end_kg, is_valid, recorded_at
+                fuel_start_kg, fuel_end_kg, is_valid, recorded_at, completed_game_time_s
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (session_id, driver_car_index, lap_number) DO UPDATE SET
-                lap_time_ms   = excluded.lap_time_ms,
-                sector1_ms    = excluded.sector1_ms,
-                sector2_ms    = excluded.sector2_ms,
-                sector3_ms    = excluded.sector3_ms,
-                compound      = excluded.compound,
-                fuel_start_kg = excluded.fuel_start_kg,
-                fuel_end_kg   = excluded.fuel_end_kg,
-                is_valid      = excluded.is_valid,
-                recorded_at   = excluded.recorded_at
+                lap_time_ms           = excluded.lap_time_ms,
+                sector1_ms            = excluded.sector1_ms,
+                sector2_ms            = excluded.sector2_ms,
+                sector3_ms            = excluded.sector3_ms,
+                compound              = excluded.compound,
+                fuel_start_kg         = excluded.fuel_start_kg,
+                fuel_end_kg           = excluded.fuel_end_kg,
+                is_valid              = excluded.is_valid,
+                recorded_at           = excluded.recorded_at,
+                completed_game_time_s = excluded.completed_game_time_s
             """,
             (
                 ctx.session_id,
@@ -82,5 +90,6 @@ class LapSink(Sink):
                 fuel_end,
                 is_valid,
                 frame.timestamp_s,
+                frame.game_time_s,
             ),
         )

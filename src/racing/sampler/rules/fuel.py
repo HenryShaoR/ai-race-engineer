@@ -21,19 +21,28 @@ class FuelRule(EventRule):
         self._emitted_thresholds: set[float] = set()
         self._pending_threshold: float | None = None
         self._streak = 0
+        self._reconcile_after_rewind: bool = False
 
     def reset(self) -> None:
         self._emitted_thresholds.clear()
         self._pending_threshold = None
         self._streak = 0
+        self._reconcile_after_rewind = False
 
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
         if ctx.session_changed:
             self.reset()
+        elif ctx.rewound:
+            self._pending_threshold = None
+            self._streak = 0
+            self._reconcile_after_rewind = True
         if frame.fuel is None or frame.fuel.fuel_remaining_laps is None:
             return []
 
         remaining = float(frame.fuel.fuel_remaining_laps)
+        if self._reconcile_after_rewind:
+            self._emitted_thresholds = {t for t in self._emitted_thresholds if remaining <= t}
+            self._reconcile_after_rewind = False
         crossed = [
             t
             for t in self.thresholds_laps

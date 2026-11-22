@@ -327,6 +327,30 @@ class NativeEvent:
 
 
 @dataclass
+class RewindInfo:
+    """Metadata describing a detected simulation rewind / flashback."""
+
+    from_game_time_s: float
+    to_game_time_s: float
+    to_frame_id: int | None = None
+    source: str = "native_event"
+
+    def to_dict(self) -> dict[str, Any]:
+        return _serialize_value(self)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> RewindInfo:
+        return cls(
+            from_game_time_s=float(data["from_game_time_s"]),
+            to_game_time_s=float(data["to_game_time_s"]),
+            to_frame_id=(
+                int(data["to_frame_id"]) if data.get("to_frame_id") is not None else None
+            ),
+            source=str(data.get("source", "native_event")),
+        )
+
+
+@dataclass
 class CanonicalFrame:
     """Single normalised sampler tick containing all domains and provenance."""
 
@@ -342,6 +366,8 @@ class CanonicalFrame:
     freshness: dict[str, float] = field(default_factory=dict)
     provenance: dict[str, Provenance] = field(default_factory=dict)
     extras: dict[str, Any] = field(default_factory=dict)
+    game_time_s: float | None = None
+    rewind: RewindInfo | None = None
 
     def field_provenance(self, field_path: str) -> Provenance:
         """Return explicit provenance for a canonical field, defaulting to unavailable."""
@@ -369,6 +395,10 @@ class CanonicalFrame:
                 str(k): Provenance(v) for k, v in data.get("provenance", {}).items()
             },
             extras=dict(data.get("extras", {})),
+            game_time_s=(
+                float(data["game_time_s"]) if data.get("game_time_s") is not None else None
+            ),
+            rewind=_optional_model(RewindInfo, data.get("rewind")),
         )
 
 

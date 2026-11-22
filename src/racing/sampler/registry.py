@@ -12,6 +12,7 @@ from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.maps.f1 import (
     build_f1_25_decoder,
     build_f1_26_decoder,
+    build_f1_auto_decoder,
     classify_f1_packet,
 )
 
@@ -26,7 +27,7 @@ class GameProfile:
 
 
 class GameRegistry:
-    """Registry of supported games and auto-detection profiles."""
+    """Registry of supported games and decoder profiles."""
 
     def __init__(self) -> None:
         self._profiles: dict[str, GameProfile] = {}
@@ -44,13 +45,7 @@ class GameRegistry:
         return sorted(self._profiles)
 
     def resolve(self, game_id: str) -> GameProfile:
-        """Resolve explicit game_id or default to the first registered game when 'auto'."""
-        if game_id == "auto":
-            if "f1" in self._profiles:
-                return self._profiles["f1"]
-            if not self._profiles:
-                raise RuntimeError("No games registered in GameRegistry")
-            return self._profiles[next(iter(self._profiles))]
+        """Resolve a registered game_id to its GameProfile."""
         return self.get(game_id)
 
 
@@ -58,7 +53,7 @@ def default_registry() -> GameRegistry:
     """Build the default GameRegistry populated with Phase 1 games."""
     registry = GameRegistry()
     for game_id, decoder_fn in (
-        ("f1", build_f1_25_decoder),
+        ("f1", build_f1_auto_decoder),
         ("f1_25", build_f1_25_decoder),
         ("f1_26", build_f1_26_decoder),
     ):

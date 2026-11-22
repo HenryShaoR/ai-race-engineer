@@ -61,7 +61,7 @@ def inspect_database(db_path: Path | str, session_id: int | None = None) -> dict
         laps = [
             dict(row)
             for row in conn.execute(
-                "SELECT session_id, lap_number, lap_time_ms, sector1_ms, sector2_ms, sector3_ms, compound, is_valid "
+                "SELECT session_id, lap_number, lap_time_ms, sector1_ms, sector2_ms, sector3_ms, compound, is_valid, completed_game_time_s "
                 f"FROM laps {child_where} ORDER BY session_id, lap_number",
                 child_params,
             ).fetchall()
@@ -80,6 +80,7 @@ def inspect_database(db_path: Path | str, session_id: int | None = None) -> dict
                 "lap": row["lap"],
                 "created_at": row["created_at"],
                 "valid_until": row["valid_until"],
+                "game_time_s": row["game_time_s"],
                 "payload": json.loads(row["payload"]),
             }
             for row in conn.execute(

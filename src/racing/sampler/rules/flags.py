@@ -37,7 +37,7 @@ class FlagRule(EventRule):
         self._sc_streak = 0
 
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
-        if ctx.session_changed:
+        if ctx.session_changed or ctx.rewound:
             self.reset()
         if frame.flags is None:
             return []

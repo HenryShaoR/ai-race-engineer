@@ -28,6 +28,14 @@ class SampleSink(Sink):
         if ctx.session_changed:
             self._last_sample_ts = None
             self._last_sector = None
+        if ctx.rewound:
+            self._last_sample_ts = None
+            self._last_sector = None
+            if ctx.rewind_to_game_time_s is not None:
+                batch.add(
+                    "DELETE FROM samples WHERE session_id = ? AND game_time_s > ?",
+                    (ctx.session_id, ctx.rewind_to_game_time_s),
+                )
 
         sector = frame.own_car.sector if frame.own_car is not None else None
         lap_num = frame.own_car.current_lap if frame.own_car is not None else None
@@ -53,14 +61,15 @@ class SampleSink(Sink):
 
         batch.add(
             """
-            INSERT INTO samples (session_id, lap_number, sector, recorded_at, payload)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO samples (session_id, lap_number, sector, recorded_at, game_time_s, payload)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 ctx.session_id,
                 lap_num,
                 sector,
                 frame.timestamp_s,
+                frame.game_time_s,
                 json.dumps(snapshot_payload, separators=(",", ":")),
             ),
         )

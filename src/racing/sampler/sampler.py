@@ -87,6 +87,12 @@ class Sampler:
             except Exception:
                 logger.exception("Sink %s failed on tick ts=%.3f", type(sink).__name__, frame.timestamp_s)
 
+        if self._session_id is not None and any(ev.code == "SEND" for ev in frame.native_events):
+            batch.add(
+                "UPDATE sessions SET ended_at = COALESCE(ended_at, ?) WHERE id = ?",
+                (self._clock(), self._session_id),
+            )
+
         self._upsert_heartbeat(batch, status="running", now=self._clock())
         batch.commit(self.conn)
         return frame

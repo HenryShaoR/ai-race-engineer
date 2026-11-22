@@ -5,21 +5,98 @@ from __future__ import annotations
 import argparse
 import ctypes
 from ctypes import wintypes
+import logging
 from pathlib import Path
 import socket
+import struct
 import sys
 import time
 from typing import Callable, Iterable
 
 from racing.common.logging import configure_logging
 from racing.sampler.buffers.replay import RecordingWriter
+from racing.sampler.decoders.maps.f1 import (
+    F1_HEADER_STRUCT,
+    classify_f1_packet,
+    parse_f1_header,
+)
 
 PacketClassifier = Callable[[bytes], tuple[str, bool]]
 BlockReader = Callable[[str], bytes | None]
 
+logger = logging.getLogger("racing.devtools.record")
+_F1_GAMES = frozenset({"f1", "f1_25", "f1_26"})
+
 
 def _default_udp_classifier(_payload: bytes) -> tuple[str, bool]:
     return ("udp", False)
+
+
+def _classifier_for_game(game_id: str) -> PacketClassifier:
+    if game_id in _F1_GAMES:
+        def _classify_f1_or_fallback(payload: bytes) -> tuple[str, bool]:
+            if len(payload) >= F1_HEADER_STRUCT.size:
+                return classify_f1_packet(payload)
+            return ("udp", False)
+
+        return _classify_f1_or_fallback
+    return _default_udp_classifier
+
+
+def _log_f1_packet_progress(
+    payload: bytes,
+    *,
+    count: int,
+    is_event: bool,
+    writer: RecordingWriter,
+) -> None:
+    if len(payload) < F1_HEADER_STRUCT.size:
+        return
+    hdr = parse_f1_header(payload)
+    if count == 1:
+        logger.info(
+            "First F1 packet received: format=%d year=%d session_uid=%s session_time=%.3fs frame=%d overall_frame=%d",
+            hdr.packet_format,
+            hdr.game_year,
+            hdr.session_uid,
+            hdr.session_time,
+            hdr.frame_identifier,
+            hdr.overall_frame_identifier,
+        )
+    if is_event and len(payload) >= F1_HEADER_STRUCT.size + 4:
+        code = payload[F1_HEADER_STRUCT.size : F1_HEADER_STRUCT.size + 4].decode(
+            "ascii", errors="replace"
+        )
+        if code == "FLBK" and len(payload) >= F1_HEADER_STRUCT.size + 12:
+            fb_frame, fb_time = struct.unpack_from("<If", payload, F1_HEADER_STRUCT.size + 4)
+            logger.info(
+                "Captured FLBK event (#%d): target_frame=%d target_session_time=%.3fs "
+                "(header frame=%d overall_frame=%d session_time=%.3fs)",
+                count,
+                fb_frame,
+                fb_time,
+                hdr.frame_identifier,
+                hdr.overall_frame_identifier,
+                hdr.session_time,
+            )
+            writer.flush()
+        else:
+            logger.info(
+                "Captured %s event (#%d) at session_time=%.3fs frame=%d",
+                code,
+                count,
+                hdr.session_time,
+                hdr.frame_identifier,
+            )
+    if count % 500 == 0:
+        writer.flush()
+        logger.info(
+            "Captured %d packets (session_time=%.3fs frame=%d overall_frame=%d)",
+            count,
+            hdr.session_time,
+            hdr.frame_identifier,
+            hdr.overall_frame_identifier,
+        )
 
 
 def record_udp(
@@ -33,7 +110,8 @@ def record_udp(
     classifier: PacketClassifier | None = None,
 ) -> int:
     """Capture incoming UDP datagrams into a binary recording file."""
-    classify = classifier or _default_udp_classifier
+    classify = classifier or _classifier_for_game(game_id)
+    is_f1 = game_id in _F1_GAMES
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind((host, port))
@@ -45,20 +123,27 @@ def record_udp(
 
     try:
         with RecordingWriter(output_path, game_id=game_id, transport="udp") as writer:
-            while time.monotonic() < deadline:
-                if max_packets is not None and count >= max_packets:
-                    break
-                try:
-                    payload, _addr = sock.recvfrom(65535)
-                except socket.timeout:
-                    continue
-                now = time.monotonic() - start
-                channel, is_event = classify(payload)
-                count += 1
-                if is_event:
-                    writer.write_event(channel, payload, now, count)
-                else:
-                    writer.write_slot(channel, payload, now, count)
+            try:
+                while time.monotonic() < deadline:
+                    if max_packets is not None and count >= max_packets:
+                        break
+                    try:
+                        payload, _addr = sock.recvfrom(65535)
+                    except socket.timeout:
+                        continue
+                    now = time.monotonic() - start
+                    channel, is_event = classify(payload)
+                    count += 1
+                    if is_event:
+                        writer.write_event(channel, payload, now, count)
+                    else:
+                        writer.write_slot(channel, payload, now, count)
+                    if is_f1:
+                        _log_f1_packet_progress(payload, count=count, is_event=is_event, writer=writer)
+                    elif count % 500 == 0:
+                        writer.flush()
+            except KeyboardInterrupt:
+                logger.info("Capture interrupted by user after %d packets", count)
     finally:
         sock.close()
 
@@ -181,7 +266,12 @@ def _build_parser() -> argparse.ArgumentParser:
     udp_parser.add_argument("--game", default="f1", help="Game identifier (default: f1)")
     udp_parser.add_argument("--host", default="0.0.0.0", help="Bind host")
     udp_parser.add_argument("--port", type=int, default=20777, help="UDP port")
-    udp_parser.add_argument("--duration", type=float, default=10.0, help="Capture duration in seconds")
+    udp_parser.add_argument(
+        "--duration",
+        type=float,
+        default=0.0,
+        help="Capture duration in seconds (0 = run until Ctrl+C)",
+    )
     udp_parser.add_argument("--max-packets", type=int, default=None, help="Optional packet cap")
     udp_parser.add_argument("-o", "--output", required=True, type=Path, help="Output .rec file")
 
@@ -206,6 +296,13 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
 
     if args.transport == "udp":
+        logger.info(
+            "Listening for UDP packets on %s:%d (game=%s) -> %s (press Ctrl+C to stop)...",
+            args.host,
+            args.port,
+            args.game,
+            args.output,
+        )
         count = record_udp(
             port=args.port,
             output_path=args.output,

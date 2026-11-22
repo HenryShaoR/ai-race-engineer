@@ -81,6 +81,12 @@ class EventSink(Sink):
         if ctx.session_id is None:
             return
 
+        if ctx.rewound and ctx.rewind_to_game_time_s is not None:
+            batch.add(
+                "DELETE FROM events WHERE session_id = ? AND game_time_s > ?",
+                (ctx.session_id, ctx.rewind_to_game_time_s),
+            )
+
         lap = frame.own_car.current_lap if frame.own_car is not None else None
         emitted: list[EmittedEvent] = []
         for rule in self.rules:
@@ -90,6 +96,27 @@ class EventSink(Sink):
             mapped = _map_native_event(native, lap)
             if mapped is not None:
                 emitted.append(mapped)
+
+        if frame.rewind is not None:
+            spec = EVENT_CATALOG["flashback"]
+            emitted.append(
+                EmittedEvent(
+                    event_type="flashback",
+                    priority=spec.priority,
+                    lap=lap,
+                    created_at=frame.timestamp_s,
+                    valid_until=(
+                        frame.timestamp_s + spec.default_ttl_s if spec.default_ttl_s else None
+                    ),
+                    dedupe_key=f"flashback:{frame.rewind.to_game_time_s:.3f}",
+                    payload={
+                        "from_game_time_s": round(frame.rewind.from_game_time_s, 3),
+                        "to_game_time_s": round(frame.rewind.to_game_time_s, 3),
+                        "to_frame_id": frame.rewind.to_frame_id,
+                        "source": frame.rewind.source,
+                    },
+                )
+            )
 
         for ev in emitted:
             if ev.expire_types:
@@ -112,9 +139,9 @@ class EventSink(Sink):
             batch.add(
                 """
                 INSERT INTO events (
-                    session_id, type, priority, lap, created_at, valid_until, dedupe_key, payload
+                    session_id, type, priority, lap, created_at, valid_until, dedupe_key, game_time_s, payload
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     ctx.session_id,
@@ -124,6 +151,7 @@ class EventSink(Sink):
                     ev.created_at,
                     ev.valid_until,
                     ev.dedupe_key,
+                    frame.game_time_s,
                     json.dumps(ev.payload, separators=(",", ":")),
                 ),
             )

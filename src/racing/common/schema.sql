@@ -39,9 +39,10 @@ CREATE TABLE IF NOT EXISTS laps (
     sector3_ms       INTEGER,
     compound         TEXT,
     fuel_start_kg    REAL,
-    fuel_end_kg      REAL,
-    is_valid         INTEGER NOT NULL DEFAULT 1,
-    recorded_at      REAL    NOT NULL,
+    fuel_end_kg           REAL,
+    is_valid              INTEGER NOT NULL DEFAULT 1,
+    recorded_at           REAL    NOT NULL,
+    completed_game_time_s REAL,
     UNIQUE (session_id, driver_car_index, lap_number)
 );
 
@@ -51,6 +52,7 @@ CREATE TABLE IF NOT EXISTS samples (
     lap_number  INTEGER,
     sector      INTEGER,
     recorded_at REAL    NOT NULL,
+    game_time_s REAL,
     payload     TEXT    NOT NULL
 );
 
@@ -63,6 +65,7 @@ CREATE TABLE IF NOT EXISTS events (
     created_at  REAL    NOT NULL,
     valid_until REAL,
     dedupe_key  TEXT,
+    game_time_s REAL,
     payload     TEXT    NOT NULL
 );
 
@@ -91,3 +94,6 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE INDEX IF NOT EXISTS idx_events_session_id ON events (session_id, id);
 CREATE INDEX IF NOT EXISTS idx_laps_session_lap ON laps (session_id, lap_number);
 CREATE INDEX IF NOT EXISTS idx_samples_session_time ON samples (session_id, recorded_at);
+CREATE INDEX IF NOT EXISTS idx_laps_session_game_time ON laps (session_id, completed_game_time_s);
+CREATE INDEX IF NOT EXISTS idx_samples_session_game_time ON samples (session_id, game_time_s);
+CREATE INDEX IF NOT EXISTS idx_events_session_game_time ON events (session_id, game_time_s);
