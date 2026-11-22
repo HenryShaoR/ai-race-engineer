@@ -61,6 +61,10 @@ class F126Spec(F125Spec):
                 "vehicle2_index": int(details[1]),
                 "severity": int(details[2]),
             }
+        if code == "PMEN" and len(details) >= 1:
+            return {"reason": int(details[0])}
+        if code in ("PMDI", "OVEN", "OVDI"):
+            return {}
         return super()._decode_event_details(code, details)
 
     def _telemetry2_override(

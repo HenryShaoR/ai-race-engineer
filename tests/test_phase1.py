@@ -65,7 +65,7 @@ def _sample_f1_packets(
         "f1.session": pack_f1_session_packet(
             session_uid=session_uid,
             track_id=11,
-            session_type=10,
+            session_type=15,
             total_laps=53,
             track_length_m=5793,
             safety_car_status=safety_car,
@@ -305,8 +305,8 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         pkts_26 = {
             "f1.session": F1_26_SPEC.pack_session_packet(
                 session_uid=202601,
-                track_id=10,
-                session_type=10,
+                track_id=42,
+                session_type=15,
                 active_aero_zones_full=[(0.1, 0.25)],
                 drs_zones=[(0.5, 0.7)],
             ),
@@ -376,7 +376,8 @@ class F1DecoderAndUdpTests(unittest.TestCase):
             )
         )
         self.assertEqual(frame.session.game_id, "f1_26")
-        self.assertEqual(frame.session.track_name, "Spa")
+        self.assertEqual(frame.session.track_name, "Madrid")
+        self.assertEqual(frame.session.session_type, SessionType.RACE)
         self.assertEqual(frame.own_car.position, 24)
         self.assertEqual(frame.own_car.speed_kph, 334.0)
         self.assertEqual(frame.own_car.ers_deploy_mode, "boost")
@@ -393,6 +394,107 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         reg = default_registry()
         self.assertIn("f1_25", reg.list_games())
         self.assertIn("f1_26", reg.list_games())
+
+    def test_pdf_session_types_tracks_events_and_result_status_filter(self) -> None:
+        import struct
+
+        dec25 = build_f1_decoder(2025)
+        for st_id, expected in (
+            (1, SessionType.PRACTICE),
+            (10, SessionType.QUALIFYING),
+            (14, SessionType.QUALIFYING),
+            (15, SessionType.RACE),
+            (17, SessionType.RACE),
+            (18, SessionType.UNKNOWN),
+        ):
+            raw = RawSnapshot(
+                1.0,
+                {
+                    "f1.session": RawSlot(
+                        "f1.session",
+                        pack_f1_session_packet(session_type=st_id, track_id=39),
+                        1.0,
+                        st_id,
+                    )
+                },
+            )
+            f = dec25.decode(raw)
+            self.assertEqual(f.session.session_type, expected)
+            self.assertEqual(f.session.track_name, "Silverstone (Reverse)")
+
+        # Inactive (1) and invalid (0) cars filtered from standings
+        lap_pkt = pack_f1_lap_data_packet(
+            cars={
+                0: {"position": 1, "current_lap": 2, "result_status": 2},
+                1: {"position": 2, "current_lap": 2, "result_status": 1},
+                2: {"position": 3, "current_lap": 2, "result_status": 0},
+            }
+        )
+        part_pkt = pack_f1_participants_packet(names={0: "Active", 1: "Inactive", 2: "Invalid"})
+        f_stand = dec25.decode(
+            RawSnapshot(
+                2.0,
+                {
+                    "f1.lap_data": RawSlot("f1.lap_data", lap_pkt, 2.0, 100),
+                    "f1.participants": RawSlot("f1.participants", part_pkt, 2.0, 101),
+                },
+            )
+        )
+        self.assertEqual([e.driver_name for e in f_stand.standings.entries], ["Active"])
+
+        # F1 25 DRSD and SGSV event payloads
+        drsd_pkt = pack_f1_event_packet("DRSD", details=bytes([1]))
+        sgsv_pkt = pack_f1_event_packet("SGSV", details=struct.pack("<Bf", 4, 5.25))
+        f_ev25 = dec25.decode(
+            RawSnapshot(
+                3.0,
+                {},
+                events=(
+                    RawEvent("f1.event", drsd_pkt, 3.0, 1),
+                    RawEvent("f1.event", sgsv_pkt, 3.1, 2),
+                ),
+            )
+        )
+        self.assertEqual(f_ev25.native_events[0].payload, {"reason": 1})
+        self.assertEqual(f_ev25.native_events[1].payload, {"vehicle_index": 4, "stop_time_s": 5.25})
+
+        # F1 26 PMEN, PMDI, OVEN, OVDI events and EventSink mapping
+        dec26 = build_f1_26_decoder()
+        f_ev26 = dec26.decode(
+            RawSnapshot(
+                4.0,
+                {},
+                events=(
+                    RawEvent("f1.event", F1_26_SPEC.pack_event_packet("PMEN", details=bytes([2])), 4.0, 1),
+                    RawEvent("f1.event", F1_26_SPEC.pack_event_packet("PMDI"), 4.1, 2),
+                    RawEvent("f1.event", F1_26_SPEC.pack_event_packet("OVEN"), 4.2, 3),
+                    RawEvent("f1.event", F1_26_SPEC.pack_event_packet("OVDI"), 4.3, 4),
+                ),
+            )
+        )
+        self.assertEqual(f_ev26.native_events[0].payload, {"reason": 2})
+        self.assertEqual([e.code for e in f_ev26.native_events], ["PMEN", "PMDI", "OVEN", "OVDI"])
+
+        # Check EventSink converts PMEN/OVEN/OVDI to drs_state_changed rows
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "events26.db"
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+            with conn:
+                sid = conn.execute(
+                    "INSERT INTO sessions (session_uid, game_id, track, session_type, started_at, capabilities) "
+                    "VALUES ('u', 'f1_26', 'Madrid', 'race', 0.0, '{}')"
+                ).lastrowid
+            ctx = ContextTracker().update(f_ev26)
+            ctx.session_id = sid
+            batch = WriteBatch()
+            EventSink().on_frame(f_ev26, ctx, batch)
+            batch.commit(conn)
+            rows = conn.execute("SELECT type, payload FROM events ORDER BY id").fetchall()
+            conn.close()
+            self.assertEqual([r["type"] for r in rows], ["drs_state_changed"] * 4)
+            self.assertEqual(json.loads(rows[0]["payload"]), {"enabled": False, "native_code": "PMEN", "reason": 2})
+            self.assertEqual(json.loads(rows[2]["payload"]), {"enabled": True, "native_code": "OVEN"})
 
 
 class RulesSinksAndSamplerTests(unittest.TestCase):

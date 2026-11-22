@@ -47,8 +47,13 @@ def _map_native_event(native: NativeEvent, lap: int | None) -> EmittedEvent | No
             dedupe_key=f"native:PENA:{native.timestamp_s:.3f}",
             payload={"native_code": native.code, **native.payload},
         )
-    if native.code in ("DRSE", "DRSD"):
+    if native.code in ("DRSE", "DRSD", "OVEN", "OVDI", "PMEN", "PMDI"):
         spec = EVENT_CATALOG["drs_state_changed"]
+        payload = {
+            "enabled": native.code in ("DRSE", "OVEN"),
+            "native_code": native.code,
+            **native.payload,
+        }
         return EmittedEvent(
             event_type="drs_state_changed",
             priority=spec.priority,
@@ -56,7 +61,7 @@ def _map_native_event(native: NativeEvent, lap: int | None) -> EmittedEvent | No
             created_at=native.timestamp_s,
             valid_until=native.timestamp_s + spec.default_ttl_s if spec.default_ttl_s else None,
             dedupe_key=f"native:{native.code}:{lap}",
-            payload={"enabled": native.code == "DRSE", "native_code": native.code},
+            payload=payload,
         )
     return None
 

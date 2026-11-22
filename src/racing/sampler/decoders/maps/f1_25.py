@@ -77,6 +77,10 @@ _TRACK_NAMES: dict[int, str] = {
     30: "Miami",
     31: "Las Vegas",
     32: "Losail",
+    39: "Silverstone (Reverse)",
+    40: "Austria (Reverse)",
+    41: "Zandvoort (Reverse)",
+    42: "Madrid",
 }
 
 _WEATHER_NAMES: dict[int, str] = {
@@ -152,9 +156,9 @@ def parse_f1_header(payload: bytes) -> F1Header:
 def _map_session_type(raw_type: int) -> SessionType:
     if 1 <= raw_type <= 4:
         return SessionType.PRACTICE
-    if 5 <= raw_type <= 9:
+    if 5 <= raw_type <= 14:
         return SessionType.QUALIFYING
-    if 10 <= raw_type <= 12:
+    if 15 <= raw_type <= 17:
         return SessionType.RACE
     return SessionType.UNKNOWN
 
@@ -339,6 +343,11 @@ class F125Spec:
         if code == "SCAR" and len(details) >= 2:
             sc_type, ev_type = struct.unpack_from("<BB", details, 0)
             return {"safety_car_type": sc_type, "event_type": ev_type}
+        if code == "DRSD" and len(details) >= 1:
+            return {"reason": int(details[0])}
+        if code == "SGSV" and len(details) >= 5:
+            veh_idx, stop_time = struct.unpack_from("<Bf", details, 0)
+            return {"vehicle_index": veh_idx, "stop_time_s": round(float(stop_time), 3)}
         if code == "RTMT" and len(details) >= 2:
             return {"vehicle_index": int(details[0]), "reason": int(details[1])}
         if code == "COLL" and len(details) >= 2:
@@ -413,7 +422,8 @@ class F125Spec:
             entries: list[DriverStanding] = []
             for idx, car in enumerate(lap_parsed["cars"]):
                 pos = int(car[13])
-                if pos <= 0:
+                result_status = int(car[26])
+                if pos <= 0 or result_status in (0, 1):
                     continue
                 delta_ahead_s = _combine_ms(car[6], car[7]) / 1000.0
                 delta_leader_s = _combine_ms(car[8], car[9]) / 1000.0
@@ -734,7 +744,7 @@ class F125Spec:
         air_temp_c: int = 23,
         total_laps: int = 53,
         track_length_m: int = 5793,
-        session_type: int = 10,
+        session_type: int = 15,
         track_id: int = 11,
         session_time_left_s: int = 3600,
         safety_car_status: int = 0,
@@ -851,7 +861,7 @@ class F125Spec:
                     0,
                     int(d.get("position", 0)),
                     1,
-                    2,
+                    int(d.get("result_status", 2 if idx in cars else 0)),
                     0,
                     0,
                     0,
