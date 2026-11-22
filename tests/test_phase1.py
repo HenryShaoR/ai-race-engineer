@@ -2,13 +2,25 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 from pathlib import Path
 import socket
 import tempfile
 import unittest
 
-from racing.common.canonical import FlagType, Provenance, SafetyCarStatus, SessionType
+from racing.common.canonical import (
+    CanonicalFrame,
+    FlagsState,
+    FlagType,
+    NativeEvent,
+    OwnCarState,
+    Provenance,
+    SafetyCarStatus,
+    SessionState,
+    SessionType,
+)
 from racing.common.db import apply_migrations, connect_db
 from racing.devtools.inspect_db import inspect_database, main as inspect_db_cli
 from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot
@@ -685,6 +697,211 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             self.assertIsNone(summary["sessions"][0]["ended_at"])
             self.assertEqual(len(summary["laps"]), 1)
             self.assertGreaterEqual(summary["sample_count"], 3)
+
+    def test_udp_buffer_default_clock_is_wall_clock(self) -> None:
+        buf = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
+        buf.open()
+        try:
+            pkts = _sample_f1_packets(session_uid=4242)
+            buf.ingest_datagram(pkts["f1.session"])
+            snap = buf.snapshot()
+            self.assertGreater(snap.timestamp_s, 1_000_000_000.0)
+            self.assertGreater(snap.slots["f1.session"].timestamp_s, 1_000_000_000.0)
+        finally:
+            buf.close()
+
+    def test_idle_sampler_ticks_do_not_create_empty_session(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "idle.db"
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+            buf = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
+            buf.open()
+            try:
+                now = 1700000123.0
+                sampler = Sampler(buffer=buf, decoder=build_f1_decoder(2025), conn=conn, clock=lambda: now)
+                idle1 = sampler.tick()
+                idle2 = sampler.tick()
+                self.assertEqual(idle1.timestamp_s, now)
+                self.assertEqual(idle2.timestamp_s, now)
+
+                mid_summary = inspect_database(db_path)
+                self.assertEqual(mid_summary["sessions"], [])
+                self.assertIsNotNone(mid_summary["heartbeat"])
+                self.assertEqual(mid_summary["heartbeat"]["status"], "waiting")
+                self.assertEqual(mid_summary["heartbeat"]["updated_at"], now)
+
+                now = 1700000124.0
+                for payload in _sample_f1_packets(session_uid=555, lap=1).values():
+                    buf.ingest_datagram(payload, timestamp_s=now)
+                sampler.tick()
+
+                active_summary = inspect_database(db_path)
+                self.assertEqual(len(active_summary["sessions"]), 1)
+                self.assertEqual(active_summary["sessions"][0]["session_uid"], "555")
+                self.assertEqual(active_summary["heartbeat"]["status"], "running")
+            finally:
+                buf.close()
+                conn.close()
+
+    def test_final_lap_recorded_after_chequered_flag_and_cooldown_not_duplicated(self) -> None:
+        # Unit check on ContextTracker: no false trigger before CHQF, timer wrap triggers once after CHQF
+        tracker = ContextTracker()
+        sess = SessionState(game_id="f1", session_uid="999")
+        # Before CHQF, even a large timer drop on same lap does not mark final lap complete
+        ctx0 = tracker.update(
+            CanonicalFrame(
+                timestamp_s=1.0,
+                session=sess,
+                own_car=OwnCarState(current_lap=5, current_lap_time_ms=65000, last_lap_time_ms=70717, sector1_time_ms=18100, sector2_time_ms=36100),
+            )
+        )
+        ctx_pre = tracker.update(
+            CanonicalFrame(
+                timestamp_s=2.0,
+                session=sess,
+                own_car=OwnCarState(current_lap=5, current_lap_time_ms=10, last_lap_time_ms=70717, sector1_time_ms=18100, sector2_time_ms=36100),
+            )
+        )
+        self.assertFalse(ctx0.lap_changed)
+        self.assertFalse(ctx_pre.lap_changed)
+
+        # Arm chequered flag ~3s before line, then cross finish line via timer wrap (>5000ms drop)
+        ctx_chqf = tracker.update(
+            CanonicalFrame(
+                timestamp_s=3.0,
+                session=sess,
+                own_car=OwnCarState(current_lap=5, current_lap_time_ms=68000, last_lap_time_ms=70717, sector1_time_ms=18100, sector2_time_ms=36100),
+                flags=FlagsState(flag=FlagType.CHEQUERED),
+                native_events=[NativeEvent(code="CHQF", timestamp_s=3.0)],
+            )
+        )
+        self.assertFalse(ctx_chqf.lap_changed)
+
+        ctx_finish = tracker.update(
+            CanonicalFrame(
+                timestamp_s=4.0,
+                session=sess,
+                own_car=OwnCarState(current_lap=5, current_lap_time_ms=16, last_lap_time_ms=70717, sector1_time_ms=18100, sector2_time_ms=36100),
+            )
+        )
+        self.assertTrue(ctx_finish.lap_changed)
+        self.assertEqual(ctx_finish.completed_lap_number, 5)
+        self.assertEqual(ctx_finish.last_sector1_ms, 18100)
+        self.assertEqual(ctx_finish.last_sector2_ms, 36100)
+
+        ctx_cooldown = tracker.update(
+            CanonicalFrame(
+                timestamp_s=5.0,
+                session=sess,
+                own_car=OwnCarState(current_lap=5, current_lap_time_ms=16, last_lap_time_ms=71095, sector1_time_ms=18100, sector2_time_ms=36100),
+            )
+        )
+        self.assertFalse(ctx_cooldown.lap_changed)
+
+        # End-to-end Sampler + LapSink test when last_lap_time_ms updates at finish line after CHQF
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "final_lap.db"
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+            buf = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
+            buf.open()
+            try:
+                ts_now = 1700000200.0
+                sampler = Sampler(buffer=buf, decoder=build_f1_decoder(2025), conn=conn, clock=lambda: ts_now)
+
+                steps = [
+                    (1700000200.0, dict(session_uid=888, lap=4, sector=2, s1_ms=17900, s2_ms=35800, last_lap_ms=0), False),
+                    (1700000201.0, dict(session_uid=888, lap=5, sector=1, s1_ms=18102, s2_ms=0, last_lap_ms=70717), False),
+                    (1700000202.0, dict(session_uid=888, lap=5, sector=2, s1_ms=18102, s2_ms=36163, last_lap_ms=70717), True),
+                    (1700000205.0, dict(session_uid=888, lap=5, sector=2, s1_ms=18102, s2_ms=36163, last_lap_ms=71095), False),
+                    (1700000206.0, dict(session_uid=888, lap=5, sector=2, s1_ms=18102, s2_ms=36163, last_lap_ms=71095), False),
+                ]
+                for idx, (ts, params, send_chqf) in enumerate(steps):
+                    ts_now = ts
+                    for payload in _sample_f1_packets(**params).values():
+                        buf.ingest_datagram(payload, timestamp_s=ts)
+                    if send_chqf:
+                        buf.ingest_datagram(pack_f1_event_packet("CHQF"), timestamp_s=ts)
+                    sampler.tick()
+                    if idx == 2:
+                        # Early CHQF before finish line must not have recorded Lap 5 yet
+                        self.assertEqual(len(inspect_database(db_path)["laps"]), 1)
+
+                summary = inspect_database(db_path)
+                self.assertEqual(len(summary["laps"]), 2)
+                lap5 = summary["laps"][1]
+                self.assertEqual(lap5["lap_number"], 5)
+                self.assertEqual(lap5["lap_time_ms"], 71095)
+                self.assertEqual(lap5["sector1_ms"], 18102)
+                self.assertEqual(lap5["sector2_ms"], 36163)
+                self.assertEqual(lap5["sector3_ms"], 71095 - 18102 - 36163)
+            finally:
+                buf.close()
+                conn.close()
+
+    def test_inspect_database_filters_by_session_id_and_cli_prints_session_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "multi_session.db"
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+            buf = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
+            buf.open()
+            try:
+                ts_now = 1700000300.0
+                sampler = Sampler(buffer=buf, decoder=build_f1_decoder(2025), conn=conn, clock=lambda: ts_now)
+
+                # Session 1
+                for ts, lap, last_ms, send_chqf in [
+                    (1700000300.0, 1, 0, False),
+                    (1700000301.0, 2, 81000, True),
+                ]:
+                    ts_now = ts
+                    for payload in _sample_f1_packets(session_uid=101, lap=lap, last_lap_ms=last_ms).values():
+                        buf.ingest_datagram(payload, timestamp_s=ts)
+                    if send_chqf:
+                        buf.ingest_datagram(pack_f1_event_packet("CHQF"), timestamp_s=ts)
+                    sampler.tick()
+                sid1 = sampler.session_id
+
+                # Session 2
+                for ts, lap, last_ms, send_chqf in [
+                    (1700000400.0, 1, 0, False),
+                    (1700000401.0, 2, 79500, True),
+                ]:
+                    ts_now = ts
+                    for payload in _sample_f1_packets(session_uid=202, lap=lap, last_lap_ms=last_ms).values():
+                        buf.ingest_datagram(payload, timestamp_s=ts)
+                    if send_chqf:
+                        buf.ingest_datagram(pack_f1_event_packet("CHQF"), timestamp_s=ts)
+                    sampler.tick()
+                sid2 = sampler.session_id
+            finally:
+                buf.close()
+                conn.close()
+
+            self.assertIsNotNone(sid1)
+            self.assertIsNotNone(sid2)
+            self.assertNotEqual(sid1, sid2)
+
+            s2_summary = inspect_database(db_path, session_id=sid2)
+            self.assertEqual([s["id"] for s in s2_summary["sessions"]], [sid2])
+            self.assertTrue(all(d["session_id"] == sid2 for d in s2_summary["current_domains"]))
+            self.assertEqual(len(s2_summary["laps"]), 1)
+            self.assertEqual(s2_summary["laps"][0]["session_id"], sid2)
+            self.assertEqual(s2_summary["laps"][0]["lap_time_ms"], 79500)
+            self.assertGreaterEqual(len(s2_summary["events"]), 1)
+            self.assertTrue(all(ev["session_id"] == sid2 for ev in s2_summary["events"]))
+            self.assertEqual(s2_summary["sample_count"], 2)
+
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = inspect_db_cli([str(db_path), "--session-id", str(sid2)])
+            self.assertEqual(rc, 0)
+            stdout_text = out.getvalue()
+            self.assertIn(f"[session={sid2}] lap=1 time_ms=79500", stdout_text)
+            self.assertIn(f"[session={sid2}] race_finished", stdout_text)
+            self.assertNotIn(f"[session={sid1}]", stdout_text)
 
 
 if __name__ == "__main__":

@@ -64,6 +64,13 @@ class Sampler:
     def tick(self) -> CanonicalFrame:
         """Execute one sampler tick and commit all sink writes in a single transaction."""
         raw = self.buffer.snapshot()
+        if not raw.slots and not raw.events:
+            now = self._clock()
+            batch = WriteBatch()
+            self._upsert_heartbeat(batch, status="waiting", now=now)
+            batch.commit(self.conn)
+            return CanonicalFrame(timestamp_s=now)
+
         frame = self.decoder.decode(raw)
         ctx = self.context.update(frame)
 
@@ -80,17 +87,7 @@ class Sampler:
             except Exception:
                 logger.exception("Sink %s failed on tick ts=%.3f", type(sink).__name__, frame.timestamp_s)
 
-        batch.add(
-            """
-            INSERT INTO heartbeat (id, updated_at, game_id, status)
-            VALUES (1, ?, ?, ?)
-            ON CONFLICT (id) DO UPDATE SET
-                updated_at = excluded.updated_at,
-                game_id    = excluded.game_id,
-                status     = excluded.status
-            """,
-            (self._clock(), self.decoder.game_id, "running"),
-        )
+        self._upsert_heartbeat(batch, status="running", now=self._clock())
         batch.commit(self.conn)
         return frame
 
@@ -114,23 +111,27 @@ class Sampler:
     def close(self, ended_at: float | None = None) -> None:
         """Mark the current session ended and update heartbeat to stopped."""
         now = self._clock() if ended_at is None else ended_at
-        with self.conn:
-            if self._session_id is not None:
-                self.conn.execute(
-                    "UPDATE sessions SET ended_at = COALESCE(ended_at, ?) WHERE id = ?",
-                    (now, self._session_id),
-                )
-            self.conn.execute(
-                """
-                INSERT INTO heartbeat (id, updated_at, game_id, status)
-                VALUES (1, ?, ?, ?)
-                ON CONFLICT (id) DO UPDATE SET
-                    updated_at = excluded.updated_at,
-                    game_id    = excluded.game_id,
-                    status     = excluded.status
-                """,
-                (now, self.decoder.game_id, "stopped"),
+        batch = WriteBatch()
+        if self._session_id is not None:
+            batch.add(
+                "UPDATE sessions SET ended_at = COALESCE(ended_at, ?) WHERE id = ?",
+                (now, self._session_id),
             )
+        self._upsert_heartbeat(batch, status="stopped", now=now)
+        batch.commit(self.conn)
+
+    def _upsert_heartbeat(self, batch: WriteBatch, *, status: str, now: float) -> None:
+        batch.add(
+            """
+            INSERT INTO heartbeat (id, updated_at, game_id, status)
+            VALUES (1, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET
+                updated_at = excluded.updated_at,
+                game_id    = excluded.game_id,
+                status     = excluded.status
+            """,
+            (now, self.decoder.game_id, status),
+        )
 
     def _lookup_session_id(self, session_uid: str) -> int | None:
         row = self.conn.execute(

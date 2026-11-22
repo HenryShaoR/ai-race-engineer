@@ -27,7 +27,7 @@ class UdpBuffer(TelemetryBuffer):
         port: int = 20777,
         classifier: PacketClassifier | None = None,
         bind_socket: bool = True,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self.host = host
         self.port = int(port)

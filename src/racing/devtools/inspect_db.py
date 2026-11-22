@@ -10,10 +10,17 @@ from typing import Any
 from racing.common.db import connect_db
 
 
-def inspect_database(db_path: Path | str) -> dict[str, Any]:
+def inspect_database(db_path: Path | str, session_id: int | None = None) -> dict[str, Any]:
     """Return a structured summary of sessions, heartbeat, current_state, laps, samples, and events."""
     conn = connect_db(db_path, read_only=True)
     try:
+        sess_where, sess_params = (
+            ("WHERE id = ?", (session_id,)) if session_id is not None else ("", ())
+        )
+        child_where, child_params = (
+            ("WHERE session_id = ?", (session_id,)) if session_id is not None else ("", ())
+        )
+
         sessions = [
             {
                 "id": row["id"],
@@ -29,7 +36,10 @@ def inspect_database(db_path: Path | str) -> dict[str, Any]:
                     if v == "native"
                 ),
             }
-            for row in conn.execute("SELECT * FROM sessions ORDER BY id").fetchall()
+            for row in conn.execute(
+                f"SELECT * FROM sessions {sess_where} ORDER BY id",
+                sess_params,
+            ).fetchall()
         ]
 
         hb_row = conn.execute("SELECT * FROM heartbeat WHERE id = 1").fetchone()
@@ -43,7 +53,8 @@ def inspect_database(db_path: Path | str) -> dict[str, Any]:
                 "seq": row["seq"],
             }
             for row in conn.execute(
-                "SELECT session_id, domain, updated_at, seq FROM current_state ORDER BY session_id, domain"
+                f"SELECT session_id, domain, updated_at, seq FROM current_state {child_where} ORDER BY session_id, domain",
+                child_params,
             ).fetchall()
         ]
 
@@ -51,11 +62,14 @@ def inspect_database(db_path: Path | str) -> dict[str, Any]:
             dict(row)
             for row in conn.execute(
                 "SELECT session_id, lap_number, lap_time_ms, sector1_ms, sector2_ms, sector3_ms, compound, is_valid "
-                "FROM laps ORDER BY session_id, lap_number"
+                f"FROM laps {child_where} ORDER BY session_id, lap_number",
+                child_params,
             ).fetchall()
         ]
 
-        sample_count = int(conn.execute("SELECT COUNT(*) AS cnt FROM samples").fetchone()["cnt"])
+        sample_count = int(
+            conn.execute(f"SELECT COUNT(*) AS cnt FROM samples {child_where}", child_params).fetchone()["cnt"]
+        )
 
         events = [
             {
@@ -68,7 +82,10 @@ def inspect_database(db_path: Path | str) -> dict[str, Any]:
                 "valid_until": row["valid_until"],
                 "payload": json.loads(row["payload"]),
             }
-            for row in conn.execute("SELECT * FROM events ORDER BY id").fetchall()
+            for row in conn.execute(
+                f"SELECT * FROM events {child_where} ORDER BY id",
+                child_params,
+            ).fetchall()
         ]
 
         return {
@@ -87,12 +104,13 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Inspect a race-engineer SQLite database.")
     parser.add_argument("db_path", type=Path, help="Path to SQLite database file")
     parser.add_argument("--json", action="store_true", help="Output raw JSON summary")
+    parser.add_argument("--session-id", type=int, default=None, help="Filter summary to a single session ID")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    summary = inspect_database(args.db_path)
+    summary = inspect_database(args.db_path, session_id=args.session_id)
     if args.json:
         print(json.dumps(summary, indent=2))
         return 0
@@ -105,11 +123,21 @@ def main(argv: list[str] | None = None) -> int:
         )
     print(f"Heartbeat: {summary['heartbeat']}")
     print(f"Current domains: {len(summary['current_domains'])}")
-    print(f"Laps ({len(summary['laps'])}): {summary['laps']}")
+    print(f"Laps ({len(summary['laps'])}):")
+    for lap in summary["laps"]:
+        print(
+            f"  [session={lap['session_id']}] lap={lap['lap_number']} "
+            f"time_ms={lap['lap_time_ms']} s1={lap['sector1_ms']} "
+            f"s2={lap['sector2_ms']} s3={lap['sector3_ms']} "
+            f"compound={lap['compound']} valid={lap['is_valid']}"
+        )
     print(f"Samples: {summary['sample_count']}")
     print(f"Events ({len(summary['events'])}):")
     for ev in summary["events"]:
-        print(f"  #{ev['id']} {ev['type']} (lap={ev['lap']}, valid_until={ev['valid_until']}): {ev['payload']}")
+        print(
+            f"  #{ev['id']} [session={ev['session_id']}] {ev['type']} "
+            f"(lap={ev['lap']}, valid_until={ev['valid_until']}): {ev['payload']}"
+        )
     return 0
 
 

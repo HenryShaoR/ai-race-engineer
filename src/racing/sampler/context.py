@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from racing.common.canonical import CanonicalFrame
+from racing.common.canonical import CanonicalFrame, FlagType
+
+
+_FINISH_LINE_LAP_MS_DROP = 5000
 
 
 @dataclass
@@ -33,6 +36,8 @@ class ContextTracker:
         self._lap_fuel_start_kg: float | None = None
         self._lap_s1_ms: int | None = None
         self._lap_s2_ms: int | None = None
+        self._chequered_seen: bool = False
+        self._recorded_laps: set[int] = set()
 
     def update(self, frame: CanonicalFrame) -> FrameContext:
         """Compute transitions from the previous frame to the current frame."""
@@ -43,38 +48,88 @@ class ContextTracker:
             self._lap_fuel_start_kg = None
             self._lap_s1_ms = None
             self._lap_s2_ms = None
+            self._chequered_seen = False
+            self._recorded_laps.clear()
+
+        if any(ev.code == "CHQF" for ev in frame.native_events) or (
+            frame.flags is not None and frame.flags.flag == FlagType.CHEQUERED
+        ):
+            self._chequered_seen = True
 
         prev = None if session_changed else self._prev_frame
-        curr_lap = frame.own_car.current_lap if frame.own_car is not None else None
-        prev_lap = prev.own_car.current_lap if (prev is not None and prev.own_car is not None) else None
+        curr_car = frame.own_car
+        prev_car = prev.own_car if prev is not None else None
+        curr_lap = curr_car.current_lap if curr_car is not None else None
+        prev_lap = prev_car.current_lap if prev_car is not None else None
 
         curr_fuel = frame.fuel.fuel_in_tank_kg if frame.fuel is not None else None
         if self._lap_fuel_start_kg is None and curr_fuel is not None:
             self._lap_fuel_start_kg = curr_fuel
 
-        lap_changed = (
+        lap_incremented = (
             prev_lap is not None
             and curr_lap is not None
             and curr_lap > prev_lap
         )
-        completed_lap = prev_lap if lap_changed else None
+        final_lap_finished = False
+        if (
+            not lap_incremented
+            and self._chequered_seen
+            and curr_car is not None
+            and prev_car is not None
+            and curr_lap is not None
+            and curr_lap == prev_lap
+            and curr_lap not in self._recorded_laps
+        ):
+            curr_last_ms = curr_car.last_lap_time_ms
+            prev_last_ms = prev_car.last_lap_time_ms
+            last_lap_updated = (
+                curr_last_ms is not None
+                and curr_last_ms > 0
+                and curr_last_ms != prev_last_ms
+            )
+            curr_ms = curr_car.current_lap_time_ms
+            prev_ms = prev_car.current_lap_time_ms
+            lap_timer_wrapped = (
+                prev_ms is not None
+                and curr_ms is not None
+                and (prev_ms - curr_ms) > _FINISH_LINE_LAP_MS_DROP
+            )
+            final_lap_finished = last_lap_updated or lap_timer_wrapped
+
+        lap_changed = lap_incremented or final_lap_finished
+        completed_lap = (prev_lap if lap_incremented else curr_lap) if lap_changed else None
         completed_fuel_start = self._lap_fuel_start_kg if lap_changed else None
-        completed_s1 = self._lap_s1_ms if lap_changed else None
-        completed_s2 = self._lap_s2_ms if lap_changed else None
+        if final_lap_finished and curr_car is not None:
+            completed_s1 = (
+                curr_car.sector1_time_ms
+                if (curr_car.sector1_time_ms is not None and curr_car.sector1_time_ms > 0)
+                else self._lap_s1_ms
+            )
+            completed_s2 = (
+                curr_car.sector2_time_ms
+                if (curr_car.sector2_time_ms is not None and curr_car.sector2_time_ms > 0)
+                else self._lap_s2_ms
+            )
+        else:
+            completed_s1 = self._lap_s1_ms if lap_changed else None
+            completed_s2 = self._lap_s2_ms if lap_changed else None
 
         if lap_changed:
+            if completed_lap is not None:
+                self._recorded_laps.add(completed_lap)
             self._lap_fuel_start_kg = curr_fuel
             self._lap_s1_ms = None
             self._lap_s2_ms = None
 
-        if frame.own_car is not None:
-            if frame.own_car.sector1_time_ms is not None:
-                self._lap_s1_ms = frame.own_car.sector1_time_ms
-            if frame.own_car.sector2_time_ms is not None:
-                self._lap_s2_ms = frame.own_car.sector2_time_ms
+        if curr_car is not None:
+            if curr_car.sector1_time_ms is not None:
+                self._lap_s1_ms = curr_car.sector1_time_ms
+            if curr_car.sector2_time_ms is not None:
+                self._lap_s2_ms = curr_car.sector2_time_ms
 
-        curr_pits = frame.own_car.in_pits if frame.own_car is not None else None
-        prev_pits = prev.own_car.in_pits if (prev is not None and prev.own_car is not None) else None
+        curr_pits = curr_car.in_pits if curr_car is not None else None
+        prev_pits = prev_car.in_pits if prev_car is not None else None
         pit_entry = prev_pits is False and curr_pits is True
         pit_exit = prev_pits is True and curr_pits is False
 
