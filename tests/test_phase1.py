@@ -636,6 +636,56 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             self.assertEqual(len(cli_summary["sessions"]), 1)
             self.assertGreaterEqual(len(cli_summary["events"]), 1)
 
+    def test_sampler_restart_resumes_existing_session(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "resume.db"
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+
+            # First sampler process runs ticks 1-2 for session_uid=777 and stops cleanly
+            buf1 = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
+            buf1.open()
+            for ch, payload in _sample_f1_packets(session_uid=777, lap=3, speed_kph=280).items():
+                buf1.ingest_datagram(payload, timestamp_s=10.0)
+            s1 = Sampler(buffer=buf1, decoder=build_f1_decoder(2025), conn=conn)
+            s1.tick()
+            first_id = s1.session_id
+            s1.close(ended_at=11.0)
+            buf1.close()
+
+            # Second sampler process restarts mid-race with same session_uid=777
+            buf2 = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
+            buf2.open()
+            for ch, payload in _sample_f1_packets(session_uid=777, lap=4, speed_kph=305).items():
+                buf2.ingest_datagram(payload, timestamp_s=12.0)
+            s2 = Sampler(buffer=buf2, decoder=build_f1_decoder(2025), conn=conn)
+            s2.tick()
+            self.assertEqual(s2.session_id, first_id)
+            for ch, payload in _sample_f1_packets(session_uid=777, lap=5, last_lap_ms=83200, speed_kph=310).items():
+                buf2.ingest_datagram(payload, timestamp_s=12.5)
+            s2.tick()
+            buf2.close()
+
+            # Third sampler process receives telemetry before PacketSessionData (NULL placeholder -> merge)
+            buf3 = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
+            buf3.open()
+            pkts3 = _sample_f1_packets(session_uid=777, lap=4, speed_kph=315)
+            buf3.ingest_datagram(pkts3["f1.car_telemetry"], timestamp_s=13.0)
+            s3 = Sampler(buffer=buf3, decoder=build_f1_decoder(2025), conn=conn)
+            s3.tick()
+            self.assertNotEqual(s3.session_id, first_id)
+            buf3.ingest_datagram(pkts3["f1.session"], timestamp_s=13.5)
+            s3.tick()
+            self.assertEqual(s3.session_id, first_id)
+            buf3.close()
+            conn.close()
+
+            summary = inspect_database(db_path)
+            self.assertEqual(len(summary["sessions"]), 1)
+            self.assertIsNone(summary["sessions"][0]["ended_at"])
+            self.assertEqual(len(summary["laps"]), 1)
+            self.assertGreaterEqual(summary["sample_count"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

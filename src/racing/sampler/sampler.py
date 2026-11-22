@@ -132,6 +132,76 @@ class Sampler:
                 (now, self.decoder.game_id, "stopped"),
             )
 
+    def _lookup_session_id(self, session_uid: str) -> int | None:
+        row = self.conn.execute(
+            """
+            SELECT id FROM sessions
+            WHERE game_id = ? AND session_uid = ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (self.decoder.game_id, session_uid),
+        ).fetchone()
+        return int(row["id"]) if row is not None else None
+
+    def _reactivate_session(
+        self,
+        session_id: int,
+        track: str | None,
+        sess_type: str,
+        caps_json: str,
+    ) -> None:
+        self.conn.execute(
+            """
+            UPDATE sessions
+            SET ended_at = NULL,
+                track = COALESCE(?, track),
+                session_type = CASE WHEN ? != 'unknown' THEN ? ELSE session_type END,
+                capabilities = ?
+            WHERE id = ?
+            """,
+            (track, sess_type, sess_type, caps_json, session_id),
+        )
+
+    def _merge_placeholder_into(self, placeholder_id: int, target_id: int) -> None:
+        self.conn.execute(
+            """
+            INSERT INTO current_state (session_id, domain, payload, updated_at, seq)
+            SELECT ?, domain, payload, updated_at, seq
+            FROM current_state WHERE session_id = ?
+            ON CONFLICT (session_id, domain) DO UPDATE SET
+                payload    = excluded.payload,
+                updated_at = excluded.updated_at,
+                seq        = excluded.seq
+            """,
+            (target_id, placeholder_id),
+        )
+        self.conn.execute(
+            """
+            INSERT OR IGNORE INTO laps (
+                session_id, lap_number, driver_car_index, lap_time_ms,
+                sector1_ms, sector2_ms, sector3_ms, compound,
+                fuel_start_kg, fuel_end_kg, is_valid, recorded_at
+            )
+            SELECT
+                ?, lap_number, driver_car_index, lap_time_ms,
+                sector1_ms, sector2_ms, sector3_ms, compound,
+                fuel_start_kg, fuel_end_kg, is_valid, recorded_at
+            FROM laps WHERE session_id = ?
+            """,
+            (target_id, placeholder_id),
+        )
+        self.conn.execute("UPDATE samples SET session_id = ? WHERE session_id = ?", (target_id, placeholder_id))
+        self.conn.execute("UPDATE events SET session_id = ? WHERE session_id = ?", (target_id, placeholder_id))
+        self.conn.execute(
+            """
+            INSERT OR IGNORE INTO subscriptions (session_id, event_type, subscribed, params, muted_until_lap)
+            SELECT ?, event_type, subscribed, params, muted_until_lap
+            FROM subscriptions WHERE session_id = ?
+            """,
+            (target_id, placeholder_id),
+        )
+        self.conn.execute("DELETE FROM sessions WHERE id = ?", (placeholder_id,))
+
     def _ensure_session(self, frame: CanonicalFrame) -> bool:
         sess = frame.session
         curr_uid = sess.session_uid if (sess is not None and sess.session_uid) else None
@@ -148,6 +218,12 @@ class Sampler:
 
         if self._session_id is None:
             with self.conn:
+                existing_id = self._lookup_session_id(curr_uid) if curr_uid is not None else None
+                if existing_id is not None:
+                    self._reactivate_session(existing_id, track, sess_type, caps_json)
+                    self._session_id = existing_id
+                    self._current_session_uid = curr_uid
+                    return True
                 cur = self.conn.execute(
                     """
                     INSERT INTO sessions (session_uid, game_id, track, session_type, started_at, capabilities)
@@ -161,14 +237,20 @@ class Sampler:
 
         if curr_uid is not None and self._current_session_uid is None:
             with self.conn:
-                self.conn.execute(
-                    """
-                    UPDATE sessions
-                    SET session_uid = ?, track = COALESCE(?, track), session_type = ?
-                    WHERE id = ?
-                    """,
-                    (curr_uid, track, sess_type, self._session_id),
-                )
+                existing_id = self._lookup_session_id(curr_uid)
+                if existing_id is not None and existing_id != self._session_id:
+                    self._reactivate_session(existing_id, track, sess_type, caps_json)
+                    self._merge_placeholder_into(self._session_id, existing_id)
+                    self._session_id = existing_id
+                else:
+                    self.conn.execute(
+                        """
+                        UPDATE sessions
+                        SET session_uid = ?, track = COALESCE(?, track), session_type = ?, capabilities = ?
+                        WHERE id = ?
+                        """,
+                        (curr_uid, track, sess_type, caps_json, self._session_id),
+                    )
             self._current_session_uid = curr_uid
             return False
 
@@ -178,14 +260,19 @@ class Sampler:
                     "UPDATE sessions SET ended_at = COALESCE(ended_at, ?) WHERE id = ?",
                     (frame.timestamp_s, self._session_id),
                 )
-                cur = self.conn.execute(
-                    """
-                    INSERT INTO sessions (session_uid, game_id, track, session_type, started_at, capabilities)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (curr_uid, self.decoder.game_id, track, sess_type, frame.timestamp_s, caps_json),
-                )
-                self._session_id = int(cur.lastrowid)
+                existing_id = self._lookup_session_id(curr_uid)
+                if existing_id is not None:
+                    self._reactivate_session(existing_id, track, sess_type, caps_json)
+                    self._session_id = existing_id
+                else:
+                    cur = self.conn.execute(
+                        """
+                        INSERT INTO sessions (session_uid, game_id, track, session_type, started_at, capabilities)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (curr_uid, self.decoder.game_id, track, sess_type, frame.timestamp_s, caps_json),
+                    )
+                    self._session_id = int(cur.lastrowid)
                 self._current_session_uid = curr_uid
             return True
 
