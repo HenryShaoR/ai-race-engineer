@@ -9,7 +9,11 @@ from racing.common.config import SamplerConfig
 from racing.sampler.buffers.base import TelemetryBuffer
 from racing.sampler.buffers.udp import UdpBuffer
 from racing.sampler.decoders.base import GameDecoder
-from racing.sampler.decoders.maps.f1 import build_f1_decoder, classify_f1_packet
+from racing.sampler.decoders.maps.f1 import (
+    build_f1_25_decoder,
+    build_f1_26_decoder,
+    classify_f1_packet,
+)
 
 
 @dataclass(frozen=True)
@@ -53,15 +57,20 @@ class GameRegistry:
 def default_registry() -> GameRegistry:
     """Build the default GameRegistry populated with Phase 1 games."""
     registry = GameRegistry()
-    registry.register(
-        GameProfile(
-            game_id="f1",
-            build_decoder=build_f1_decoder,
-            build_live_buffer=lambda cfg: UdpBuffer(
-                host=cfg.udp_host,
-                port=cfg.udp_port,
-                classifier=classify_f1_packet,
-            ),
+    for game_id, decoder_fn in (
+        ("f1", build_f1_25_decoder),
+        ("f1_25", build_f1_25_decoder),
+        ("f1_26", build_f1_26_decoder),
+    ):
+        registry.register(
+            GameProfile(
+                game_id=game_id,
+                build_decoder=decoder_fn,
+                build_live_buffer=lambda cfg: UdpBuffer(
+                    host=cfg.udp_host,
+                    port=cfg.udp_port,
+                    classifier=classify_f1_packet,
+                ),
+            )
         )
-    )
     return registry

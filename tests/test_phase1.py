@@ -16,7 +16,10 @@ from racing.sampler.buffers.replay import RecordingWriter, ReplayBuffer
 from racing.sampler.buffers.udp import UdpBuffer
 from racing.sampler.context import ContextTracker
 from racing.sampler.decoders.maps.f1 import (
+    F1_25_SPEC,
+    F1_26_SPEC,
     F1_FIELD_MAP,
+    build_f1_26_decoder,
     build_f1_decoder,
     classify_f1_packet,
     pack_f1_car_damage_packet,
@@ -26,6 +29,7 @@ from racing.sampler.decoders.maps.f1 import (
     pack_f1_lap_data_packet,
     pack_f1_participants_packet,
     pack_f1_session_packet,
+    parse_f1_header,
 )
 from racing.sampler.main import main as sampler_cli
 from racing.sampler.registry import default_registry
@@ -280,6 +284,115 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         self.assertEqual(frame2.own_car.current_lap, 5)
         self.assertAlmostEqual(frame2.fuel.fuel_in_tank_kg, 25.0)
         self.assertEqual(frame2.own_car.speed_kph, 280.0)
+
+    def test_f1_25_packet_sizes_match_official_spec(self) -> None:
+        pkts = _sample_f1_packets()
+        self.assertEqual(len(pkts["f1.session"]), 753)
+        self.assertEqual(len(pkts["f1.lap_data"]), 1285)
+        self.assertEqual(len(pkts["f1.participants"]), 1284)
+        self.assertEqual(len(pkts["f1.car_telemetry"]), 1352)
+        self.assertEqual(len(pkts["f1.car_status"]), 1239)
+        self.assertEqual(len(pkts["f1.car_damage"]), 1041)
+        self.assertEqual(len(pack_f1_event_packet("CHQF")), 45)
+        hdr = parse_f1_header(pkts["f1.session"])
+        self.assertEqual(hdr.packet_format, 2025)
+        self.assertEqual(hdr.game_year, 25)
+
+    def test_f1_26_spec_extension_24_cars_and_packet_16(self) -> None:
+        decoder = build_f1_26_decoder()
+        self.assertEqual(decoder.game_id, "f1_26")
+
+        pkts_26 = {
+            "f1.session": F1_26_SPEC.pack_session_packet(
+                session_uid=202601,
+                track_id=10,
+                session_type=10,
+                active_aero_zones_full=[(0.1, 0.25)],
+                drs_zones=[(0.5, 0.7)],
+            ),
+            "f1.participants": F1_26_SPEC.pack_participants_packet(
+                session_uid=202601,
+                player_car_index=23,
+                names={0: "Antonelli", 23: "CadillacDriver"},
+            ),
+            "f1.lap_data": F1_26_SPEC.pack_lap_data_packet(
+                session_uid=202601,
+                player_car_index=23,
+                cars={
+                    0: {"position": 1, "current_lap": 5},
+                    23: {"position": 24, "current_lap": 5, "last_lap_ms": 106500},
+                },
+            ),
+            "f1.car_telemetry": F1_26_SPEC.pack_car_telemetry_packet(
+                session_uid=202601,
+                player_car_index=23,
+                cars={23: {"speed_kph": 334, "gear": 8, "rpm": 12100, "engine_temp_c": 105}},
+            ),
+            "f1.car_status": F1_26_SPEC.pack_car_status_packet(
+                session_uid=202601,
+                player_car_index=23,
+                cars={23: {"fuel_in_tank_kg": 41.0, "ers_deploy_mode": 3, "ers_harvest_limit_per_lap": 9_000_000.0}},
+            ),
+            "f1.car_damage": F1_26_SPEC.pack_car_damage_packet(
+                session_uid=202601,
+                player_car_index=23,
+                cars={23: {"fl_wing_damage": 12, "fr_wing_damage": 3}},
+            ),
+            "f1.car_telemetry_2": F1_26_SPEC.pack_car_telemetry2_packet(
+                session_uid=202601,
+                player_car_index=23,
+                cars={
+                    23: {
+                        "active_aero_mode": 1,
+                        "active_aero_available": True,
+                        "overtake_available": True,
+                        "overtake_active": False,
+                        "regulations_2026": True,
+                    }
+                },
+            ),
+        }
+
+        self.assertEqual(len(pkts_26["f1.session"]), 926)
+        self.assertEqual(len(pkts_26["f1.lap_data"]), 1399)
+        self.assertEqual(len(pkts_26["f1.participants"]), 1470)
+        self.assertEqual(len(pkts_26["f1.car_telemetry"]), 1448)
+        self.assertEqual(len(pkts_26["f1.car_status"]), 1445)
+        self.assertEqual(len(pkts_26["f1.car_damage"]), 1133)
+        self.assertEqual(len(pkts_26["f1.car_telemetry_2"]), 269)
+        self.assertEqual(classify_f1_packet(pkts_26["f1.car_telemetry_2"]), ("f1.car_telemetry_2", False))
+
+        slots = {
+            ch: RawSlot(ch, data, 5.0, idx + 1)
+            for idx, (ch, data) in enumerate(pkts_26.items())
+        }
+        coll_event = F1_26_SPEC.pack_event_packet("COLL", details=bytes([23, 0, 2]))
+        self.assertEqual(len(coll_event), 45)
+        frame = decoder.decode(
+            RawSnapshot(
+                5.0,
+                slots,
+                events=(RawEvent("f1.event", coll_event, 5.0, 99),),
+            )
+        )
+        self.assertEqual(frame.session.game_id, "f1_26")
+        self.assertEqual(frame.session.track_name, "Spa")
+        self.assertEqual(frame.own_car.position, 24)
+        self.assertEqual(frame.own_car.speed_kph, 334.0)
+        self.assertEqual(frame.own_car.ers_deploy_mode, "boost")
+        self.assertEqual(frame.own_car.wing_damage_fl_pct, 12.0)
+        self.assertEqual(frame.own_car.wing_damage_fr_pct, 3.0)
+        self.assertTrue(frame.own_car.drs_allowed)
+        self.assertTrue(frame.own_car.drs_active)
+        self.assertEqual(frame.standings.player_car_index, 23)
+        self.assertEqual(frame.standings.entries[-1].driver_name, "CadillacDriver")
+        self.assertEqual(frame.extras["f1_26"]["active_aero_mode"], 1)
+        self.assertEqual(frame.native_events[0].code, "COLL")
+        self.assertEqual(frame.native_events[0].payload["severity"], 2)
+
+        reg = default_registry()
+        self.assertIn("f1_25", reg.list_games())
+        self.assertIn("f1_26", reg.list_games())
 
 
 class RulesSinksAndSamplerTests(unittest.TestCase):
