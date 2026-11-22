@@ -1,0 +1,426 @@
+"""Phase 1 unit and integration tests: F1 UDP decoder, sinks, rules, Sampler, and inspect_db."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import socket
+import tempfile
+import unittest
+
+from racing.common.canonical import FlagType, Provenance, SafetyCarStatus, SessionType
+from racing.common.db import apply_migrations, connect_db
+from racing.devtools.inspect_db import inspect_database, main as inspect_db_cli
+from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot
+from racing.sampler.buffers.replay import RecordingWriter, ReplayBuffer
+from racing.sampler.buffers.udp import UdpBuffer
+from racing.sampler.context import ContextTracker
+from racing.sampler.decoders.maps.f1 import (
+    F1_FIELD_MAP,
+    build_f1_decoder,
+    classify_f1_packet,
+    pack_f1_car_damage_packet,
+    pack_f1_car_status_packet,
+    pack_f1_car_telemetry_packet,
+    pack_f1_event_packet,
+    pack_f1_lap_data_packet,
+    pack_f1_participants_packet,
+    pack_f1_session_packet,
+)
+from racing.sampler.main import main as sampler_cli
+from racing.sampler.registry import default_registry
+from racing.sampler.rules.flags import FlagRule
+from racing.sampler.rules.fuel import FuelRule
+from racing.sampler.sampler import Sampler
+from racing.sampler.sinks.base import Sink, WriteBatch
+from racing.sampler.sinks.current_state import CurrentStateSink
+from racing.sampler.sinks.events import EventSink
+from racing.sampler.sinks.laps import LapSink
+from racing.sampler.sinks.samples import SampleSink
+
+
+def _sample_f1_packets(
+    *,
+    session_uid: int = 999,
+    lap: int = 1,
+    last_lap_ms: int = 0,
+    sector: int = 0,
+    s1_ms: int = 0,
+    s2_ms: int = 0,
+    speed_kph: int = 295,
+    fuel_kg: float = 42.0,
+    fuel_rem_laps: float = 12.0,
+    in_pits: bool = False,
+    fia_flag: int = 0,
+    marshal_zones: list[tuple[float, int]] | None = None,
+    safety_car: int = 0,
+    fl_wear: float = 10.0,
+) -> dict[str, bytes]:
+    pit_status = 2 if in_pits else 0
+    return {
+        "f1.session": pack_f1_session_packet(
+            session_uid=session_uid,
+            track_id=11,
+            session_type=10,
+            total_laps=53,
+            track_length_m=5793,
+            safety_car_status=safety_car,
+            marshal_zones=marshal_zones or [(0.1, 0)],
+            rain_pct=0,
+        ),
+        "f1.participants": pack_f1_participants_packet(
+            session_uid=session_uid,
+            names={0: "Leclerc", 1: "Verstappen"},
+        ),
+        "f1.lap_data": pack_f1_lap_data_packet(
+            session_uid=session_uid,
+            cars={
+                0: {
+                    "position": 1,
+                    "current_lap": lap,
+                    "last_lap_ms": last_lap_ms,
+                    "sector": sector,
+                    "sector1_ms": s1_ms,
+                    "sector2_ms": s2_ms,
+                    "pit_status": pit_status,
+                    "lap_distance_m": 1500.0,
+                },
+                1: {
+                    "position": 2,
+                    "current_lap": lap,
+                    "gap_ahead_s": 1.4,
+                    "gap_leader_s": 1.4,
+                    "lap_distance_m": 1400.0,
+                },
+            },
+        ),
+        "f1.car_telemetry": pack_f1_car_telemetry_packet(
+            session_uid=session_uid,
+            cars={
+                0: {
+                    "speed_kph": speed_kph,
+                    "gear": 7,
+                    "rpm": 11500,
+                    "drs_active": True,
+                    "surface_temps": (91, 92, 95, 96),
+                    "inner_temps": (96, 97, 100, 101),
+                    "pressures": (21.5, 21.5, 23.0, 23.0),
+                }
+            },
+        ),
+        "f1.car_status": pack_f1_car_status_packet(
+            session_uid=session_uid,
+            cars={
+                0: {
+                    "fuel_in_tank_kg": fuel_kg,
+                    "fuel_capacity_kg": 110.0,
+                    "fuel_remaining_laps": fuel_rem_laps,
+                    "drs_allowed": True,
+                    "actual_compound": 16,
+                    "visual_compound": 16,
+                    "tyres_age_laps": 4,
+                    "fia_flags": fia_flag,
+                    "ers_deploy_mode": 2,
+                },
+                1: {"visual_compound": 17},
+            },
+        ),
+        "f1.car_damage": pack_f1_car_damage_packet(
+            session_uid=session_uid,
+            cars={
+                0: {
+                    "tyres_wear": (8.0, 8.5, fl_wear, 11.0),
+                    "fl_wing_damage": 5,
+                    "fr_wing_damage": 0,
+                }
+            },
+        ),
+    }
+
+
+class F1DecoderAndUdpTests(unittest.TestCase):
+    def test_udp_buffer_slot_swap_and_event_queue(self) -> None:
+        buf = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
+        buf.open()
+        try:
+            pkts = _sample_f1_packets(speed_kph=250)
+            buf.ingest_datagram(pkts["f1.car_telemetry"], timestamp_s=1.0)
+            pkts2 = _sample_f1_packets(speed_kph=310)
+            buf.ingest_datagram(pkts2["f1.car_telemetry"], timestamp_s=1.1)
+            buf.ingest_datagram(pack_f1_event_packet("DRSE"), timestamp_s=1.2)
+            buf.ingest_datagram(pack_f1_event_packet("CHQF"), timestamp_s=1.3)
+
+            snap = buf.snapshot()
+            self.assertEqual(len(snap.slots), 1)
+            self.assertEqual(snap.slots["f1.car_telemetry"].data, pkts2["f1.car_telemetry"])
+            self.assertEqual(len(snap.events), 2)
+            self.assertEqual(buf.drain_events(), [])
+        finally:
+            buf.close()
+
+    def test_udp_buffer_live_loopback(self) -> None:
+        buf = UdpBuffer(host="127.0.0.1", port=0, classifier=classify_f1_packet, bind_socket=True)
+        buf.open()
+        try:
+            pkts = _sample_f1_packets(speed_kph=288)
+            sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                sender.sendto(pkts["f1.session"], ("127.0.0.1", buf.bound_port))
+                sender.sendto(pack_f1_event_packet("CHQF"), ("127.0.0.1", buf.bound_port))
+            finally:
+                sender.close()
+
+            deadline = 0
+            snap = buf.snapshot()
+            while ("f1.session" not in snap.slots or not snap.events) and deadline < 20:
+                import time
+
+                time.sleep(0.02)
+                deadline += 1
+                next_snap = buf.snapshot()
+                if next_snap.events:
+                    snap = RawSnapshot(
+                        timestamp_s=next_snap.timestamp_s,
+                        slots=next_snap.slots,
+                        events=snap.events + next_snap.events,
+                    )
+                else:
+                    snap = RawSnapshot(
+                        timestamp_s=next_snap.timestamp_s,
+                        slots=next_snap.slots,
+                        events=snap.events,
+                    )
+            self.assertIn("f1.session", snap.slots)
+            self.assertEqual(len(snap.events), 1)
+        finally:
+            buf.close()
+
+    def test_f1_decoder_capabilities_and_incremental_decode(self) -> None:
+        decoder = build_f1_decoder()
+        caps = decoder.capabilities()
+        for field_path in F1_FIELD_MAP:
+            self.assertEqual(caps[field_path], Provenance.NATIVE)
+
+        pkts = _sample_f1_packets(
+            lap=3,
+            last_lap_ms=84200,
+            s1_ms=28000,
+            s2_ms=30500,
+            speed_kph=312,
+            fuel_kg=35.5,
+            fl_wear=14.5,
+            marshal_zones=[(0.2, 3)],
+            safety_car=2,
+        )
+        slots = {
+            ch: RawSlot(channel=ch, data=data, timestamp_s=10.0, seq=idx + 1)
+            for idx, (ch, data) in enumerate(pkts.items())
+        }
+        raw1 = RawSnapshot(
+            timestamp_s=10.0,
+            slots=slots,
+            events=(RawEvent("f1.event", pack_f1_event_packet("CHQF"), 10.0, 100),),
+        )
+        frame1 = decoder.decode(raw1)
+
+        self.assertEqual(frame1.session.track_name, "Monza")
+        self.assertEqual(frame1.session.session_type, SessionType.RACE)
+        self.assertEqual(frame1.own_car.speed_kph, 312.0)
+        self.assertEqual(frame1.own_car.current_lap, 3)
+        self.assertEqual(frame1.tyres.visual_compound, "soft")
+        self.assertAlmostEqual(frame1.tyres.fl.wear_pct, 14.5, places=3)
+        self.assertEqual(frame1.tyres.fl.surface_temp_c, 95.0)
+        self.assertEqual(frame1.flags.flag, FlagType.YELLOW)
+        self.assertEqual(frame1.flags.safety_car, SafetyCarStatus.VIRTUAL)
+        self.assertEqual(len(frame1.standings.entries), 2)
+        self.assertEqual(frame1.standings.entries[0].driver_name, "Leclerc")
+        self.assertEqual([e.code for e in frame1.native_events], ["CHQF"])
+
+        # Capability contract: every declared NATIVE field is populated when all channels are present
+        for field_path, prov in caps.items():
+            if prov == Provenance.NATIVE:
+                obj = frame1
+                for part in field_path.split("."):
+                    obj = getattr(obj, part)
+                self.assertIsNotNone(obj, f"Native field {field_path} was None")
+
+        # Incremental decode: reuse unchanged sequences, only update modified telemetry slot
+        pkts_next = _sample_f1_packets(speed_kph=325)
+        slots2 = dict(slots)
+        slots2["f1.car_telemetry"] = RawSlot(
+            channel="f1.car_telemetry",
+            data=pkts_next["f1.car_telemetry"],
+            timestamp_s=10.5,
+            seq=99,
+        )
+        frame2 = decoder.decode(RawSnapshot(timestamp_s=10.5, slots=slots2, events=()))
+        self.assertEqual(frame2.own_car.speed_kph, 325.0)
+        self.assertEqual(frame2.freshness["own_car"], 10.5)
+        self.assertEqual(frame2.freshness["weather"], 10.0)
+        self.assertEqual(frame2.native_events, [])
+
+    def test_decoder_sanity_checks(self) -> None:
+        decoder = build_f1_decoder()
+        pkts1 = _sample_f1_packets(session_uid=555, lap=5, fuel_kg=25.0, in_pits=False, speed_kph=280)
+        slots1 = {
+            ch: RawSlot(ch, data, 1.0, idx + 1)
+            for idx, (ch, data) in enumerate(pkts1.items())
+        }
+        frame1 = decoder.decode(RawSnapshot(1.0, slots1))
+        self.assertEqual(frame1.own_car.current_lap, 5)
+        self.assertAlmostEqual(frame1.fuel.fuel_in_tank_kg, 25.0)
+
+        # Glitch: lap drops to 3, fuel jumps to 40 outside pits, speed out of bounds (900 kph)
+        pkts_bad = _sample_f1_packets(session_uid=555, lap=3, fuel_kg=40.0, in_pits=False, speed_kph=900)
+        slots2 = {
+            ch: RawSlot(ch, data, 2.0, idx + 10)
+            for idx, (ch, data) in enumerate(pkts_bad.items())
+        }
+        frame2 = decoder.decode(RawSnapshot(2.0, slots2))
+        self.assertEqual(frame2.own_car.current_lap, 5)
+        self.assertAlmostEqual(frame2.fuel.fuel_in_tank_kg, 25.0)
+        self.assertEqual(frame2.own_car.speed_kph, 280.0)
+
+
+class RulesSinksAndSamplerTests(unittest.TestCase):
+    def test_flag_rule_debouncing_and_paired_clear(self) -> None:
+        decoder = build_f1_decoder()
+        rule = FlagRule(debounce_samples=2)
+        tracker = ContextTracker()
+
+        def make_frame(ts: float, seq: int, flag: int) -> object:
+            pkts = _sample_f1_packets(lap=2, fia_flag=flag)
+            slots = {ch: RawSlot(ch, data, ts, seq + i) for i, (ch, data) in enumerate(pkts.items())}
+            return decoder.decode(RawSnapshot(ts, slots))
+
+        # Single yellow glitch -> NO event
+        f1 = make_frame(1.0, 10, 3)
+        self.assertEqual(rule.evaluate(f1, tracker.update(f1)), [])
+        f2 = make_frame(1.1, 20, 0)
+        self.assertEqual(rule.evaluate(f2, tracker.update(f2)), [])
+
+        # Two consecutive yellow samples -> emits yellow_flag
+        f3 = make_frame(1.2, 30, 3)
+        self.assertEqual(rule.evaluate(f3, tracker.update(f3)), [])
+        f4 = make_frame(1.3, 40, 3)
+        ev_yellow = rule.evaluate(f4, tracker.update(f4))
+        self.assertEqual([e.event_type for e in ev_yellow], ["yellow_flag"])
+
+        # Two consecutive green samples -> emits green_flag and expires yellow_flag
+        f5 = make_frame(2.0, 50, 1)
+        self.assertEqual(rule.evaluate(f5, tracker.update(f5)), [])
+        f6 = make_frame(2.1, 60, 1)
+        ev_green = rule.evaluate(f6, tracker.update(f6))
+        self.assertEqual([e.event_type for e in ev_green], ["green_flag"])
+        self.assertEqual(ev_green[0].expire_types, ("yellow_flag",))
+
+    def test_fuel_rule_thresholds_with_debounce(self) -> None:
+        decoder = build_f1_decoder()
+        rule = FuelRule(thresholds_laps=(5.0, 3.0, 2.0, 1.0), debounce_samples=2)
+        tracker = ContextTracker()
+
+        def eval_fuel(ts: float, seq: int, rem: float) -> list[str]:
+            pkts = _sample_f1_packets(lap=8, fuel_rem_laps=rem)
+            slots = {ch: RawSlot(ch, data, ts, seq + i) for i, (ch, data) in enumerate(pkts.items())}
+            f = decoder.decode(RawSnapshot(ts, slots))
+            return [e.event_type for e in rule.evaluate(f, tracker.update(f))]
+
+        self.assertEqual(eval_fuel(1.0, 10, 4.8), [])
+        self.assertEqual(eval_fuel(1.1, 20, 4.7), ["low_fuel"])
+        # Still 4.6 -> already emitted for 5.0 threshold
+        self.assertEqual(eval_fuel(1.2, 30, 4.6), [])
+        # Cross 3.0 threshold -> debounced
+        self.assertEqual(eval_fuel(2.0, 40, 2.9), [])
+        self.assertEqual(eval_fuel(2.1, 50, 2.8), ["low_fuel"])
+
+    def test_bad_sink_does_not_halt_sampler_and_replay_to_db_works(self) -> None:
+        class FailingSink(Sink):
+            def on_frame(self, frame, ctx, batch: WriteBatch) -> None:
+                raise RuntimeError("boom")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rec_path = Path(tmp) / "f1_race.rec"
+            db_path = Path(tmp) / "telemetry.db"
+
+            # Build multi-lap recording fixture with yellow->green transition, low fuel, lap transition, and CHQF
+            with RecordingWriter(rec_path, game_id="f1", transport="udp", created_at=1700000000.0) as w:
+                seq = 0
+                steps = [
+                    (0.0, dict(lap=1, sector=0, s1_ms=0, s2_ms=0, last_lap_ms=0, fuel_kg=45.0, fuel_rem_laps=6.0, fia_flag=0)),
+                    (0.6, dict(lap=1, sector=1, s1_ms=28100, s2_ms=0, last_lap_ms=0, fuel_kg=43.8, fuel_rem_laps=4.9, fia_flag=3)),
+                    (1.2, dict(lap=1, sector=2, s1_ms=28100, s2_ms=31200, last_lap_ms=0, fuel_kg=42.6, fuel_rem_laps=4.8, fia_flag=3)),
+                    (1.8, dict(lap=2, sector=0, s1_ms=0, s2_ms=0, last_lap_ms=85400, fuel_kg=41.5, fuel_rem_laps=4.5, fia_flag=1)),
+                    (2.4, dict(lap=2, sector=1, s1_ms=27900, s2_ms=0, last_lap_ms=85400, fuel_kg=40.3, fuel_rem_laps=4.0, fia_flag=1)),
+                ]
+                for ts, params in steps:
+                    pkts = _sample_f1_packets(**params)
+                    for ch, payload in pkts.items():
+                        seq += 1
+                        w.write_slot(ch, payload, ts, seq)
+                seq += 1
+                w.write_event("f1.event", pack_f1_event_packet("CHQF"), 2.4, seq)
+
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+            registry = default_registry()
+            profile = registry.resolve("f1")
+
+            buf = ReplayBuffer(rec_path, speed=0.0)
+            sinks = [
+                FailingSink(),
+                CurrentStateSink(min_interval_s=0.0),
+                SampleSink(min_interval_s=0.5),
+                LapSink(),
+                EventSink(rules=[FlagRule(debounce_samples=2), FuelRule(debounce_samples=2)]),
+            ]
+            sampler = Sampler(buffer=buf, decoder=profile.build_decoder(), conn=conn, sinks=sinks)
+
+            # Step through each of the 5 ticks (6 slots per tick + 1 event on last tick)
+            with buf:
+                for step_idx in range(5):
+                    count = 7 if step_idx == 4 else 6
+                    buf.step(count)
+                    sampler.tick()
+            sampler.close(ended_at=2.5)
+            conn.close()
+
+            summary = inspect_database(db_path)
+            self.assertEqual(len(summary["sessions"]), 1)
+            self.assertEqual(summary["sessions"][0]["track"], "Monza")
+            self.assertEqual(summary["heartbeat"]["status"], "stopped")
+            self.assertEqual(len(summary["current_domains"]), 7)
+            self.assertEqual(len(summary["laps"]), 1)
+            self.assertEqual(summary["laps"][0]["lap_number"], 1)
+            self.assertEqual(summary["laps"][0]["lap_time_ms"], 85400)
+            self.assertEqual(summary["laps"][0]["sector1_ms"], 28100)
+            self.assertEqual(summary["laps"][0]["sector2_ms"], 31200)
+            self.assertEqual(summary["laps"][0]["sector3_ms"], 85400 - 28100 - 31200)
+            self.assertGreaterEqual(summary["sample_count"], 4)
+
+            events_by_type = {}
+            for ev in summary["events"]:
+                events_by_type.setdefault(ev["type"], []).append(ev)
+            self.assertIn("yellow_flag", events_by_type)
+            self.assertIn("green_flag", events_by_type)
+            self.assertIn("low_fuel", events_by_type)
+            self.assertIn("race_finished", events_by_type)
+            # Yellow flag valid_until was truncated by green_flag at ts=2.4 (or when green triggered)
+            yellow_ev = events_by_type["yellow_flag"][0]
+            green_ev = events_by_type["green_flag"][0]
+            self.assertAlmostEqual(yellow_ev["valid_until"], green_ev["created_at"], places=3)
+
+            self.assertEqual(inspect_db_cli([str(db_path), "--json"]), 0)
+
+            # Verify CLI runner end-to-end against replay fixture into a fresh DB
+            cli_db = Path(tmp) / "cli_replay.db"
+            self.assertEqual(
+                sampler_cli(["--game", "f1", "--replay", str(rec_path), "--db", str(cli_db), "--speed", "0"]),
+                0,
+            )
+            cli_summary = inspect_database(cli_db)
+            self.assertEqual(len(cli_summary["sessions"]), 1)
+            self.assertGreaterEqual(len(cli_summary["events"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
