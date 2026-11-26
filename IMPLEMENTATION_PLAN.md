@@ -6,7 +6,7 @@ A local Windows application that ingests live telemetry from racing sims, keeps 
 
 **Target games for the first prototype**: F1 25/26, Assetto Corsa, Assetto Corsa Competizione (ACC), Assetto Corsa EVO, Le Mans Ultimate (LMU). More games later.
 
-**In scope**: a push-to-talk voice agent behind a `VoiceBackend` interface (turn-based pipeline first, realtime session optional) using function calling against a local tool layer.
+**In scope**: a push-to-talk voice agent behind a `VoiceBackend` interface (realtime session first, turn-based pipeline as an extension) using function calling against a local tool layer.
 
 **Out of scope**: an MCP server and third-party agents (Claude Code, Codex, and so on). Claude Code's voice feature is dictation only, and Codex's voice conversation goes through an extra model hop and offers no way to push your own live events into it, so neither suits live race radio. The tool layer stays protocol-agnostic, so an MCP wrapper could be added later for text-based practice or post-race analysis.
 
@@ -28,7 +28,7 @@ A local Windows application that ingests live telemetry from racing sims, keeps 
 | Per-game variation | Source buffer plus decoder (per game), everything else shared | Avoids duplicating history, lap and persistence logic per game |
 | Sampler structure | One decoded `CanonicalFrame` per tick, fanned out to n small sinks | n + m classes instead of n × m, and the raw buffer is read once per tick |
 | Event delivery | Sampler writes all events to a table. App polls and filters through subscriptions | Durable, replayable, no lost messages, and the sampler never knows the agent exists |
-| Agent integration | Push-to-talk voice agent behind a `VoiceBackend` interface, turn-based first, realtime optional | Full text visibility, owned history with no session caps, any model with mature tool calling, and lower cost; `RealtimeBackend` remains pluggable behind the same interface |
+| Agent integration | Push-to-talk voice agent behind a `VoiceBackend` interface, realtime first, turn-based as an extension | Lowest conversational latency and native audio-in/audio-out with tool calling via `RealtimeBackend`; `TurnBasedBackend` (plus `STT` / `LLMClient` / `TTS` abstractions) remains pluggable behind the same `VoiceBackend` interface for lower cost, owned history, or custom pipelines |
 | Voice input | Push-to-talk (keyboard hotkey and wheel button) instead of always-on open microphone | Avoids voice activity detection false triggers from engine and game noise, echo cancellation issues, and turn-taking ambiguity; button press is an explicit barge-in signal |
 | MCP and third-party agents | Not building | See scope |
 | Per-game repositories | Rejected | Would duplicate storage logic per game |
@@ -498,21 +498,21 @@ RealtimeBackend --> Harness : tool calls
 
 The agent core talks only to `VoiceBackend` (`start(tools, system_prompt)`, `driver_turn(audio_clip)`, `event_turn(event, respond)`, `cancel()`, `stop()`).
 
-| | `TurnBasedBackend` (build first) | `RealtimeBackend` (optional, build later) |
+| | `RealtimeBackend` (build first) | `TurnBasedBackend` (extension) |
 |---|---|---|
-| Conversation history | Owned by the app (message list) | Owned by the provider session |
-| Tool loop | App runs it: call LLM, execute tool calls via `Harness.call`, call LLM again | Provider emits tool calls, the app executes them via `Harness.call` and returns results |
-| `event_turn(respond=True)` | Append the event as a message and run a turn | Inject a context item and request a response |
-| `event_turn(respond=False)` | Add to `pending_context`, prepended to the next driver turn | Inject a context item without requesting a response |
-| `cancel()` | Cancel the pipeline's tasks, flush the player | Cancel the provider's current response, flush the player |
-| Session limits | None | Duration caps, so `resync_session()` re-seeds a new session with a compact race summary, current subscriptions and recent events |
-| Push-to-talk | Natural: a clip is a turn | Requires turning off automatic voice activity detection and marking turn boundaries manually. **Not verified for either provider, check before relying on it** |
+| Conversation history | Owned by the provider session | Owned by the app (message list) |
+| Tool loop | Provider emits tool calls, the app executes them via `Harness.call` and returns results | App runs it: call LLM, execute tool calls via `Harness.call`, call LLM again |
+| `event_turn(respond=True)` | Inject a context item and request a response | Append the event as a message and run a turn |
+| `event_turn(respond=False)` | Inject a context item without requesting a response | Add to `pending_context`, prepended to the next driver turn |
+| `cancel()` | Cancel the provider's current response, flush the player | Cancel the pipeline's tasks, flush the player |
+| Session limits | Duration caps, so `resync_session()` re-seeds a new session with a compact race summary, current subscriptions and recent events | None |
+| Push-to-talk | Requires turning off automatic voice activity detection and marking turn boundaries manually. **Verify against provider docs early in V2** | Natural: a clip is a turn |
 
 Note: `resync_session()` applies only to `RealtimeBackend`.
 
-#### Turn-based pipeline (`Turn` and `VoicePipeline`)
+#### Turn-based pipeline extension (`Turn` and `VoicePipeline`)
 
-The three turn-based configurations are **configurations of one pipeline, not subclasses**, selected via `LLMClient.accepts_audio` and `emits_audio` and validated at startup (for example, STT must be present if the LLM cannot accept audio, and TTS must be present if the LLM cannot emit audio):
+Kept as an extension behind the same `VoiceBackend` interface (preserving the `STT`, `LLMClient`, and `TTS` abstract base classes). The three turn-based configurations are **configurations of one pipeline, not subclasses**, selected via `LLMClient.accepts_audio` and `emits_audio` and validated at startup (for example, STT must be present if the LLM cannot accept audio, and TTS must be present if the LLM cannot emit audio):
 
 ```python
 @dataclass
@@ -578,7 +578,7 @@ class VoicePipeline:
 
 ```yaml
 voice:
-  strategy: turn_based          # or realtime
+  strategy: realtime            # or turn_based (extension)
   push_to_talk:
     source: both                # keyboard | wheel | both
     key_binding: "F9"           # fallback when wheel is disconnected
@@ -588,14 +588,14 @@ voice:
     max_clip_ms: 15000
     pre_roll_ms: 150
     tail_pad_ms: 150
+  realtime:
+    provider: openai            # or gemini
+    model: "<model name>"
   turn_based:
     stt:         { provider: local_whisper }      # or null for audio-in LLMs
     history_stt: { provider: local_whisper, model: "<model name>" }  # local transcription for history/logs only; null if LLM returns input transcription
     llm:         { provider: gemini, model: "<model name>", accepts_audio: false, emits_audio: false }
     tts:         { provider: piper }              # or null when the LLM emits audio
-  realtime:
-    provider: openai            # or gemini
-    model: "<model name>"
   audio:
     input_device: default
     output_device: default
@@ -634,12 +634,11 @@ C/C++ helpers are optional and should be added only if profiling shows a need. L
 
 ### Phase 3: Voice agent
 - **V0, push-to-talk spike**: prove that a keyboard hotkey and a wheel button can be read while the game is focused, verify the bind helper and device-by-name/GUID matching (plus keyboard fallback with the wheel disconnected), and record a clean clip with `pre_roll_ms` and `tail_pad_ms`.
-- **V1, audio I/O and fakes**: `AudioIO`, `VoicePipeline` with fake STT, LLM and TTS components, driven by text, so the whole turn runs without any network.
-- **V2, real components (level 1)**: one STT, one text LLM with the harness tool loop, one TTS. Measure latency per stage.
-- **V3, streaming, scheduler and barge-in**: sentence-chunked TTS, `TurnScheduler` priorities (including fixed callout routing, `critical` flag behavior, and alert tone while PTT is held), cancellation token, button preempts speech and re-queues unexpired callouts.
-- **V4, events**: connect `EventFeed` and `EventPolicy`: fixed callouts, `event_turn` with and without response, `pending_context`, history compaction.
-- **V5, audio-in variants**: level 2 and level 3 configurations (audio-capable LLM, `TextDelta | AudioFrame` pass-through, transcript-only history for past turns), compare accuracy and latency on recorded clips.
-- **V6, optional realtime**: `RealtimeBackend` for one provider, including `resync_session()` and the push-to-talk turn-boundary question.
+- **V1, audio I/O, abstract interfaces and fake backend**: `AudioIO`, the `VoiceBackend` abstract interface (keeping the `STT`, `LLMClient`, and `TTS` abstract base classes in place for the turn-based extension), and a fake `VoiceBackend` so the full agent turn loop runs offline without network calls.
+- **V2, realtime LLM backend (`RealtimeBackend`)**: implement `RealtimeBackend` for one provider (OpenAI Realtime or Gemini Live) wired to `AudioIO` and the harness tool loop (`Harness.call`), including manual push-to-talk turn-boundary control (VAD disabled) and `resync_session()` for session duration limits. Measure end-to-end latency.
+- **V3, scheduler, fixed callouts and barge-in**: `TurnScheduler` priorities (driver turn > fixed callouts > proactive LLM turns, including `critical` flag behavior and alert tone while PTT is held), cancellation token, button preempts speech (`VoiceBackend.cancel()`, flush playback) and re-queues unexpired callouts.
+- **V4, events**: connect `EventFeed` and `EventPolicy`: fixed callouts, `event_turn` with and without response, and session resync summaries (`RaceSummaryService`, active subscriptions, recent events).
+- **V5, turn-based extension (`TurnBasedBackend` & `VoicePipeline`)**: implement `TurnBasedBackend` behind the same `VoiceBackend` interface using `VoicePipeline` (`STT`, `LLMClient`, `TTS` abstractions), sentence-chunked streaming TTS, `pending_context`, and history compaction (Level 1 STT → text LLM → TTS, plus optional Levels 2–3 audio-in/audio-out variants with `TextDelta | AudioFrame` pass-through and transcript-only history).
 - Run against a replayed race before testing live.
 
 ### Phase 4: Second game (shared memory)
@@ -651,7 +650,7 @@ C/C++ helpers are optional and should be added only if profiling shows a need. L
 - AC (shares structure with ACC), LMU, and EVO once its telemetry story is confirmed. Per-game replay fixtures and decoder tests.
 
 ### Phase 6: Extensions
-- Additional realtime providers, more event rules and strategy tools (pit window, undercut analysis, weather outlook), post-session summaries from stored data, the optional wake-up signal.
+- Additional realtime and turn-based providers, more event rules and strategy tools (pit window, undercut analysis, weather outlook), post-session summaries from stored data, the optional wake-up signal.
 
 ## 11. Repository layout
 
@@ -673,11 +672,11 @@ race-engineer/
         engineer.py, policy.py, prompt.py, scheduler.py
         audio/     io.py, player.py, ptt.py, keyboard.py, wheel.py
         voice/
-          base.py          VoiceBackend, Turn
-          pipeline.py      VoicePipeline (template method), sentence chunker
-          turn_based.py    TurnBasedBackend (history, pending_context, compaction)
-          components/      stt/, llm/, tts/ (one adapter per provider)
-          realtime/        openai.py, gemini.py (optional)
+          base.py          VoiceBackend, Turn, STT, LLMClient, TTS (abstract interfaces)
+          realtime/        openai.py, gemini.py (Phase 3 primary)
+          pipeline.py      VoicePipeline (template method), sentence chunker (extension)
+          turn_based.py    TurnBasedBackend (history, pending_context, compaction; extension)
+          components/      stt/, llm/, tts/ (turn-based provider adapters; extension)
     native/        optional C/C++ helpers, only if profiling justifies them
     devtools/      record.py, replay.py, inspect_db.py
   tests/
@@ -736,7 +735,7 @@ Enforce the boundary rule `app/agent` -> `Harness` interface only (for example w
 | Free-tier data used for provider training | Use paid tiers or local models for anything sensitive |
 | Event floods on the opening lap | Throttling, dedup and tiering in `EventPolicy` |
 | Stale events spoken late | `valid_until`, paired clear events |
-| Realtime strategy needs extra work later (`resync_session()`, manual VAD/turn-boundary control) | Defer `RealtimeBackend` behind `VoiceBackend` (V6), build it only if turn-based latency proves to be a problem |
+| Realtime session limits or manual push-to-talk turn-boundary quirks (`resync_session()`, VAD off) | Verify provider turn-boundary control early in V2, implement `resync_session()`, and keep `TurnBasedBackend` (`STT`/`LLMClient`/`TTS`) behind `VoiceBackend` as an extension/fallback |
 | Struct layouts change between game updates | Version checks in decoders and recorded fixtures to catch regressions |
 | Game and API terms | Check each game's telemetry usage terms, and each provider's API limits and cost for long sessions |
 | Process split needs to change later | Harness package boundary behind a narrow interface |
