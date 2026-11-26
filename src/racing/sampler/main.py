@@ -47,7 +47,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.replay is not None:
         buf = ReplayBuffer(args.replay, speed=args.speed)
-        sampler = Sampler(buffer=buf, decoder=decoder, conn=conn)
+        sampler = Sampler(
+            buffer=buf,
+            decoder=decoder,
+            conn=conn,
+            clock=lambda: buf.last_timestamp_s,
+        )
         try:
             ticks = sampler.run_replay()
             logger.info("Replayed %d ticks into %s (session_id=%s)", ticks, db_path, sampler.session_id)

@@ -71,6 +71,7 @@ class EventSink(Sink):
 
     def __init__(self, rules: Iterable[EventRule] = ()) -> None:
         self.rules = list(rules)
+        self._pending_lap_backfill: bool = False
 
     def on_frame(
         self,
@@ -80,6 +81,8 @@ class EventSink(Sink):
     ) -> None:
         if ctx.session_id is None:
             return
+        if ctx.session_changed:
+            self._pending_lap_backfill = False
 
         if ctx.rewound and ctx.rewind_to_game_time_s is not None:
             batch.add(
@@ -88,6 +91,13 @@ class EventSink(Sink):
             )
 
         lap = frame.own_car.current_lap if frame.own_car is not None else None
+        if self._pending_lap_backfill and lap is not None:
+            batch.add(
+                "UPDATE events SET lap = ? WHERE session_id = ? AND type = 'flashback' AND lap IS NULL",
+                (lap, ctx.session_id),
+            )
+            self._pending_lap_backfill = False
+
         emitted: list[EmittedEvent] = []
         for rule in self.rules:
             emitted.extend(rule.evaluate(frame, ctx))
@@ -98,6 +108,8 @@ class EventSink(Sink):
                 emitted.append(mapped)
 
         if frame.rewind is not None:
+            if lap is None:
+                self._pending_lap_backfill = True
             spec = EVENT_CATALOG["flashback"]
             emitted.append(
                 EmittedEvent(

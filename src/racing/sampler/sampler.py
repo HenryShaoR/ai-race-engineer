@@ -90,7 +90,7 @@ class Sampler:
         if self._session_id is not None and any(ev.code == "SEND" for ev in frame.native_events):
             batch.add(
                 "UPDATE sessions SET ended_at = COALESCE(ended_at, ?) WHERE id = ?",
-                (self._clock(), self._session_id),
+                (frame.timestamp_s, self._session_id),
             )
 
         self._upsert_heartbeat(batch, status="running", now=self._clock())
@@ -105,7 +105,7 @@ class Sampler:
         with self.buffer:
             while max_ticks is None or ticks < max_ticks:
                 if self.buffer.speed <= 0.0:
-                    applied = self.buffer.step(1)
+                    applied = self.buffer.step_burst()
                     if applied == 0:
                         break
                 self.tick()

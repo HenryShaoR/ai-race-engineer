@@ -211,6 +211,11 @@ class ReplayBuffer(TelemetryBuffer):
         """Return True once every record in the recording has been applied."""
         return self._cursor >= len(self._records)
 
+    @property
+    def last_timestamp_s(self) -> float:
+        """Return the timestamp of the most recently applied record."""
+        return self._last_ts
+
     def open(self) -> None:
         reader = RecordingReader(self.recording_path)
         self.header, self._records = reader.read_all()
@@ -227,6 +232,29 @@ class ReplayBuffer(TelemetryBuffer):
         applied = 0
         while applied < max_records and self._cursor < len(self._records):
             self._apply_record(self._records[self._cursor])
+            self._cursor += 1
+            applied += 1
+        return applied
+
+    def step_burst(self, window_s: float = 0.005) -> int:
+        """Apply the next record and any immediately following records within window_s."""
+        self._ensure_open()
+        if self._cursor >= len(self._records):
+            return 0
+        first_ts = self._records[self._cursor].timestamp_s
+        limit_ts = first_ts + max(0.0, float(window_s))
+        applied = 0
+        seen_channels: set[str] = set()
+        while self._cursor < len(self._records):
+            rec = self._records[self._cursor]
+            if applied > 0:
+                if rec.timestamp_s > limit_ts:
+                    break
+                if rec.record_type == RecordType.SLOT and rec.channel in seen_channels:
+                    break
+            self._apply_record(rec)
+            if rec.record_type == RecordType.SLOT:
+                seen_channels.add(rec.channel)
             self._cursor += 1
             applied += 1
         return applied

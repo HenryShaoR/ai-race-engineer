@@ -1436,6 +1436,101 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 buf.close()
                 conn.close()
 
+    def test_step_burst_split_tick_guards_and_replay_clock_consistency(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            rec_path = Path(tmp) / "burst_and_clock.rec"
+            db_path = Path(tmp) / "burst_and_clock.db"
+
+            # Recording with simultaneous slot bursts + duplicate-channel boundary + SEND
+            pkts1 = _sample_f1_packets(session_uid=9191, lap=1, speed_kph=280)
+            pkts2 = _sample_f1_packets(session_uid=9191, lap=2, last_lap_ms=82100, speed_kph=300)
+            send_pkt = F1_25_SPEC.pack_event_packet("SEND", session_uid=9191)
+            with RecordingWriter(rec_path, game_id="f1", transport="udp", created_at=1700000000.0) as w:
+                seq = 0
+                for ch, payload in pkts1.items():
+                    seq += 1
+                    w.write_slot(ch, payload, 10.000, seq)
+                # Second frame only 2ms later -> duplicate channel must split into a new burst
+                for ch, payload in pkts2.items():
+                    seq += 1
+                    w.write_slot(ch, payload, 10.002, seq)
+                seq += 1
+                w.write_event("f1.event", send_pkt, 12.500, seq)
+
+            with ReplayBuffer(rec_path, speed=0.0) as buf:
+                self.assertEqual(buf.step_burst(), len(pkts1))
+                self.assertAlmostEqual(buf.last_timestamp_s, 10.000, places=3)
+                self.assertEqual(buf.step_burst(), len(pkts2))
+                self.assertAlmostEqual(buf.last_timestamp_s, 10.002, places=3)
+                self.assertEqual(buf.step_burst(), 1)
+                self.assertAlmostEqual(buf.last_timestamp_s, 12.500, places=3)
+                self.assertTrue(buf.finished)
+
+            # CLI --replay uses consistent recording timestamps for started_at, ended_at, heartbeat
+            rc = sampler_cli(["--game", "f1", "--replay", str(rec_path), "--db", str(db_path), "--speed", "0"])
+            self.assertEqual(rc, 0)
+            summary = inspect_database(db_path)
+            sess = summary["sessions"][0]
+            self.assertAlmostEqual(sess["started_at"], 10.000, places=3)
+            self.assertAlmostEqual(sess["ended_at"], 12.500, places=3)
+            self.assertAlmostEqual(summary["heartbeat"]["updated_at"], 12.500, places=3)
+
+            # Live split-burst guard: SampleSink skips own_car=None, EventSink backfills flashback.lap
+            split_db = Path(tmp) / "split.db"
+            conn = connect_db(split_db)
+            apply_migrations(conn)
+            buf2 = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
+            buf2.open()
+            try:
+                now = 1700000900.0
+                sampler = Sampler(buffer=buf2, decoder=F1_26_SPEC.build_decoder(), conn=conn, clock=lambda: now)
+
+                def _hdr(p: bytes, st: float, frm: int, ovr: int) -> bytes:
+                    h = parse_f1_header(p)
+                    return (
+                        F1_HEADER_STRUCT.pack(
+                            h.packet_format, h.game_year, h.game_major, h.game_minor,
+                            h.packet_version, h.packet_id, h.session_uid,
+                            float(st), int(frm), int(ovr),
+                            h.player_car_index, h.secondary_player_car_index,
+                        )
+                        + p[F1_HEADER_STRUCT.size :]
+                    )
+
+                # Initial full frame on Lap 2 at st=100.0
+                for p in (
+                    F1_26_SPEC.pack_session_packet(session_uid=9292, track_id=21, session_type=15),
+                    F1_26_SPEC.pack_lap_data_packet(session_uid=9292, cars={0: {"position": 1, "current_lap": 2}}),
+                ):
+                    buf2.ingest_datagram(_hdr(p, 100.0, 5000, 5000), timestamp_s=now)
+                sampler.tick()
+
+                # Rewind tick receives ONLY f1.session first (own_car is None)
+                now = 1700000901.0
+                buf2.ingest_datagram(
+                    _hdr(F1_26_SPEC.pack_session_packet(session_uid=9292, track_id=21, session_type=15), 90.0, 4500, 5001),
+                    timestamp_s=now,
+                )
+                sampler.tick()
+                null_samples = conn.execute("SELECT COUNT(*) FROM samples WHERE lap_number IS NULL").fetchone()[0]
+                self.assertEqual(null_samples, 0)
+
+                # Next tick (1ms later) delivers f1.lap_data -> full sample written + flashback.lap backfilled
+                now = 1700000901.001
+                buf2.ingest_datagram(
+                    _hdr(F1_26_SPEC.pack_lap_data_packet(session_uid=9292, cars={0: {"position": 1, "current_lap": 2}}), 90.0, 4500, 5001),
+                    timestamp_s=now,
+                )
+                sampler.tick()
+                split_summary = inspect_database(split_db)
+                self.assertEqual(split_summary["sample_count"], 1)
+                fb_events = [ev for ev in split_summary["events"] if ev["type"] == "flashback"]
+                self.assertEqual(len(fb_events), 1)
+                self.assertEqual(fb_events[0]["lap"], 2)
+            finally:
+                buf2.close()
+                conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

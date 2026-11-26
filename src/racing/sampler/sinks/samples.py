@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from racing.common.canonical import CanonicalFrame
+from racing.common.canonical import CanonicalFrame, Provenance
 from racing.sampler.context import FrameContext
 from racing.sampler.sinks.base import Sink, WriteBatch
 
@@ -36,6 +36,9 @@ class SampleSink(Sink):
                     "DELETE FROM samples WHERE session_id = ? AND game_time_s > ?",
                     (ctx.session_id, ctx.rewind_to_game_time_s),
                 )
+
+        if frame.own_car is None and frame.field_provenance("own_car.current_lap") != Provenance.UNAVAILABLE:
+            return
 
         sector = frame.own_car.sector if frame.own_car is not None else None
         lap_num = frame.own_car.current_lap if frame.own_car is not None else None
