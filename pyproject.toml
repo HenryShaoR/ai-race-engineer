@@ -18,9 +18,11 @@ dev = [
 
 [project.scripts]
 racing-sampler = "racing.sampler.main:main"
+racing-harness = "racing.app.main:main"
 racing-record = "racing.devtools.record:main"
 racing-replay = "racing.devtools.replay:main"
 racing-inspect-db = "racing.devtools.inspect_db:main"
+racing-simulate-db = "racing.devtools.simulate_db:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

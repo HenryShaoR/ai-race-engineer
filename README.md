@@ -48,6 +48,25 @@ python -m racing.devtools.inspect_db data/race_engineer.db
 python -m racing.devtools.inspect_db data/race_engineer.db --session-id 1 --json
 ```
 
+### 4. Query the Phase 2 Harness CLI
+
+List capability-filtered tools, call semantic tools, or stream filtered events against a live DB or `.rec` replay:
+
+```powershell
+python -m racing.app.main --replay data/capture.rec --max-ticks 500 tools --provider canonical
+python -m racing.app.main --replay data/capture.rec --max-ticks 500 --json call get_race_summary
+python -m racing.app.main --replay data/capture.rec --max-ticks 500 events
+python -m racing.app.main --db data/race_engineer.db call get_gap_to --arg target=ahead
+python -m racing.app.main --db data/race_engineer.db events --follow --poll-ms 100
+```
+
+Incrementally simulate a captured SQLite database from an empty DB across race stages:
+
+```powershell
+python -m racing.devtools.simulate_db data/capture.db --out data/capture_simulated.db
+python -m racing.devtools.simulate_db data/capture2.db --json
+```
+
 ## Configuration
 
 The sampler accepts `--config <path.toml|yaml>` and environment variable overrides:
@@ -63,8 +82,9 @@ The sampler accepts `--config <path.toml|yaml>` and environment variable overrid
 
 - `src/racing/common/` — Canonical telemetry models, config loader, event catalog, and SQLite schema/migrations.
 - `src/racing/sampler/` — `UdpBuffer` / `ReplayBuffer`, `FieldMapDecoder` + F1 25/26 specs (`F1AutoDecoder`), `ContextTracker`, event rules (`FlagRule`, `FuelRule`), and SQLite sinks (`CurrentStateSink`, `SampleSink`, `LapSink`, `EventSink`).
-- `src/racing/devtools/` — CLI tools for recording (`record.py`), replaying (`replay.py`), and inspecting (`inspect_db.py`).
-- `tests/` — Unit and integration tests (`test_phase0.py`, `test_phase1.py`).
+- `src/racing/app/` — Phase 2 harness package (`repositories/`, `services/`, `tools/`, `subscriptions/`, `ToolRegistry`, `EventFeed`, `Harness` / `LocalHarness`) and CLI (`main.py`).
+- `src/racing/devtools/` — CLI tools for recording (`record.py`), replaying (`replay.py`), inspecting (`inspect_db.py`), and incremental race DB simulation (`simulate_db.py`).
+- `tests/` — Unit and integration tests (`test_phase0.py`, `test_phase1.py`, `test_phase2.py`).
 
 ## Running Tests
 

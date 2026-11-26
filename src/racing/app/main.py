@@ -1,0 +1,346 @@
+"""CLI harness for calling tools, listing provider schemas, and polling events."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import time
+from typing import Any, Callable
+
+from racing.app.harness import LocalHarness
+from racing.app.harness.repositories.sqlite import SqliteRaceRepository
+from racing.common.canonical import EventRecord
+from racing.common.config import load_config
+from racing.common.db import apply_migrations, connect_db
+from racing.common.logging import configure_logging
+from racing.sampler.buffers.replay import ReplayBuffer
+from racing.sampler.registry import default_registry
+from racing.sampler.sampler import Sampler
+
+
+def _parse_arg_pair(raw: str) -> tuple[str, Any]:
+    if "=" not in raw:
+        raise ValueError(f"Expected key=value for --arg, got: {raw!r}")
+    key, val_str = raw.split("=", 1)
+    key = key.strip()
+    if not key:
+        raise ValueError(f"Empty key in --arg: {raw!r}")
+    try:
+        parsed_val = json.loads(val_str)
+    except json.JSONDecodeError:
+        parsed_val = val_str
+    return key, parsed_val
+
+
+def _parse_mute_spec(raw: str) -> tuple[str, int]:
+    if ":" not in raw:
+        raise ValueError(f"Expected EVENT_TYPE:LAPS for --mute, got: {raw!r}")
+    event_type, laps_str = raw.split(":", 1)
+    event_type = event_type.strip()
+    laps = int(laps_str.strip())
+    if not event_type or laps <= 0:
+        raise ValueError(f"Invalid --mute spec: {raw!r}")
+    return event_type, laps
+
+
+def _latest_db_timestamp(conn: sqlite3.Connection) -> float | None:
+    repo = SqliteRaceRepository(conn)
+    snapshots = repo.current_all()
+    if snapshots:
+        return max(snap.updated_at for snap in snapshots.values())
+    hb = repo.heartbeat()
+    return hb.updated_at if hb is not None else None
+
+
+def _apply_subscription_overrides(
+    harness: LocalHarness,
+    *,
+    subscribe: list[str],
+    unsubscribe: list[str],
+    mute: list[tuple[str, int]],
+) -> None:
+    for ev_type in subscribe:
+        res = harness.call("subscribe", {"event_type": ev_type})
+        if not res.available:
+            raise RuntimeError(res.reason or f"Failed to subscribe to '{ev_type}'")
+    for ev_type in unsubscribe:
+        res = harness.call("unsubscribe", {"event_type": ev_type})
+        if not res.available:
+            raise RuntimeError(res.reason or f"Failed to unsubscribe from '{ev_type}'")
+    for ev_type, laps in mute:
+        res = harness.call("mute_for", {"event_type": ev_type, "laps": laps})
+        if not res.available:
+            raise RuntimeError(res.reason or f"Failed to mute '{ev_type}'")
+
+
+def _format_event(ev: EventRecord) -> dict[str, Any]:
+    return ev.to_dict()
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="AI Race Engineer Phase 2 CLI Harness (tools, call, events)."
+    )
+    parser.add_argument("--config", type=Path, default=None, help="Optional TOML/YAML config path")
+    parser.add_argument("--db", type=Path, default=None, help="SQLite database path")
+    parser.add_argument("--replay", type=Path, default=None, help="Optional .rec replay file")
+    parser.add_argument("--game", default=None, help="Game ID override when replaying (default from config)")
+    parser.add_argument("--max-ticks", type=int, default=None, help="Maximum replay ticks to step")
+    parser.add_argument(
+        "--as-of-latest",
+        action="store_true",
+        help="Anchor harness clock to latest DB timestamp instead of wall clock",
+    )
+    parser.add_argument(
+        "--wall-clock",
+        action="store_true",
+        help="Use wall clock even when running against a .rec replay",
+    )
+    parser.add_argument("--json", action="store_true", help="Output structured JSON")
+
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    tools_p = subparsers.add_parser("tools", help="List available tools for the active session")
+    tools_p.add_argument(
+        "--provider",
+        default="canonical",
+        choices=["canonical", "openai", "openai_realtime", "gemini", "anthropic"],
+        help="Function-calling schema format",
+    )
+
+    call_p = subparsers.add_parser("call", help="Invoke a harness tool by name")
+    call_p.add_argument("tool_name", help="Tool name (e.g. get_race_summary)")
+    call_p.add_argument("--args", dest="args_json", default=None, help="JSON object of tool arguments")
+    call_p.add_argument(
+        "--arg",
+        dest="arg_pairs",
+        action="append",
+        default=[],
+        help="Key=value argument pair (repeatable)",
+    )
+
+    events_p = subparsers.add_parser("events", help="Poll filtered events from EventFeed")
+    events_p.add_argument("--follow", action="store_true", help="Keep polling until interrupted or duration expires")
+    events_p.add_argument("--duration", type=float, default=0.0, help="Live poll duration in seconds (0 = single poll unless --follow)")
+    events_p.add_argument("--poll-ms", type=int, default=100, help="Polling interval in milliseconds")
+    events_p.add_argument("--subscribe", action="append", default=[], help="Subscribe to event type before polling")
+    events_p.add_argument("--unsubscribe", action="append", default=[], help="Unsubscribe from event type before polling")
+    events_p.add_argument("--mute", action="append", default=[], help="Mute event type as TYPE:LAPS before polling")
+    return parser
+
+
+def _print_events(events: list[EventRecord], *, as_json: bool) -> None:
+    if as_json:
+        for ev in events:
+            print(json.dumps(_format_event(ev)), flush=True)
+        return
+    for ev in events:
+        print(
+            f"[#{ev.id if ev.id is not None else 'synth'}] {ev.type} "
+            f"(p={ev.priority}, critical={ev.critical}, lap={ev.lap}, "
+            f"created_at={ev.created_at:.3f}): {ev.payload}",
+            flush=True,
+        )
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
+    cfg = load_config(args.config)
+    configure_logging(cfg.log_level, process_name="app")
+
+    db_target: Path | str
+    if args.db is not None:
+        db_target = args.db
+    elif args.replay is not None:
+        db_target = ":memory:"
+    else:
+        db_target = cfg.db.path
+
+    conn = connect_db(db_target, busy_timeout_ms=cfg.db.busy_timeout_ms)
+    apply_migrations(conn)
+
+    try:
+        if args.replay is not None:
+            game_id = args.game or cfg.sampler.game_id
+            profile = default_registry().get(game_id)
+            decoder = profile.build_decoder()
+            buf = ReplayBuffer(args.replay, speed=0.0)
+            sampler = Sampler(
+                buffer=buf,
+                decoder=decoder,
+                conn=conn,
+                clock=lambda: buf.last_timestamp_s,
+            )
+            clock_fn: Callable[[], float] = (
+                time.time if args.wall_clock else (lambda: buf.last_timestamp_s)
+            )
+
+            if args.command == "events":
+                sub_list = list(args.subscribe)
+                unsub_list = list(args.unsubscribe)
+                mute_list = [_parse_mute_spec(m) for m in args.mute]
+                harness = LocalHarness.from_db(
+                    conn,
+                    clock=clock_fn,
+                    initial_cursor=0,
+                )
+                overrides_applied = False
+                collected: list[EventRecord] = []
+                ticks = 0
+                try:
+                    with buf:
+                        while args.max_ticks is None or ticks < args.max_ticks:
+                            if buf.step_burst() == 0:
+                                break
+                            sampler.tick()
+                            ticks += 1
+                            if not overrides_applied and sampler.session_id is not None:
+                                _apply_subscription_overrides(
+                                    harness,
+                                    subscribe=sub_list,
+                                    unsubscribe=unsub_list,
+                                    mute=mute_list,
+                                )
+                                overrides_applied = True
+                            batch_events = harness.poll_events()
+                            if batch_events:
+                                collected.extend(batch_events)
+                                if not args.json:
+                                    _print_events(batch_events, as_json=False)
+                            if buf.finished:
+                                break
+                finally:
+                    harness.close()
+
+                if args.json:
+                    print(json.dumps([_format_event(ev) for ev in collected], indent=2))
+                elif not collected:
+                    print(f"No matching events across {ticks} replayed ticks.")
+                return 0
+
+            sampler.run_replay(max_ticks=args.max_ticks)
+            harness = LocalHarness.from_db(conn, clock=clock_fn)
+            try:
+                return _execute_single_command(args, harness)
+            finally:
+                harness.close()
+
+        # Existing/live database mode
+        clock_fn = time.time
+        if args.as_of_latest:
+            latest_ts = _latest_db_timestamp(conn)
+            if latest_ts is not None:
+                clock_fn = lambda ts=latest_ts: ts  # noqa: E731
+
+        if args.command == "events":
+            sub_list = list(args.subscribe)
+            unsub_list = list(args.unsubscribe)
+            mute_list = [_parse_mute_spec(m) for m in args.mute]
+            initial_cursor = 0 if (args.as_of_latest or not (args.follow or args.duration > 0)) else None
+            harness = LocalHarness.from_db(
+                conn,
+                clock=clock_fn,
+                initial_cursor=initial_cursor,
+            )
+            try:
+                if sub_list or unsub_list or mute_list:
+                    _apply_subscription_overrides(
+                        harness,
+                        subscribe=sub_list,
+                        unsubscribe=unsub_list,
+                        mute=mute_list,
+                    )
+                if not args.follow and args.duration <= 0.0:
+                    events = harness.poll_events()
+                    if args.json:
+                        print(json.dumps([_format_event(ev) for ev in events], indent=2))
+                    elif events:
+                        _print_events(events, as_json=False)
+                    else:
+                        print("No matching events.")
+                    return 0
+
+                poll_s = max(0.01, args.poll_ms / 1000.0)
+                start = time.monotonic()
+                collected: list[EventRecord] = []
+                try:
+                    while True:
+                        events = harness.poll_events()
+                        if events:
+                            if args.json and args.duration <= 0.0:
+                                _print_events(events, as_json=True)
+                            elif not args.json:
+                                _print_events(events, as_json=False)
+                            collected.extend(events)
+                        if args.duration > 0.0 and (time.monotonic() - start) >= args.duration:
+                            break
+                        time.sleep(poll_s)
+                except KeyboardInterrupt:
+                    pass
+                if args.json and args.duration > 0.0:
+                    print(json.dumps([_format_event(ev) for ev in collected], indent=2))
+                return 0
+            finally:
+                harness.close()
+
+        harness = LocalHarness.from_db(conn, clock=clock_fn)
+        try:
+            return _execute_single_command(args, harness)
+        finally:
+            harness.close()
+    except (ValueError, RuntimeError, FileNotFoundError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+
+
+def _execute_single_command(args: argparse.Namespace, harness: LocalHarness) -> int:
+    if args.command == "tools":
+        defs = harness.list_tools(provider=args.provider)
+        if args.json:
+            print(json.dumps(defs, indent=2))
+        else:
+            print(f"Available tools ({len(defs)}, provider={args.provider}):")
+            for item in defs:
+                if args.provider == "openai":
+                    fn = item["function"]
+                    name = fn["name"]
+                    desc = fn["description"]
+                else:
+                    name = item["name"]
+                    desc = item["description"]
+                print(f"  - {name}: {desc}")
+        return 0
+
+    if args.command == "call":
+        call_args: dict[str, Any] = {}
+        if args.args_json is not None:
+            loaded = json.loads(args.args_json)
+            if not isinstance(loaded, dict):
+                raise ValueError("--args must decode to a JSON object")
+            call_args.update(loaded)
+        for pair in args.arg_pairs:
+            k, v = _parse_arg_pair(pair)
+            call_args[k] = v
+
+        result = harness.call(args.tool_name, call_args)
+        if args.json:
+            print(json.dumps(result.to_dict(), indent=2))
+        else:
+            status = "AVAILABLE" if result.available else "UNAVAILABLE"
+            print(f"{args.tool_name}: {status} (data_age={result.data_age})")
+            if result.reason:
+                print(f"  reason: {result.reason}")
+            if result.data is not None:
+                print(json.dumps(result.data, indent=2))
+        return 0 if result.available else 2
+
+    raise ValueError(f"Unknown command: {args.command}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
