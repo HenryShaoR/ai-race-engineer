@@ -250,6 +250,15 @@ class OwnCarState:
     in_pits: bool | None = None
     pit_limiter: bool | None = None
     ers_deploy_mode: str | None = None
+    ers_store_energy_j: float | None = None
+    ers_max_store_energy_j: float | None = None
+    ers_harvested_mguk_j: float | None = None
+    ers_harvested_mguh_j: float | None = None
+    ers_deployed_this_lap_j: float | None = None
+    ers_max_deploy_per_lap_j: float | None = None
+    ers_harvest_limit_per_lap_j: float | None = None
+    overtake_available: bool | None = None
+    overtake_active: bool | None = None
     wing_damage_fl_pct: float | None = None
     wing_damage_fr_pct: float | None = None
 

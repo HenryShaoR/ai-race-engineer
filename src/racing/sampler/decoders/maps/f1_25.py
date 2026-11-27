@@ -199,6 +199,10 @@ class F125Spec:
         2: "hotlap",
         3: "overtake",
     }
+    ers_max_store_energy_j: float = 4_000_000.0
+    ers_max_deploy_per_lap_j: float = 4_000_000.0
+    ers_deployed_field_index: int = 23
+    ers_harvest_limit_field_index: int | None = None
 
     packet_channels: dict[int, tuple[str, bool]] = {
         PACKET_SESSION: ("f1.session", False),
@@ -525,8 +529,10 @@ class F125Spec:
 
         game_id = self.game_id
         ers_modes = self.ers_modes
+        max_store_j = self.ers_max_store_energy_j
+        max_deploy_j = self.ers_max_deploy_per_lap_j
 
-        return {
+        field_map = {
             # session
             "session.game_id": FieldSpec("f1.session", lambda _p, _c: game_id),
             "session.session_uid": FieldSpec("f1.session", session_field("session_uid")),
@@ -653,6 +659,40 @@ class F125Spec:
             "own_car.ers_deploy_mode": FieldSpec(
                 "f1.car_status", status_field(20, lambda v: ers_modes.get(int(v), "none"))
             ),
+            "own_car.ers_store_energy_j": FieldSpec(
+                "f1.car_status",
+                status_field(19),
+                transform=float,
+                min_val=0.0,
+                max_val=10_000_000.0,
+            ),
+            "own_car.ers_max_store_energy_j": FieldSpec(
+                "f1.car_status", lambda _p, _c: max_store_j
+            ),
+            "own_car.ers_harvested_mguk_j": FieldSpec(
+                "f1.car_status",
+                status_field(21),
+                transform=float,
+                min_val=0.0,
+                max_val=20_000_000.0,
+            ),
+            "own_car.ers_harvested_mguh_j": FieldSpec(
+                "f1.car_status",
+                status_field(22),
+                transform=float,
+                min_val=0.0,
+                max_val=20_000_000.0,
+            ),
+            "own_car.ers_deployed_this_lap_j": FieldSpec(
+                "f1.car_status",
+                status_field(self.ers_deployed_field_index),
+                transform=float,
+                min_val=0.0,
+                max_val=20_000_000.0,
+            ),
+            "own_car.ers_max_deploy_per_lap_j": FieldSpec(
+                "f1.car_status", lambda _p, _c: max_deploy_j
+            ),
             # car_damage (tyre wear 0..3, blisters 12..15, FL wing=16, FR wing=17)
             "tyres.rl.wear_pct": FieldSpec(
                 "f1.car_damage", damage_field(0), transform=float, min_val=0.0, max_val=100.0
@@ -673,6 +713,15 @@ class F125Spec:
                 "f1.car_damage", damage_field(17), transform=float, min_val=0.0, max_val=100.0
             ),
         }
+        if self.ers_harvest_limit_field_index is not None:
+            field_map["own_car.ers_harvest_limit_per_lap_j"] = FieldSpec(
+                "f1.car_status",
+                status_field(self.ers_harvest_limit_field_index),
+                transform=float,
+                min_val=0.0,
+                max_val=20_000_000.0,
+            )
+        return field_map
 
     def overrides(self) -> list[Callable[[RawSnapshot, CanonicalFrame, set[str]], None]]:
         return [self._flags_and_standings_override]
@@ -991,11 +1040,11 @@ class F125Spec:
             int(d.get("fia_flags", 0)),
             400000.0,
             120000.0,
-            2_000_000.0,
+            float(d.get("ers_store_energy_j", 2_000_000.0)),
             int(d.get("ers_deploy_mode", 1)),
-            0.0,
-            0.0,
-            0.0,
+            float(d.get("ers_harvested_mguk_j", 0.0)),
+            float(d.get("ers_harvested_mguh_j", 0.0)),
+            float(d.get("ers_deployed_this_lap_j", 0.0)),
             0,
         )
 

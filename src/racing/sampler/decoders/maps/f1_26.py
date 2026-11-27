@@ -41,6 +41,8 @@ class F126Spec(F125Spec):
         2: "hotlap",
         3: "boost",
     }
+    ers_deployed_field_index: int = 24
+    ers_harvest_limit_field_index: int | None = 23
 
     packet_channels: dict[int, tuple[str, bool]] = {
         **F125Spec.packet_channels,
@@ -87,11 +89,13 @@ class F126Spec(F125Spec):
             "driving_wrong_way": bool(car[7]),
         }
         frame.extras["f1_26"] = telemetry2
+        own = frame.own_car or OwnCarState()
+        own.overtake_available = telemetry2["overtake_available"]
+        own.overtake_active = telemetry2["overtake_active"]
         if telemetry2["regulations_2026"]:
-            own = frame.own_car or OwnCarState()
             own.drs_allowed = telemetry2["overtake_available"] or telemetry2["active_aero_available"]
             own.drs_active = telemetry2["overtake_active"] or (telemetry2["active_aero_mode"] == 1)
-            frame.own_car = own
+        frame.own_car = own
 
     def overrides(self) -> list[Callable[[RawSnapshot, CanonicalFrame, set[str]], None]]:
         return [*super().overrides(), self._telemetry2_override]
@@ -100,6 +104,13 @@ class F126Spec(F125Spec):
         channels = super().override_channels()
         channels["own_car"] = ("f1.car_telemetry_2",)
         return channels
+
+    def native_override_fields(self) -> tuple[str, ...]:
+        return (
+            *super().native_override_fields(),
+            "own_car.overtake_available",
+            "own_car.overtake_active",
+        )
 
     def _session_tail_bytes(self, **kwargs: Any) -> bytes:
         full_zones = list(kwargs.get("active_aero_zones_full") or ())

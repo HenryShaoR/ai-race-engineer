@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from racing.app.harness.repositories.base import RaceRepository
 from racing.app.harness.services.capabilities import enrich_capabilities, telemetry_health
+from racing.app.harness.services.ers import ErsService
 from racing.app.harness.services.events import EventQueryService
 from racing.app.harness.services.fuel import FuelService
 from racing.app.harness.services.gap import GapService
@@ -29,6 +30,7 @@ class RaceSummaryService:
         gap_service: GapService,
         event_query_service: EventQueryService,
         subscription_service: SubscriptionService,
+        ers_service: ErsService | None = None,
         clock: Callable[[], float] = time.time,
         stale_threshold_s: float = 5.0,
     ) -> None:
@@ -38,6 +40,7 @@ class RaceSummaryService:
         self._gaps = gap_service
         self._events = event_query_service
         self._subscriptions = subscription_service
+        self._ers = ers_service
         self._clock = clock
         self._stale_threshold_s = float(stale_threshold_s)
 
@@ -105,6 +108,21 @@ class RaceSummaryService:
             }
         else:
             fuel_section = {"available": False, "reason": fuel_res.reason}
+
+        if self._ers is not None:
+            ers_res = self._ers.get_ers_status()
+            if ers_res.available and ers_res.data is not None:
+                ers_section: dict[str, Any] = {
+                    "available": True,
+                    "store_pct": ers_res.data.get("store_pct"),
+                    "deploy_mode": ers_res.data.get("deploy_mode"),
+                }
+                if "overtake_available" in ers_res.data:
+                    ers_section["overtake_available"] = ers_res.data["overtake_available"]
+            else:
+                ers_section = {"available": False, "reason": ers_res.reason}
+        else:
+            ers_section = {"available": False, "reason": "ERS service not configured"}
 
         if ahead_res.available or behind_res.available or leader_res.available:
             gaps_section: dict[str, Any] = {
@@ -186,6 +204,7 @@ class RaceSummaryService:
             "position_and_gaps": gaps_section,
             "tyres": tyre_section,
             "fuel": fuel_section,
+            "ers": ers_section,
             "conditions": {
                 "flag": flags.flag.value if flags is not None else None,
                 "safety_car": flags.safety_car.value if flags is not None else None,

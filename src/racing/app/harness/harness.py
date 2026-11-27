@@ -23,6 +23,7 @@ from racing.app.harness.repositories.sqlite import (
 )
 from racing.app.harness.services import (
     CapabilityService,
+    ErsService,
     EventQueryService,
     FuelService,
     GapService,
@@ -119,6 +120,11 @@ class LocalHarness(Harness):
             clock=clock,
             stale_threshold_s=stale_threshold_s,
         )
+        self._ers_service = ErsService(
+            race_repo,
+            clock=clock,
+            stale_threshold_s=stale_threshold_s,
+        )
         self._event_query_service = EventQueryService(
             race_repo,
             clock=clock,
@@ -131,6 +137,7 @@ class LocalHarness(Harness):
             gap_service=self._gap_service,
             event_query_service=self._event_query_service,
             subscription_service=self._subscription_service,
+            ers_service=self._ers_service,
             clock=clock,
             stale_threshold_s=stale_threshold_s,
         )
@@ -140,6 +147,7 @@ class LocalHarness(Harness):
             fuel_service=self._fuel_service,
             gap_service=self._gap_service,
             lap_service=self._lap_service,
+            ers_service=self._ers_service,
             event_query_service=self._event_query_service,
             summary_service=self._summary_service,
             subscription_service=self._subscription_service,

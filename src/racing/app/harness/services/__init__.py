@@ -6,6 +6,7 @@ from racing.app.harness.services.capabilities import (
     latest_telemetry_timestamp,
     telemetry_health,
 )
+from racing.app.harness.services.ers import ErsService
 from racing.app.harness.services.events import EventQueryService
 from racing.app.harness.services.fuel import FuelService
 from racing.app.harness.services.gap import GapService
@@ -15,6 +16,7 @@ from racing.app.harness.services.tyres import TyreService
 
 __all__ = [
     "CapabilityService",
+    "ErsService",
     "EventQueryService",
     "FuelService",
     "GapService",

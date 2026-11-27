@@ -5,6 +5,7 @@ from __future__ import annotations
 from racing.app.harness.registry import Tool, ToolRegistry
 from racing.app.harness.services import (
     CapabilityService,
+    ErsService,
     EventQueryService,
     FuelService,
     GapService,
@@ -14,6 +15,7 @@ from racing.app.harness.services import (
 )
 from racing.app.harness.subscriptions import SubscriptionService
 from racing.app.harness.tools.capabilities import CapabilitiesTool
+from racing.app.harness.tools.ers import ErsStatusTool
 from racing.app.harness.tools.events import RecentEventsTool
 from racing.app.harness.tools.fuel import FuelTool
 from racing.app.harness.tools.gap import GapTool
@@ -37,6 +39,7 @@ def build_default_tools(
     fuel_service: FuelService,
     gap_service: GapService,
     lap_service: LapService,
+    ers_service: ErsService,
     event_query_service: EventQueryService,
     summary_service: RaceSummaryService,
     subscription_service: SubscriptionService,
@@ -46,6 +49,7 @@ def build_default_tools(
         RaceSummaryTool(summary_service),
         TyreStatusTool(tyre_service),
         FuelTool(fuel_service),
+        ErsStatusTool(ers_service),
         LeaderboardTool(gap_service),
         GapTool(gap_service),
         LapTimesTool(lap_service),
@@ -65,6 +69,7 @@ def build_default_registry(
     fuel_service: FuelService,
     gap_service: GapService,
     lap_service: LapService,
+    ers_service: ErsService,
     event_query_service: EventQueryService,
     summary_service: RaceSummaryService,
     subscription_service: SubscriptionService,
@@ -78,6 +83,7 @@ def build_default_registry(
         fuel_service=fuel_service,
         gap_service=gap_service,
         lap_service=lap_service,
+        ers_service=ers_service,
         event_query_service=event_query_service,
         summary_service=summary_service,
         subscription_service=subscription_service,
@@ -88,6 +94,7 @@ def build_default_registry(
 
 __all__ = [
     "CapabilitiesTool",
+    "ErsStatusTool",
     "FuelTool",
     "GapTool",
     "GetEventTypesTool",

@@ -343,7 +343,17 @@ class F1DecoderAndUdpTests(unittest.TestCase):
             "f1.car_status": F1_26_SPEC.pack_car_status_packet(
                 session_uid=202601,
                 player_car_index=23,
-                cars={23: {"fuel_in_tank_kg": 41.0, "ers_deploy_mode": 3, "ers_harvest_limit_per_lap": 9_000_000.0}},
+                cars={
+                    23: {
+                        "fuel_in_tank_kg": 41.0,
+                        "ers_deploy_mode": 3,
+                        "ers_store_energy_j": 3_000_000.0,
+                        "ers_harvested_mguk_j": 1_200_000.0,
+                        "ers_harvested_mguh_j": 800_000.0,
+                        "ers_deployed_this_lap_j": 1_500_000.0,
+                        "ers_harvest_limit_per_lap": 9_000_000.0,
+                    }
+                },
             ),
             "f1.car_damage": F1_26_SPEC.pack_car_damage_packet(
                 session_uid=202601,
@@ -393,7 +403,47 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         self.assertEqual(frame.own_car.position, 24)
         self.assertEqual(frame.own_car.speed_kph, 334.0)
         self.assertEqual(frame.own_car.ers_deploy_mode, "boost")
+        self.assertEqual(frame.own_car.ers_store_energy_j, 3_000_000.0)
+        self.assertEqual(frame.own_car.ers_max_store_energy_j, 4_000_000.0)
+        self.assertEqual(frame.own_car.ers_harvested_mguk_j, 1_200_000.0)
+        self.assertEqual(frame.own_car.ers_harvested_mguh_j, 800_000.0)
+        self.assertEqual(frame.own_car.ers_deployed_this_lap_j, 1_500_000.0)
+        self.assertEqual(frame.own_car.ers_max_deploy_per_lap_j, 4_000_000.0)
+        self.assertEqual(frame.own_car.ers_harvest_limit_per_lap_j, 9_000_000.0)
+        self.assertIs(frame.own_car.overtake_available, True)
+        self.assertIs(frame.own_car.overtake_active, False)
         self.assertEqual(frame.own_car.wing_damage_fl_pct, 12.0)
+
+        # Also check F1 25 ERS index layout (deployed_this_lap at index 23, no harvest limit)
+        f25_dec = F1_25_SPEC.build_decoder()
+        f25_frame = f25_dec.decode(
+            RawSnapshot(
+                6.0,
+                {
+                    "f1.car_status": RawSlot(
+                        "f1.car_status",
+                        F1_25_SPEC.pack_car_status_packet(
+                            player_car_index=0,
+                            cars={
+                                0: {
+                                    "ers_store_energy_j": 2_400_000.0,
+                                    "ers_deploy_mode": 2,
+                                    "ers_harvested_mguk_j": 900_000.0,
+                                    "ers_harvested_mguh_j": 500_000.0,
+                                    "ers_deployed_this_lap_j": 1_800_000.0,
+                                }
+                            },
+                        ),
+                        6.0,
+                        1,
+                    )
+                },
+            )
+        )
+        self.assertEqual(f25_frame.own_car.ers_deploy_mode, "hotlap")
+        self.assertEqual(f25_frame.own_car.ers_store_energy_j, 2_400_000.0)
+        self.assertEqual(f25_frame.own_car.ers_deployed_this_lap_j, 1_800_000.0)
+        self.assertIsNone(f25_frame.own_car.ers_harvest_limit_per_lap_j)
         self.assertEqual(frame.own_car.wing_damage_fr_pct, 3.0)
         self.assertTrue(frame.own_car.drs_allowed)
         self.assertTrue(frame.own_car.drs_active)
