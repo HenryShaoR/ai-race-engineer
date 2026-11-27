@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -29,7 +30,7 @@ from racing.common.canonical import (
     TyresState,
     WeatherState,
 )
-from racing.common.config import load_config
+from racing.common.config import CONFIG_PATH, load_app_config, load_config
 from racing.common.db import apply_migrations, connect_db
 from racing.common.event_types import (
     EVENT_CATALOG,
@@ -102,6 +103,26 @@ class ConfigAndLoggingTests(unittest.TestCase):
             toml_path.write_text('[sampler]\ngame_id = "f1"\n', encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_config(toml_path)
+
+    def test_example_config_matches_defaults_and_load_app_config(self) -> None:
+        example_path = Path(__file__).resolve().parents[1] / "config.example.yaml"
+        self.assertTrue(example_path.exists())
+        self.assertEqual(load_config(example_path), load_config())
+        self.assertEqual(CONFIG_PATH, Path("config.yaml"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            missing = tmp_path / "missing.yaml"
+            existing = tmp_path / "config.yaml"
+            existing.write_text("log_level: debug\nsampler:\n  game_id: f1_26\n", encoding="utf-8")
+
+            with mock.patch("racing.common.config.CONFIG_PATH", missing):
+                self.assertEqual(load_app_config(), load_config())
+
+            with mock.patch("racing.common.config.CONFIG_PATH", existing):
+                loaded = load_app_config()
+                self.assertEqual(loaded.log_level, "DEBUG")
+                self.assertEqual(loaded.sampler.game_id, "f1_26")
 
     def test_configure_logging_idempotent_handlers(self) -> None:
         logger1 = configure_logging("INFO", "sampler")

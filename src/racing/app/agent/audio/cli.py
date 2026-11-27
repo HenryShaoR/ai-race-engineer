@@ -13,7 +13,7 @@ from racing.app.agent.audio.io import AudioFormat, Win32WaveInStream, list_input
 from racing.app.agent.audio.keyboard import KeyboardBackend, Win32KeyboardBackend
 from racing.app.agent.audio.ptt import CapturedClip, PushToTalk, bind_push_to_talk_key
 from racing.app.agent.audio.wheel import WheelBackend, Win32WheelBackend
-from racing.common.config import load_config
+from racing.common.config import load_app_config
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -22,13 +22,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    bind_p = sub.add_parser("bind", help="Press a key or wheel button and save it to config")
-    bind_p.add_argument(
-        "--config",
-        type=Path,
-        required=True,
-        help="Target YAML config file to update (created if absent)",
-    )
+    bind_p = sub.add_parser("bind", help="Press a key or wheel button and save it to config.yaml")
     bind_p.add_argument(
         "--target",
         default="keyboard",
@@ -47,7 +41,6 @@ def _build_parser() -> argparse.ArgumentParser:
     dev_p.add_argument("--json", action="store_true", help="Output device list as JSON")
 
     test_p = sub.add_parser("test", help="Run a live push-to-talk capture loop")
-    test_p.add_argument("--config", type=Path, default=None, help="Optional YAML config path")
     test_p.add_argument("--save-wav", type=Path, default=None, help="Save last captured clip to WAV")
     test_p.add_argument(
         "--duration",
@@ -87,7 +80,6 @@ def main(
     if args.command == "bind":
         try:
             result = bind_push_to_talk_key(
-                args.config,
                 target=args.target,
                 timeout_s=args.timeout,
                 keyboard_backend=keyboard_backend,
@@ -113,7 +105,7 @@ def main(
         return 0
 
     if args.command == "test":
-        cfg = load_config(args.config)
+        cfg = load_app_config()
         ptt_cfg = cfg.voice.push_to_talk
         audio_cfg = cfg.voice.audio
         fmt = AudioFormat(sample_rate_hz=audio_cfg.sample_rate_hz, channels=audio_cfg.channels)

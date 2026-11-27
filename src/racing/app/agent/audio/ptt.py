@@ -26,6 +26,7 @@ from racing.app.agent.audio.wheel import (
     WheelTrigger,
     Win32WheelBackend,
 )
+from racing.common import config as _config
 from racing.common.config import PushToTalkConfig, update_ptt_config
 
 _VALID_BIND_TARGETS = frozenset({"keyboard", "wheel", "any"})
@@ -126,7 +127,7 @@ def capture_next_input(
 
 
 def bind_push_to_talk_key(
-    config_path: Path | str,
+    config_path: Path | str | None = None,
     *,
     target: str = "keyboard",
     source: str | None = None,
@@ -169,15 +170,16 @@ def bind_push_to_talk_key(
         sleep_fn=sleep_fn,
     )
 
+    target_config = _config.CONFIG_PATH if config_path is None else config_path
     if captured.kind == "keyboard":
         written_path = update_ptt_config(
-            config_path,
+            target_config,
             key_binding=captured.key_binding,
             source=source,
         )
     else:
         written_path = update_ptt_config(
-            config_path,
+            target_config,
             wheel_device=captured.wheel_device,
             wheel_button=captured.wheel_button,
             source=source,

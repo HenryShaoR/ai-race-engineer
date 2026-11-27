@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -640,10 +641,14 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 f'db:\n  path: "{cli_db.as_posix()}"\nsampler:\n  game_id: f1\n',
                 encoding="utf-8",
             )
-            self.assertEqual(
-                sampler_cli(["--config", str(cli_cfg), "--replay", str(rec_path), "--speed", "0"]),
-                0,
-            )
+            with mock.patch("racing.common.config.CONFIG_PATH", cli_cfg):
+                self.assertEqual(
+                    sampler_cli(["--replay", str(rec_path), "--speed", "0"]),
+                    0,
+                )
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    sampler_cli(["--config", str(cli_cfg)])
             cli_summary = inspect_database(cli_db)
             self.assertEqual(len(cli_summary["sessions"]), 1)
             self.assertGreaterEqual(len(cli_summary["events"]), 1)
@@ -1477,7 +1482,8 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 f'db:\n  path: "{db_path.as_posix()}"\nsampler:\n  game_id: f1\n',
                 encoding="utf-8",
             )
-            rc = sampler_cli(["--config", str(cfg_path), "--replay", str(rec_path), "--speed", "0"])
+            with mock.patch("racing.common.config.CONFIG_PATH", cfg_path):
+                rc = sampler_cli(["--replay", str(rec_path), "--speed", "0"])
             self.assertEqual(rc, 0)
             summary = inspect_database(db_path)
             sess = summary["sessions"][0]

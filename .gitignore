@@ -12,3 +12,5 @@ dist/
 *.db-shm
 data/
 tmp/
+config.yaml
+config.yml

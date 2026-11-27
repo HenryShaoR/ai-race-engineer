@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 import wave
 
 import numpy as np
@@ -32,8 +33,8 @@ from racing.app.agent.audio import (
     save_wav,
     vk_to_key_name,
 )
-from racing.app.agent.audio.cli import main as ptt_cli
-from racing.common.config import PushToTalkConfig, load_config, update_ptt_config
+from racing.app.agent.audio.cli import _build_parser as ptt_build_parser, main as ptt_cli
+from racing.common.config import CONFIG_PATH, PushToTalkConfig, load_config, update_ptt_config
 
 
 class FakeClock:
@@ -550,6 +551,13 @@ class WheelMatchingAndPushToTalkTests(unittest.TestCase):
 
 class CliAndBoundaryTests(unittest.TestCase):
     def test_ptt_cli_devices_and_bind(self) -> None:
+        self.assertEqual(CONFIG_PATH, Path("config.yaml"))
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                ptt_build_parser().parse_args(["bind", "--config", "x.yaml"])
+            with self.assertRaises(SystemExit):
+                ptt_build_parser().parse_args(["test", "--config", "x.yaml"])
+
         wb = FakeWheelBackend(
             [
                 WheelDeviceInfo(
@@ -583,11 +591,12 @@ class CliAndBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Path(tmp) / "voice.yaml"
             stdout = io.StringIO()
-            with contextlib.redirect_stdout(stdout):
-                rc = ptt_cli(
-                    ["bind", "--config", str(cfg), "--target", "keyboard", "--json"],
-                    keyboard_backend=kb,
-                )
+            with mock.patch("racing.common.config.CONFIG_PATH", cfg):
+                with contextlib.redirect_stdout(stdout):
+                    rc = ptt_cli(
+                        ["bind", "--target", "keyboard", "--json"],
+                        keyboard_backend=kb,
+                    )
             self.assertEqual(rc, 0)
             bound = json.loads(stdout.getvalue())
             self.assertEqual(bound["key_binding"], "F7")

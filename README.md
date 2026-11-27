@@ -20,10 +20,10 @@ $env:PYTHONPATH = "src"
 python -m racing.sampler.main
 ```
 
-You can also pass a YAML config file (to set `sampler.game_id`, `db.path`, etc.) or replay a recorded `.rec` file:
+You can customize settings in `config.yaml`, or replay a recorded `.rec` file:
 
 ```powershell
-python -m racing.sampler.main --config config.yaml --replay data/f1_26_flashback.rec --speed 0
+python -m racing.sampler.main --replay data/f1_26_flashback.rec --speed 0
 ```
 
 ### 2. Record & Replay Raw Telemetry
@@ -57,7 +57,7 @@ python -m racing.app.main --replay data/capture.rec --max-ticks 500 tools --prov
 python -m racing.app.main --replay data/capture.rec --max-ticks 500 --json call get_race_summary
 python -m racing.app.main --replay data/capture.rec --max-ticks 500 events
 python -m racing.app.main call get_gap_to --arg target=ahead
-python -m racing.app.main --config config.yaml events --follow --poll-ms 100
+python -m racing.app.main events --follow --poll-ms 100
 ```
 
 Incrementally simulate a captured SQLite database from an empty DB across race stages:
@@ -69,18 +69,18 @@ python -m racing.devtools.simulate_db data/capture2.db --json
 
 ### 5. Push-to-Talk Bind & Spike CLI (Phase 3 V0)
 
-List detected wheels and audio input devices, bind a key or wheel button into a config file, or test clip capture:
+List detected wheels and audio input devices, bind a key or wheel button into `config.yaml`, or test clip capture:
 
 ```powershell
 python -m racing.app.agent.audio.cli devices
-python -m racing.app.agent.audio.cli bind --config voice.yaml --target keyboard
-python -m racing.app.agent.audio.cli bind --config voice.yaml --target wheel
-python -m racing.app.agent.audio.cli test --config voice.yaml --save-wav tmp/ptt_test.wav
+python -m racing.app.agent.audio.cli bind --target keyboard
+python -m racing.app.agent.audio.cli bind --target wheel
+python -m racing.app.agent.audio.cli test --save-wav tmp/ptt_test.wav
 ```
 
 ## Configuration
 
-Processes accept `--config <path.yaml>` (YAML-only: `.yaml`/`.yml`). All settings (`db.*`, `sampler.*`, `voice.*`, `log_level`) come from the YAML file or built-in defaults (no environment variable overrides or duplicate CLI flags):
+Copy [`config.example.yaml`](config.example.yaml) to `config.yaml` (gitignored). All CLIs (`racing.sampler.main`, `racing.app.main`, `racing.app.agent.audio.cli`) always read and update the centralised `config.yaml` at the repository root (falling back to built-in defaults if `config.yaml` is absent). All settings (`db.*`, `sampler.*`, `voice.*`, `log_level`) come from `config.yaml` or built-in defaults with no CLI or environment variable overrides. See [`config.example.yaml`](config.example.yaml) for the full schema and all valid options:
 
 ```yaml
 log_level: INFO

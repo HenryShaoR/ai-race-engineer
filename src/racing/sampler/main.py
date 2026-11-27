@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 import time
 
-from racing.common.config import load_config
+from racing.common.config import load_app_config
 from racing.common.db import apply_migrations, connect_db
 from racing.common.logging import configure_logging
 from racing.sampler.buffers.replay import ReplayBuffer
@@ -16,7 +16,6 @@ from racing.sampler.sampler import Sampler
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run the AI Race Engineer telemetry sampler.")
-    parser.add_argument("--config", type=Path, default=None, help="Optional YAML config path")
     parser.add_argument("--replay", type=Path, default=None, help="Optional .rec replay file")
     parser.add_argument(
         "--speed",
@@ -30,7 +29,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    cfg = load_config(args.config)
+    cfg = load_app_config()
     logger = configure_logging(cfg.log_level, process_name="sampler")
 
     game_id = cfg.sampler.game_id

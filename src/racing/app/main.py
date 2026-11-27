@@ -13,7 +13,7 @@ from typing import Any, Callable
 from racing.app.harness import LocalHarness
 from racing.app.harness.repositories.sqlite import SqliteRaceRepository
 from racing.common.canonical import EventRecord
-from racing.common.config import load_config
+from racing.common.config import load_app_config
 from racing.common.db import apply_migrations, connect_db
 from racing.common.logging import configure_logging
 from racing.sampler.buffers.replay import ReplayBuffer
@@ -84,7 +84,6 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="AI Race Engineer Phase 2 CLI Harness (tools, call, events)."
     )
-    parser.add_argument("--config", type=Path, default=None, help="Optional YAML config path")
     parser.add_argument("--replay", type=Path, default=None, help="Optional .rec replay file")
     parser.add_argument("--max-ticks", type=int, default=None, help="Maximum replay ticks to step")
     parser.add_argument(
@@ -146,7 +145,7 @@ def _print_events(events: list[EventRecord], *, as_json: bool) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    cfg = load_config(args.config)
+    cfg = load_app_config()
     configure_logging(cfg.log_level, process_name="app")
 
     db_target: Path | str = ":memory:" if args.replay is not None else cfg.db.path

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 
+CONFIG_PATH = Path("config.yaml")
 _VALID_PTT_SOURCES = frozenset({"keyboard", "wheel", "both", "none"})
 _VALID_VOICE_STRATEGIES = frozenset({"realtime", "turn_based"})
 
@@ -107,6 +108,11 @@ def _optional_int(value: Any) -> int | None:
     if isinstance(value, bool):
         raise ValueError("Expected integer or null, got bool")
     return int(value)
+
+
+def load_app_config() -> AppConfig:
+    """Load configuration from the hardcoded centralised config.yaml (or defaults if absent)."""
+    return load_config(CONFIG_PATH) if CONFIG_PATH.exists() else load_config()
 
 
 def load_config(path: Path | str | None = None) -> AppConfig:

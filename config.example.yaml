@@ -1,0 +1,55 @@
+# AI Race Engineer example configuration.
+# Copy to `config.yaml` and customize for your setup.
+
+# Logging verbosity: DEBUG | INFO | WARNING | ERROR | CRITICAL
+log_level: INFO
+
+db:
+  # Path to the shared SQLite telemetry database (WAL mode)
+  path: data/race_engineer.db
+  # SQLite lock busy timeout in milliseconds (> 0)
+  busy_timeout_ms: 5000
+
+sampler:
+  # Supported game profile IDs: f1 (auto-detect F1 25/26) | f1_25 | f1_26
+  game_id: f1
+  # Telemetry sampling frequency in Hz
+  tick_hz: 20.0
+  # UDP bind address for incoming game telemetry packets
+  udp_host: 127.0.0.1
+  # UDP listen port for incoming game telemetry packets
+  udp_port: 20777
+
+voice:
+  # Voice agent architecture: realtime | turn_based
+  strategy: realtime
+
+  push_to_talk:
+    # Input source: keyboard | wheel | both | none (always-on; requires strategy: realtime)
+    source: both
+    # Canonical keyboard/mouse key name (e.g. F9, RIGHT_CTRL, SPACE, MOUSE4)
+    key_binding: F9
+    # Racing wheel DirectInput/WinMM GUID or case-insensitive name substring (null if unset)
+    wheel_device: null
+    # 1-based wheel button index (integer, or null if unset)
+    wheel_button: null
+    # Minimum held clip duration in ms before discarding accidental taps (>= 0)
+    min_clip_ms: 300
+    # Maximum clip duration in ms (>= min_clip_ms; ignored when source is 'none')
+    max_clip_ms: 15000
+    # Audio pre-roll kept before PTT press in ms (>= 0)
+    pre_roll_ms: 150
+    # Audio tail padding kept after PTT release in ms (>= 0)
+    tail_pad_ms: 150
+
+  audio:
+    # Windows WaveIn input device name substring or exact index, or "default"
+    input_device: default
+    # Audio output device name or "default"
+    output_device: default
+    # Capture sample rate in Hz (> 0)
+    sample_rate_hz: 16000
+    # Audio channel count: 1 (mono) | 2 (stereo)
+    channels: 1
+    # Whether to duck game audio during engineer speech: true | false
+    duck_game_audio: false
