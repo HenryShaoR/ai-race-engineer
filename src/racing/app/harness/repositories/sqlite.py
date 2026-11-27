@@ -7,6 +7,7 @@ import sqlite3
 from typing import Any, Iterable, Mapping, Sequence
 
 from racing.app.harness.repositories.base import (
+    ConversationRepository,
     DomainSnapshot,
     HeartbeatRecord,
     LapRecord,
@@ -17,6 +18,7 @@ from racing.app.harness.repositories.base import (
     SubscriptionRepository,
 )
 from racing.common.canonical import (
+    ConversationTurnRecord,
     DomainName,
     EventRecord,
     FlagsState,
@@ -507,3 +509,86 @@ class SqliteSubscriptionRepository(SubscriptionRepository):
                         item.muted_until_lap,
                     ),
                 )
+
+
+def _row_to_conversation_turn(row: sqlite3.Row) -> ConversationTurnRecord:
+    raw_tools = row["tool_calls"]
+    parsed_tools = json.loads(raw_tools) if raw_tools else []
+    raw_latency = row["latency_ms"]
+    parsed_latency = json.loads(raw_latency) if raw_latency else {}
+    return ConversationTurnRecord(
+        id=int(row["id"]),
+        session_id=int(row["session_id"]) if row["session_id"] is not None else None,
+        created_at=float(row["created_at"]),
+        lap=int(row["lap"]) if row["lap"] is not None else None,
+        turn_kind=str(row["turn_kind"]),
+        provider=row["provider"],
+        model=row["model"],
+        text_in=row["text_in"],
+        text_out=row["text_out"],
+        tool_calls=parsed_tools if isinstance(parsed_tools, list) else [],
+        cancelled=bool(row["cancelled"]),
+        latency_ms=parsed_latency if isinstance(parsed_latency, dict) else {},
+    )
+
+
+class SqliteConversationRepository(ConversationRepository):
+    """SQLite persistence for driver/engineer radio conversation turns."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def append(self, record: ConversationTurnRecord) -> int:
+        tools_json = json.dumps(record.tool_calls, separators=(",", ":"))
+        latency_json = json.dumps(record.latency_ms, separators=(",", ":"))
+        with self._conn:
+            cur = self._conn.execute(
+                """
+                INSERT INTO conversation_turns (
+                    session_id, created_at, lap, turn_kind, provider, model,
+                    text_in, text_out, tool_calls, cancelled, latency_ms
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.session_id,
+                    float(record.created_at),
+                    record.lap,
+                    str(record.turn_kind),
+                    record.provider,
+                    record.model,
+                    record.text_in,
+                    record.text_out,
+                    tools_json,
+                    1 if record.cancelled else 0,
+                    latency_json,
+                ),
+            )
+            return int(cur.lastrowid)
+
+    def list_recent(
+        self,
+        limit: int = 50,
+        *,
+        session_id: int | None = None,
+    ) -> list[ConversationTurnRecord]:
+        lim = max(1, int(limit))
+        if session_id is not None:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM conversation_turns
+                WHERE session_id = ?
+                ORDER BY id DESC LIMIT ?
+                """,
+                (int(session_id), lim),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM conversation_turns
+                ORDER BY id DESC LIMIT ?
+                """,
+                (lim,),
+            ).fetchall()
+        rows.reverse()
+        return [_row_to_conversation_turn(row) for row in rows]

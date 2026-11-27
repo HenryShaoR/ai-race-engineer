@@ -359,11 +359,22 @@ class RealtimeBackend(VoiceBackend):
         summary_res = self._harness.call("get_race_summary", {})
         events_res = self._harness.call("get_recent_events", {"n": 5})
         types_res = self._harness.call("get_event_types", {})
+        recent_turns = [
+            {
+                "lap": t.lap,
+                "kind": t.turn_kind,
+                "driver": t.text_in,
+                "engineer": t.text_out,
+            }
+            for t in self._harness.recent_conversation(limit=6)
+            if not t.cancelled
+        ]
         payload = {
             "session_resync": True,
             "race_summary": summary_res.to_dict(),
             "recent_events": events_res.to_dict(),
             "subscriptions": types_res.to_dict(),
+            "recent_conversation": recent_turns,
         }
         return (
             "Session reconnected cleanly. Silent race state context for continuity "

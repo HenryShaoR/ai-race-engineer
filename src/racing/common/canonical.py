@@ -468,3 +468,43 @@ class ToolResult:
             reason=data.get("reason"),
             data_age=data.get("data_age"),
         )
+
+
+@dataclass
+class ConversationTurnRecord:
+    """Persisted driver/engineer radio turn stored in the conversation_turns table."""
+
+    id: int | None
+    session_id: int | None
+    created_at: float
+    lap: int | None = None
+    turn_kind: str = "driver"
+    provider: str | None = None
+    model: str | None = None
+    text_in: str | None = None
+    text_out: str | None = None
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    cancelled: bool = False
+    latency_ms: dict[str, float] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return _serialize_value(self)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> ConversationTurnRecord:
+        return cls(
+            id=int(data["id"]) if data.get("id") is not None else None,
+            session_id=(
+                int(data["session_id"]) if data.get("session_id") is not None else None
+            ),
+            created_at=float(data["created_at"]),
+            lap=int(data["lap"]) if data.get("lap") is not None else None,
+            turn_kind=str(data.get("turn_kind", "driver")),
+            provider=data.get("provider"),
+            model=data.get("model"),
+            text_in=data.get("text_in"),
+            text_out=data.get("text_out"),
+            tool_calls=list(data.get("tool_calls", [])),
+            cancelled=bool(data.get("cancelled", False)),
+            latency_ms=dict(data.get("latency_ms", {})),
+        )

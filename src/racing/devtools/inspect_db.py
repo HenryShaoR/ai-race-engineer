@@ -89,6 +89,37 @@ def inspect_database(db_path: Path | str, session_id: int | None = None) -> dict
             ).fetchall()
         ]
 
+        has_conv_table = (
+            conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'conversation_turns'"
+            ).fetchone()
+            is not None
+        )
+        conversation_turns = (
+            [
+                {
+                    "id": row["id"],
+                    "session_id": row["session_id"],
+                    "created_at": row["created_at"],
+                    "lap": row["lap"],
+                    "turn_kind": row["turn_kind"],
+                    "provider": row["provider"],
+                    "model": row["model"],
+                    "text_in": row["text_in"],
+                    "text_out": row["text_out"],
+                    "tool_calls": json.loads(row["tool_calls"]) if row["tool_calls"] else [],
+                    "cancelled": bool(row["cancelled"]),
+                    "latency_ms": json.loads(row["latency_ms"]) if row["latency_ms"] else {},
+                }
+                for row in conn.execute(
+                    f"SELECT * FROM conversation_turns {child_where} ORDER BY id",
+                    child_params,
+                ).fetchall()
+            ]
+            if has_conv_table
+            else []
+        )
+
         return {
             "sessions": sessions,
             "heartbeat": heartbeat,
@@ -96,6 +127,7 @@ def inspect_database(db_path: Path | str, session_id: int | None = None) -> dict
             "laps": laps,
             "sample_count": sample_count,
             "events": events,
+            "conversation_turns": conversation_turns,
         }
     finally:
         conn.close()
@@ -138,6 +170,14 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"  #{ev['id']} [session={ev['session_id']}] {ev['type']} "
             f"(lap={ev['lap']}, valid_until={ev['valid_until']}): {ev['payload']}"
+        )
+    conv_turns = summary.get("conversation_turns", [])
+    print(f"Conversation turns ({len(conv_turns)}):")
+    for turn in conv_turns:
+        print(
+            f"  #{turn['id']} [session={turn['session_id']} lap={turn['lap']} "
+            f"kind={turn['turn_kind']} cancelled={turn['cancelled']}] "
+            f"in={turn['text_in']!r} | out={turn['text_out']!r}"
         )
     return 0
 

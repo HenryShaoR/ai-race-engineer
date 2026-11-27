@@ -11,8 +11,13 @@ from typing import Any, Callable, Mapping
 
 from racing.app.harness.event_feed import EventFeed
 from racing.app.harness.registry import ToolRegistry
-from racing.app.harness.repositories.base import RaceRepository, SubscriptionRepository
+from racing.app.harness.repositories.base import (
+    ConversationRepository,
+    RaceRepository,
+    SubscriptionRepository,
+)
 from racing.app.harness.repositories.sqlite import (
+    SqliteConversationRepository,
     SqliteRaceRepository,
     SqliteSubscriptionRepository,
 )
@@ -28,7 +33,7 @@ from racing.app.harness.services import (
 )
 from racing.app.harness.subscriptions import SubscriptionService
 from racing.app.harness.tools import build_default_registry
-from racing.common.canonical import EventRecord, Provenance, ToolResult
+from racing.common.canonical import ConversationTurnRecord, DomainName, EventRecord, Provenance, ToolResult
 from racing.common.db import apply_migrations, connect_db
 
 logger = logging.getLogger("racing.app.harness")
@@ -49,6 +54,19 @@ class Harness(ABC):
     def poll_events(self) -> list[EventRecord]:
         """Poll and filter newly arrived events since the last poll."""
 
+    def record_conversation_turn(self, turn: ConversationTurnRecord) -> int | None:
+        """Persist one completed conversation turn if backed by storage."""
+        return None
+
+    def recent_conversation(
+        self,
+        limit: int = 50,
+        *,
+        session_id: int | None = None,
+    ) -> list[ConversationTurnRecord]:
+        """Return recent persisted conversation turns in chronological order."""
+        return []
+
 
 class LocalHarness(Harness):
     """In-process Harness backed by repositories, services, ToolRegistry, and EventFeed."""
@@ -58,6 +76,7 @@ class LocalHarness(Harness):
         *,
         race_repo: RaceRepository,
         sub_repo: SubscriptionRepository,
+        conv_repo: ConversationRepository | None = None,
         clock: Callable[[], float] = time.time,
         stale_threshold_s: float = 5.0,
         heartbeat_timeout_s: float | None = 5.0,
@@ -67,6 +86,7 @@ class LocalHarness(Harness):
     ) -> None:
         self._race_repo = race_repo
         self._sub_repo = sub_repo
+        self._conv_repo = conv_repo
         self._clock = clock
         self._stale_threshold_s = float(stale_threshold_s)
         self._owned_connections = list(owned_connections)
@@ -151,6 +171,7 @@ class LocalHarness(Harness):
         return cls(
             race_repo=SqliteRaceRepository(race_conn),
             sub_repo=SqliteSubscriptionRepository(sub_conn),
+            conv_repo=SqliteConversationRepository(sub_conn),
             clock=clock,
             stale_threshold_s=stale_threshold_s,
             heartbeat_timeout_s=heartbeat_timeout_s,
@@ -251,3 +272,53 @@ class LocalHarness(Harness):
                 [ev.type for ev in events],
             )
         return events
+
+    def record_conversation_turn(self, turn: ConversationTurnRecord) -> int | None:
+        if self._conv_repo is None:
+            return None
+        resolved_sid = turn.session_id
+        if resolved_sid is None:
+            sess = self._race_repo.active_session()
+            resolved_sid = sess.id if sess is not None else None
+        resolved_lap = turn.lap
+        if resolved_lap is None and resolved_sid is not None:
+            own_snap = self._race_repo.current(DomainName.OWN_CAR, resolved_sid)
+            if own_snap is not None and getattr(own_snap.state, "current_lap", None) is not None:
+                resolved_lap = own_snap.state.current_lap
+        record = ConversationTurnRecord(
+            id=turn.id,
+            session_id=resolved_sid,
+            created_at=turn.created_at,
+            lap=resolved_lap,
+            turn_kind=turn.turn_kind,
+            provider=turn.provider,
+            model=turn.model,
+            text_in=turn.text_in,
+            text_out=turn.text_out,
+            tool_calls=list(turn.tool_calls),
+            cancelled=turn.cancelled,
+            latency_ms=dict(turn.latency_ms),
+        )
+        row_id = self._conv_repo.append(record)
+        logger.debug(
+            "Harness.record_conversation_turn(id=%d, session_id=%s, lap=%s, kind=%s)",
+            row_id,
+            resolved_sid,
+            resolved_lap,
+            record.turn_kind,
+        )
+        return row_id
+
+    def recent_conversation(
+        self,
+        limit: int = 50,
+        *,
+        session_id: int | None = None,
+    ) -> list[ConversationTurnRecord]:
+        if self._conv_repo is None:
+            return []
+        resolved_sid = session_id
+        if resolved_sid is None:
+            sess = self._race_repo.active_session()
+            resolved_sid = sess.id if sess is not None else None
+        return self._conv_repo.list_recent(limit=limit, session_id=resolved_sid)

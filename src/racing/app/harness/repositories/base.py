@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 
 from racing.common.canonical import (
+    ConversationTurnRecord,
     DomainName,
     EventRecord,
     FlagsState,
@@ -211,3 +212,20 @@ class SubscriptionRepository(ABC):
         overwrite: bool = False,
     ) -> None:
         """Insert or update multiple event subscription rows atomically."""
+
+
+class ConversationRepository(ABC):
+    """Persistence interface for app-owned radio conversation history."""
+
+    @abstractmethod
+    def append(self, record: ConversationTurnRecord) -> int:
+        """Insert one conversation turn row and return its database ID."""
+
+    @abstractmethod
+    def list_recent(
+        self,
+        limit: int = 50,
+        *,
+        session_id: int | None = None,
+    ) -> list[ConversationTurnRecord]:
+        """Return up to the most recent limit turns ordered chronologically."""

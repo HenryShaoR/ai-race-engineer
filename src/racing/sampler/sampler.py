@@ -237,6 +237,7 @@ class Sampler:
         )
         self.conn.execute("UPDATE samples SET session_id = ? WHERE session_id = ?", (target_id, placeholder_id))
         self.conn.execute("UPDATE events SET session_id = ? WHERE session_id = ?", (target_id, placeholder_id))
+        self.conn.execute("UPDATE conversation_turns SET session_id = ? WHERE session_id = ?", (target_id, placeholder_id))
         self.conn.execute(
             """
             INSERT OR IGNORE INTO subscriptions (session_id, event_type, subscribed, params, muted_until_lap)

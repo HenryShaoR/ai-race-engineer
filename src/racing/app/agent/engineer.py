@@ -16,7 +16,7 @@ from racing.app.agent.prompt import build_system_prompt
 from racing.app.agent.scheduler import TurnScheduler
 from racing.app.agent.voice.base import Turn, VoiceBackend
 from racing.app.harness import Harness
-from racing.common.canonical import EventRecord
+from racing.common.canonical import ConversationTurnRecord, EventRecord
 
 logger = logging.getLogger("racing.app.agent.engineer")
 
@@ -48,6 +48,7 @@ class RaceEngineerAgent:
         self._stop_requested = False
         self._recorded_turn_ids: set[int] = set()
         resolved_clock: Callable[[], float] = clock or getattr(harness, "_clock", None) or time.time
+        self._clock = resolved_clock
         self.policy = policy or EventPolicy(clock=resolved_clock)
         if scheduler is not None:
             self.scheduler = scheduler
@@ -67,11 +68,49 @@ class RaceEngineerAgent:
         """Return True after start() completes and before stop()."""
         return self._started
 
+    def _classify_turn(self, turn: Turn) -> tuple[str, str | None, str | None]:
+        text_in = turn.text_in or ""
+        if text_in.startswith("[callout:"):
+            return "fixed_callout", "callout", None
+        if text_in.startswith("[event:"):
+            kind = "proactive_event"
+        elif self.ptt is not None and self.ptt.is_always_on:
+            kind = "always_on"
+        else:
+            kind = "driver"
+
+        cfg = getattr(self.backend, "config", None)
+        if cfg is not None and hasattr(cfg, "provider") and hasattr(cfg, "model"):
+            return kind, str(cfg.provider), str(cfg.model)
+        provider = getattr(self.backend, "provider_schema", None) or type(self.backend).__name__
+        return kind, str(provider), None
+
     def _record_turn(self, turn: Turn) -> None:
         ident = id(turn)
-        if ident not in self._recorded_turn_ids:
-            self._recorded_turn_ids.add(ident)
-            self.completed_turns.append(turn)
+        if ident in self._recorded_turn_ids:
+            return
+        self._recorded_turn_ids.add(ident)
+        self.completed_turns.append(turn)
+
+        turn_kind, provider, model = self._classify_turn(turn)
+        record = ConversationTurnRecord(
+            id=None,
+            session_id=None,
+            created_at=float(self._clock()),
+            lap=None,
+            turn_kind=turn_kind,
+            provider=provider,
+            model=model,
+            text_in=turn.text_in,
+            text_out=turn.text_out,
+            tool_calls=list(turn.tool_calls),
+            cancelled=bool(turn.cancelled),
+            latency_ms=dict(turn.latency_ms),
+        )
+        try:
+            self.harness.record_conversation_turn(record)
+        except Exception:
+            logger.exception("Failed to persist conversation turn")
 
     async def start(self) -> None:
         """Open AudioIO and initialize VoiceBackend and TurnScheduler."""

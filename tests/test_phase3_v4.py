@@ -38,6 +38,7 @@ from racing.app.main import main as app_cli
 from racing.common.canonical import EventRecord, Provenance
 from racing.common.config import PushToTalkConfig, RealtimeConfig, RealtimeProviderConfig
 from racing.common.db import apply_migrations, connect_db
+from racing.devtools.inspect_db import inspect_database
 from racing.sampler.buffers.replay import RecordingWriter
 from racing.sampler.decoders.maps.f1 import F1_25_SPEC
 
@@ -761,6 +762,152 @@ class LoggingTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("EventPolicy.decide(flashback", joined)
                 self.assertIn("Resyncing realtime session", joined)
                 self.assertIn("Harness.call(get_race_summary", joined)
+
+
+class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_turns_persisted_with_session_lap_tools_and_pre_session_support(self) -> None:
+        clock = _FakeClock(500.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "conv_persist.db"
+
+            # 1. Pre-session radio check persists cleanly with nullable session_id
+            with LocalHarness.from_db(db_path, clock=clock) as harness_empty:
+                backend_empty = FakeVoiceBackend(
+                    harness_empty,
+                    AudioIO(input_stream=_FakeAudioInputStream(), output_stream=MemoryAudioOutputStream()),
+                    scripted_turns=[ScriptedTurn(transcript="radio check", reply="Loud and clear.")],
+                )
+                async with RaceEngineerAgent(
+                    harness=harness_empty,
+                    backend=backend_empty,
+                    audio_io=backend_empty._audio_io,
+                    clock=clock,
+                ) as pre_agent:
+                    await pre_agent.on_driver_clip(synthesize_tone_pcm(60))
+
+                pre_rows = harness_empty.recent_conversation()
+                self.assertEqual(len(pre_rows), 1)
+                self.assertIsNone(pre_rows[0].session_id)
+                self.assertIsNone(pre_rows[0].lap)
+                self.assertEqual(pre_rows[0].turn_kind, "driver")
+                self.assertEqual(pre_rows[0].text_in, "radio check")
+                self.assertEqual(pre_rows[0].text_out, "Loud and clear.")
+
+            # 2. Active session turns (driver with tool calls, proactive event, fixed callout) persist & inspect cleanly
+            sid = _seed_v4_race_db(db_path, now_s=clock.now)
+            with LocalHarness.from_db(db_path, clock=clock) as harness:
+                out_stream = MemoryAudioOutputStream()
+                audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+                backend = FakeVoiceBackend(
+                    harness,
+                    audio_io,
+                    scripted_turns=[
+                        ScriptedTurn(
+                            transcript="what lap and position am I",
+                            tool_calls=(("get_race_summary", {}),),
+                            reply="Lap 14, P3.",
+                            audio_duration_ms=40,
+                        )
+                    ],
+                )
+                async with RaceEngineerAgent(
+                    harness=harness,
+                    backend=backend,
+                    audio_io=audio_io,
+                    clock=clock,
+                ) as agent:
+                    await agent.on_driver_clip(synthesize_tone_pcm(80))
+                    clock.advance(2.0)
+                    await agent.on_fixed_callout(
+                        _event(
+                            "yellow_flag",
+                            critical=True,
+                            created_at=clock.now,
+                            valid_until=clock.now + 30.0,
+                            payload={"sector": 2},
+                        )
+                    )
+                    clock.advance(2.0)
+                    await agent.on_event(
+                        _event(
+                            "penalty_issued",
+                            created_at=clock.now,
+                            valid_until=clock.now + 30.0,
+                            payload={"seconds": 5},
+                        ),
+                        respond=True,
+                    )
+
+                rows = harness.recent_conversation()
+                self.assertEqual(len(rows), 3)
+                self.assertEqual([r.turn_kind for r in rows], ["driver", "fixed_callout", "proactive_event"])
+                for r in rows:
+                    self.assertEqual(r.session_id, sid)
+                    self.assertEqual(r.lap, 14)
+
+                self.assertEqual(rows[0].text_in, "what lap and position am I")
+                self.assertEqual(rows[0].text_out, "Lap 14, P3.")
+                self.assertEqual(rows[0].tool_calls[0]["name"], "get_race_summary")
+                self.assertIn("total_ms", rows[0].latency_ms)
+
+                self.assertEqual(rows[1].provider, "callout")
+                self.assertEqual(rows[1].text_in, "[callout:yellow_flag]")
+                self.assertEqual(rows[1].text_out, "Yellow flag sector 2.")
+
+                self.assertEqual(rows[2].text_in, "[event:penalty_issued]")
+                self.assertIn("penalty_issued", rows[2].text_out or "")
+
+            summary = inspect_database(db_path, session_id=sid)
+            self.assertEqual(len(summary["conversation_turns"]), 3)
+            self.assertEqual(summary["conversation_turns"][0]["text_out"], "Lap 14, P3.")
+
+    async def test_resync_summary_includes_recent_conversation_from_db(self) -> None:
+        clock = _FakeClock(500.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "conv_resync.db"
+            _seed_v4_race_db(db_path, now_s=clock.now)
+
+            transports: list[_FakeWebSocketTransport] = []
+
+            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                if "setup" in msg:
+                    ws.push_incoming({"setupComplete": {}})
+
+            def _make_transport() -> _FakeWebSocketTransport:
+                ws = _FakeWebSocketTransport(on_send=_on_send)
+                transports.append(ws)
+                return ws
+
+            out_stream = MemoryAudioOutputStream()
+            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+
+            with LocalHarness.from_db(db_path, clock=clock) as harness:
+                backend = GeminiLiveBackend(
+                    RealtimeConfig(
+                        model="gemini-3.8-live",
+                        session_max_age_s=60.0,
+                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                    ),
+                    harness,
+                    audio_io,
+                    ptt_enabled=True,
+                    transport_factory=_make_transport,
+                    clock=clock,
+                )
+                agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
+                async with agent:
+                    agent._record_turn(
+                        Turn(text_in="how are tyres", text_out="Tyres look good.", cancelled=False)
+                    )
+                    clock.advance(65.0)
+                    await backend.resync_session()
+
+                resync_msgs = [m for m in transports[1].sent if "clientContent" in m]
+                self.assertTrue(resync_msgs)
+                text = resync_msgs[-1]["clientContent"]["turns"][0]["parts"][0]["text"]
+                self.assertIn("recent_conversation", text)
+                self.assertIn("how are tyres", text)
+                self.assertIn("Tyres look good.", text)
 
 
 if __name__ == "__main__":
