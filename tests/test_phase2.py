@@ -203,11 +203,12 @@ def _build_f1_replay_fixture(rec_path: Path) -> float:
         emit_tick(writer, 6.0, lap=3, last_lap_ms=82200, fuel_kg=26.0, fuel_rem_laps=12.0, in_pits=True, fl_wear=12.5, tyre_age=3, marshal_flag=1)
         # Lap 4 starts crossing the line with 25.9 kg (so lap 3 net delta is negative -> skipped)
         emit_tick(writer, 7.0, lap=4, last_lap_ms=89500, fuel_kg=25.9, fuel_rem_laps=11.9, in_pits=False, fl_wear=14.0, tyre_age=4)
-        # Low fuel threshold crossed (<= 5.0 laps) across 2 ticks + CHQF
+        # Low fuel threshold crossed (<= 5.0 laps) across 2 ticks + CHQF, then finish line on tick 10
         emit_tick(writer, 8.0, lap=4, last_lap_ms=89500, fuel_kg=10.0, fuel_rem_laps=4.8, in_pits=False, fl_wear=16.0, tyre_age=4)
         emit_tick(writer, 9.0, lap=4, last_lap_ms=89500, fuel_kg=8.0, fuel_rem_laps=4.1, in_pits=False, fl_wear=19.0, tyre_age=4, events=("CHQF",))
+        emit_tick(writer, 10.0, lap=4, last_lap_ms=88000, fuel_kg=8.0, fuel_rem_laps=4.1, in_pits=False, fl_wear=19.0, tyre_age=4)
 
-    return 9.0
+    return 10.0
 
 
 def _seed_synthetic_session(
@@ -298,7 +299,7 @@ class ReplayBackedHarnessTests(unittest.TestCase):
                     clock=lambda: buf.last_timestamp_s,
                 )
                 ticks = sampler.run_replay()
-                self.assertEqual(ticks, 9)
+                self.assertEqual(ticks, 10)
 
                 repo = SqliteRaceRepository(conn)
                 sess = repo.active_session()
@@ -308,7 +309,7 @@ class ReplayBackedHarnessTests(unittest.TestCase):
                 self.assertEqual(sess.session_type, SessionType.RACE)
 
                 laps = repo.laps(n=10, session_id=sess.id)
-                self.assertEqual([l.lap_number for l in laps], [1, 2, 3])
+                self.assertEqual([l.lap_number for l in laps], [1, 2, 3, 4])
                 self.assertGreaterEqual(len(repo.samples(limit=50, session_id=sess.id)), 4)
 
                 clock = FakeClock(initial=final_ts + 0.5)
@@ -329,8 +330,8 @@ class ReplayBackedHarnessTests(unittest.TestCase):
                     self.assertAlmostEqual(fuel_res.data_age, 0.5, places=3)
                     assert fuel_res.data is not None
                     self.assertAlmostEqual(fuel_res.data["fuel_in_tank_kg"], 8.0, places=2)
-                    # Lap 3 was a refuel (+10.2 kg), so only laps 1 (2.1 kg) and 2 (2.1 kg) count
-                    self.assertAlmostEqual(fuel_res.data["burn_per_lap_kg"], 2.1, places=2)
+                    # Recent 3-lap window includes Lap 2 (2.1 kg), Lap 3 refuel (skipped), and Lap 4 (17.9 kg) -> avg 10.0 kg across 2 samples
+                    self.assertAlmostEqual(fuel_res.data["burn_per_lap_kg"], 10.0, places=2)
                     self.assertEqual(fuel_res.data["burn_sample_laps"], 2)
                     self.assertEqual(fuel_res.data["remaining_laps_provenance"], "native")
                     self.assertAlmostEqual(fuel_res.data["fuel_remaining_laps"], 4.1, places=2)

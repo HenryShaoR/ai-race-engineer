@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import logging
 from typing import Iterable
 
-from racing.common.canonical import CanonicalFrame, NativeEvent
+from racing.common.canonical import CanonicalFrame, NativeEvent, SessionType
 from racing.common.event_types import EVENT_CATALOG
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
@@ -75,6 +76,9 @@ class EventSink(Sink):
     def __init__(self, rules: Iterable[EventRule] = ()) -> None:
         self.rules = list(rules)
         self._pending_lap_backfill: bool = False
+        self._pending_finish: EmittedEvent | None = None
+        self._pending_finish_gt: float | None = None
+        self._finish_emitted_gt: float | None = None
 
     def on_frame(
         self,
@@ -86,6 +90,9 @@ class EventSink(Sink):
             return
         if ctx.session_changed:
             self._pending_lap_backfill = False
+            self._pending_finish = None
+            self._pending_finish_gt = None
+            self._finish_emitted_gt = None
 
         if ctx.rewound and ctx.rewind_to_game_time_s is not None:
             logger.info(
@@ -96,6 +103,17 @@ class EventSink(Sink):
                 "DELETE FROM events WHERE session_id = ? AND game_time_s > ?",
                 (ctx.session_id, ctx.rewind_to_game_time_s),
             )
+            if (
+                self._pending_finish_gt is not None
+                and ctx.rewind_to_game_time_s < self._pending_finish_gt
+            ):
+                self._pending_finish = None
+                self._pending_finish_gt = None
+            if (
+                self._finish_emitted_gt is not None
+                and ctx.rewind_to_game_time_s < self._finish_emitted_gt
+            ):
+                self._finish_emitted_gt = None
 
         lap = frame.own_car.current_lap if frame.own_car is not None else None
         if self._pending_lap_backfill and lap is not None:
@@ -113,6 +131,50 @@ class EventSink(Sink):
             mapped = _map_native_event(native, lap)
             if mapped is not None:
                 emitted.append(mapped)
+
+        is_race = frame.session is not None and frame.session.session_type == SessionType.RACE
+        finished_now = bool(ctx.lap_changed and ctx.is_final_lap)
+        if is_race:
+            filtered: list[EmittedEvent] = []
+            for ev in emitted:
+                if ev.event_type != "race_finished":
+                    filtered.append(ev)
+                    continue
+                if self._finish_emitted_gt is not None:
+                    continue
+                if not finished_now:
+                    if self._pending_finish is None:
+                        logger.info("Deferring race_finished until player crosses the line")
+                        self._pending_finish = ev
+                        self._pending_finish_gt = frame.game_time_s
+                    continue
+                self._finish_emitted_gt = frame.game_time_s
+                filtered.append(ev)
+            emitted = filtered
+
+            if self._pending_finish is not None and self._finish_emitted_gt is None:
+                timeout_elapsed = (
+                    self._pending_finish_gt is not None
+                    and frame.game_time_s is not None
+                    and (frame.game_time_s - self._pending_finish_gt) > 240.0
+                )
+                if finished_now or timeout_elapsed:
+                    ttl = EVENT_CATALOG["race_finished"].default_ttl_s
+                    valid_until = frame.timestamp_s + ttl if ttl else None
+                    released = replace(
+                        self._pending_finish,
+                        lap=lap if lap is not None else self._pending_finish.lap,
+                        created_at=frame.timestamp_s,
+                        valid_until=valid_until,
+                        payload={
+                            **self._pending_finish.payload,
+                            "player_finished": finished_now,
+                        },
+                    )
+                    emitted.append(released)
+                    self._finish_emitted_gt = frame.game_time_s
+                    self._pending_finish = None
+                    self._pending_finish_gt = None
 
         if frame.rewind is not None:
             if lap is None:

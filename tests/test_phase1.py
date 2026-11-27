@@ -726,14 +726,16 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                     (1.2, dict(lap=1, sector=2, s1_ms=28100, s2_ms=31200, last_lap_ms=0, fuel_kg=42.6, fuel_rem_laps=4.8, fia_flag=3)),
                     (1.8, dict(lap=2, sector=0, s1_ms=0, s2_ms=0, last_lap_ms=85400, fuel_kg=41.5, fuel_rem_laps=4.5, fia_flag=1)),
                     (2.4, dict(lap=2, sector=1, s1_ms=27900, s2_ms=0, last_lap_ms=85400, fuel_kg=40.3, fuel_rem_laps=4.0, fia_flag=1)),
+                    (3.0, dict(lap=2, sector=2, s1_ms=27900, s2_ms=31100, last_lap_ms=83900, fuel_kg=39.2, fuel_rem_laps=3.5, fia_flag=1)),
                 ]
                 for ts, params in steps:
                     pkts = _sample_f1_packets(**params)
                     for ch, payload in pkts.items():
                         seq += 1
                         w.write_slot(ch, payload, ts, seq)
-                seq += 1
-                w.write_event("f1.event", F1_25_SPEC.pack_event_packet("CHQF"), 2.4, seq)
+                    if ts == 2.4:
+                        seq += 1
+                        w.write_event("f1.event", F1_25_SPEC.pack_event_packet("CHQF"), 2.4, seq)
 
             conn = connect_db(db_path)
             apply_migrations(conn)
@@ -750,13 +752,13 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             ]
             sampler = Sampler(buffer=buf, decoder=profile.build_decoder(), conn=conn, sinks=sinks)
 
-            # Step through each of the 5 ticks (6 slots per tick + 1 event on last tick)
+            # Step through each of the 6 ticks (6 slots per tick + 1 event on tick 5)
             with buf:
-                for step_idx in range(5):
+                for step_idx in range(6):
                     count = 7 if step_idx == 4 else 6
                     buf.step(count)
                     sampler.tick()
-            sampler.close(ended_at=2.5)
+            sampler.close(ended_at=3.1)
             conn.close()
 
             summary = inspect_database(db_path)
@@ -764,7 +766,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             self.assertEqual(summary["sessions"][0]["track"], "Monza")
             self.assertEqual(summary["heartbeat"]["status"], "stopped")
             self.assertEqual(len(summary["current_domains"]), 7)
-            self.assertEqual(len(summary["laps"]), 1)
+            self.assertEqual(len(summary["laps"]), 2)
             self.assertEqual(summary["laps"][0]["lap_number"], 1)
             self.assertEqual(summary["laps"][0]["lap_time_ms"], 85400)
             self.assertEqual(summary["laps"][0]["sector1_ms"], 28100)
@@ -982,11 +984,18 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                         buf.ingest_datagram(F1_25_SPEC.pack_event_packet("CHQF"), timestamp_s=ts)
                     sampler.tick()
                     if idx == 2:
-                        # Early CHQF before finish line must not have recorded Lap 5 yet
-                        self.assertEqual(len(inspect_database(db_path)["laps"]), 1)
+                        # Early CHQF before finish line must not have recorded Lap 5 or released race_finished yet
+                        mid_summary = inspect_database(db_path)
+                        self.assertEqual(len(mid_summary["laps"]), 1)
+                        self.assertNotIn("race_finished", [e["type"] for e in mid_summary["events"]])
 
                 summary = inspect_database(db_path)
                 self.assertEqual(len(summary["laps"]), 2)
+                fin_evs = [e for e in summary["events"] if e["type"] == "race_finished"]
+                self.assertEqual(len(fin_evs), 1)
+                self.assertGreaterEqual(fin_evs[0]["created_at"], 1700000205.0)
+                self.assertIs(fin_evs[0]["payload"]["player_finished"], True)
+                self.assertIn("lap_completed", [e["type"] for e in summary["events"]])
                 lap5 = summary["laps"][1]
                 self.assertEqual(lap5["lap_number"], 5)
                 self.assertEqual(lap5["lap_time_ms"], 71095)
@@ -1946,6 +1955,121 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         self.assertEqual(ctx_lap2.completed_lap_number, 1)
         self.assertEqual(ctx_lap2.lap_position_start, 17)
         self.assertAlmostEqual(ctx_lap2.lap_fuel_start_kg or 0.0, 30.0, places=2)
+
+    def test_race_finished_deferred_until_finish_line_and_cleared_by_rewind(self) -> None:
+        conn = connect_db(":memory:")
+        apply_migrations(conn)
+        try:
+            sink = EventSink(rules=[LapRule()])
+            tracker = ContextTracker()
+            tracker.session_id = 1
+            sess = SessionState(
+                game_id="f1_25",
+                session_uid="defer-chqf-1",
+                session_type=SessionType.RACE,
+                total_laps=5,
+            )
+
+            def _run_frame(frame: CanonicalFrame) -> list[str]:
+                ctx = tracker.update(frame)
+                batch = WriteBatch()
+                sink.on_frame(frame, ctx, batch)
+                return [
+                    args[1]
+                    for sql, args in batch.statements
+                    if "INSERT INTO events" in sql
+                ]
+
+            # Start final lap 5
+            self.assertEqual(
+                _run_frame(
+                    CanonicalFrame(
+                        timestamp_s=100.0,
+                        game_time_s=100.0,
+                        session=sess,
+                        own_car=OwnCarState(current_lap=5, last_lap_time_ms=88000, current_lap_time_ms=1000, position=1),
+                    )
+                ),
+                [],
+            )
+            # Early CHQF mid-lap at gt=180.0 -> deferred (no race_finished emitted yet)
+            self.assertEqual(
+                _run_frame(
+                    CanonicalFrame(
+                        timestamp_s=180.0,
+                        game_time_s=180.0,
+                        session=sess,
+                        own_car=OwnCarState(current_lap=5, last_lap_time_ms=88000, current_lap_time_ms=81000, position=1),
+                        native_events=[NativeEvent(code="CHQF", timestamp_s=180.0)],
+                    )
+                ),
+                [],
+            )
+            # Rewind BEFORE gt=180.0 clears pending CHQF finish
+            fb_types = _run_frame(
+                CanonicalFrame(
+                    timestamp_s=182.0,
+                    game_time_s=172.0,
+                    session=sess,
+                    own_car=OwnCarState(current_lap=5, last_lap_time_ms=88000, current_lap_time_ms=73000, position=1),
+                    rewind=RewindInfo(from_game_time_s=180.0, to_game_time_s=172.0),
+                )
+            )
+            self.assertEqual(fb_types, ["flashback"])
+
+            # After the rewind cleared CHQF, the pending finish is gone, so no race_finished is emitted
+            lap_only = _run_frame(
+                CanonicalFrame(
+                    timestamp_s=188.0,
+                    game_time_s=188.0,
+                    session=sess,
+                    own_car=OwnCarState(current_lap=5, last_lap_time_ms=88500, current_lap_time_ms=100, position=1),
+                )
+            )
+            self.assertNotIn("race_finished", lap_only)
+
+            # Now test deferred CHQF followed by crossing the line in a fresh session
+            sess2 = SessionState(
+                game_id="f1_25",
+                session_uid="defer-chqf-2",
+                session_type=SessionType.RACE,
+                total_laps=5,
+            )
+            self.assertEqual(
+                _run_frame(
+                    CanonicalFrame(
+                        timestamp_s=200.0,
+                        game_time_s=200.0,
+                        session=sess2,
+                        own_car=OwnCarState(current_lap=5, last_lap_time_ms=87000, current_lap_time_ms=5000, position=1),
+                    )
+                ),
+                [],
+            )
+            self.assertEqual(
+                _run_frame(
+                    CanonicalFrame(
+                        timestamp_s=270.0,
+                        game_time_s=270.0,
+                        session=sess2,
+                        own_car=OwnCarState(current_lap=5, last_lap_time_ms=87000, current_lap_time_ms=75000, position=1),
+                        native_events=[NativeEvent(code="CHQF", timestamp_s=270.0)],
+                    )
+                ),
+                [],
+            )
+            # Cross finish line at gt=277.0 -> both lap_completed(is_final_lap) and race_finished emit on this tick
+            finish_types = _run_frame(
+                CanonicalFrame(
+                    timestamp_s=277.0,
+                    game_time_s=277.0,
+                    session=sess2,
+                    own_car=OwnCarState(current_lap=5, last_lap_time_ms=86500, current_lap_time_ms=200, position=1),
+                )
+            )
+            self.assertEqual(set(finish_types), {"lap_completed", "race_finished"})
+        finally:
+            conn.close()
 
     def test_f1_marshal_zones_car_sector_and_yellow_flag_location_enrichment(self) -> None:
         dec = F1_25_SPEC.build_decoder()
