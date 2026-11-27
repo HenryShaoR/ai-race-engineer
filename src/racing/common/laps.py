@@ -38,6 +38,7 @@ def build_lap_entry(
     best_valid_lap_time_ms: int | None,
     prev_lap_time_ms: int | None,
     is_personal_best: bool,
+    is_session_fastest: bool | None = None,
 ) -> dict[str, Any]:
     """Build the canonical lap summary dict shared by get_lap_times and lap_completed."""
     norm_lap_ms = _norm_positive_ms(lap_time_ms)
@@ -79,6 +80,8 @@ def build_lap_entry(
         "delta_to_best_ms": delta_to_best_ms,
         "delta_to_prev_ms": delta_to_prev_ms,
     }
+    if is_session_fastest is not None:
+        entry["is_session_fastest"] = bool(is_session_fastest)
 
     s1 = _norm_positive_ms(sector1_ms)
     s2 = _norm_positive_ms(sector2_ms)
@@ -103,6 +106,9 @@ def lap_completed_highlights(payload: dict[str, Any] | Any) -> list[str]:
     highlights: list[str] = []
     if payload.get("is_valid") is False:
         highlights.append("lap invalidated")
-    if payload.get("is_personal_best") is True and payload.get("delta_to_prev_ms") is not None:
-        highlights.append("new personal best")
+    if payload.get("delta_to_prev_ms") is not None:
+        if payload.get("is_session_fastest") is True:
+            highlights.append("new fastest lap of the session")
+        elif payload.get("is_personal_best") is True:
+            highlights.append("new personal best")
     return highlights

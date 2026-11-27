@@ -1376,6 +1376,37 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("[PROACTIVE RADIO CALL", spoken_prompts[0])
                     self.assertIn("personal best", spoken_prompts[0])
 
+                    # 3. Session fastest lap -> highlights and prompt announce "new fastest lap of the session"
+                    from racing.common.laps import lap_completed_highlights
+
+                    fl_payload = {
+                        "lap_number": 7,
+                        "lap_time_ms": 79800,
+                        "lap_time": "1:19.800",
+                        "is_personal_best": True,
+                        "is_session_fastest": True,
+                        "delta_to_prev_ms": -1700,
+                    }
+                    self.assertEqual(lap_completed_highlights(fl_payload), ["new fastest lap of the session"])
+
+                    clock.advance(80.0)
+                    d_fl = await agent.handle_event(
+                        _event(
+                            "lap_completed",
+                            lap=7,
+                            created_at=clock.now,
+                            valid_until=clock.now + 30.0,
+                            dedupe_key="lap_completed:7",
+                            payload=fl_payload,
+                        )
+                    )
+                    self.assertEqual(d_fl.action, EventAction.INJECT_AND_RESPOND)
+                    await asyncio.sleep(0.05)
+                    spoken_prompts = [t for tc, t in client_msgs if tc]
+                    self.assertEqual(len(spoken_prompts), 2)
+                    self.assertIn("new fastest lap of the session", spoken_prompts[1])
+                    self.assertNotIn("new personal best", spoken_prompts[1])
+
     async def test_position_changed_proactive_prompt_states_places_gained_without_optional_framing(self) -> None:
         import base64
 

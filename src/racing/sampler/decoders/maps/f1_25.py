@@ -365,7 +365,7 @@ class F125Spec:
         code = raw_event.data[offset : offset + 4].decode("ascii", errors="replace")
         details = raw_event.data[offset + 4 :]
         payload = self._decode_event_details(code, details)
-        if code == "PENA" and "vehicle_index" in payload:
+        if code in ("PENA", "FTLP") and "vehicle_index" in payload:
             payload["is_player"] = int(payload["vehicle_index"]) == int(header.player_car_index)
         return NativeEvent(
             code=code,

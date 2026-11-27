@@ -1835,6 +1835,101 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             finally:
                 conn.close()
 
+    def test_lap_rule_distinguishes_session_fastest_lap_and_ftlp_tagging(self) -> None:
+        ftlp_details = struct.pack("<Bf", 2, 78.9)
+        ev_player = F1_25_SPEC.decode_event(
+            RawEvent(
+                channel="f1.event",
+                data=F1_25_SPEC.pack_event_packet("FTLP", details=ftlp_details, player_car_index=2),
+                timestamp_s=10.0,
+                seq=1,
+            )
+        )
+        ev_other = F1_25_SPEC.decode_event(
+            RawEvent(
+                channel="f1.event",
+                data=F1_25_SPEC.pack_event_packet("FTLP", details=ftlp_details, player_car_index=0),
+                timestamp_s=10.0,
+                seq=2,
+            )
+        )
+        assert ev_player is not None and ev_other is not None
+        self.assertIs(ev_player.payload["is_player"], True)
+        self.assertIs(ev_other.payload["is_player"], False)
+
+        rule = LapRule()
+        tracker = ContextTracker()
+        sess = SessionState(game_id="f1_25", session_uid="fl-rule-1", session_type=SessionType.RACE)
+
+        def _eval(
+            ts: float,
+            lap: int,
+            last_ms: int,
+            *,
+            opp_best_ms: int = 80000,
+            native_events: list[NativeEvent] = (),
+            rewind_to: float | None = None,
+        ) -> list[EmittedEvent]:
+            frame = CanonicalFrame(
+                timestamp_s=ts,
+                game_time_s=ts if rewind_to is None else rewind_to,
+                session=sess,
+                own_car=OwnCarState(current_lap=lap, last_lap_time_ms=last_ms, position=2),
+                standings=StandingsState(
+                    player_car_index=0,
+                    entries=[
+                        DriverStanding(car_index=1, driver_name="Verstappen", position=1, current_lap=lap, last_lap_ms=opp_best_ms, best_lap_ms=opp_best_ms),
+                        DriverStanding(car_index=0, driver_name="Player", position=2, current_lap=lap, last_lap_ms=last_ms),
+                    ],
+                ),
+                native_events=list(native_events),
+                rewind=RewindInfo(from_game_time_s=ts, to_game_time_s=rewind_to) if rewind_to is not None else None,
+            )
+            return rule.evaluate(frame, tracker.update(frame))
+
+        # Lap 1 start & end -> no prev_lap_time_ms on Lap 1 so not session fastest
+        self.assertEqual(_eval(10.0, 1, 0), [])
+        ev_l1 = _eval(95.0, 2, 85000)
+        self.assertEqual(len(ev_l1), 1)
+        self.assertIs(ev_l1[0].payload["is_personal_best"], True)
+        self.assertIs(ev_l1[0].payload["is_session_fastest"], False)
+
+        # Lap 2 at 81.5s beats PB (85.0s) but not opponent (80.0s)
+        ev_l2 = _eval(176.5, 3, 81500)
+        self.assertEqual(len(ev_l2), 1)
+        self.assertIs(ev_l2[0].payload["is_personal_best"], True)
+        self.assertIs(ev_l2[0].payload["is_session_fastest"], False)
+
+        # Lap 3 at 79.2s beats opponent's 80.0s -> is_session_fastest=True via standings fallback
+        ev_l3 = _eval(255.7, 4, 79200)
+        self.assertEqual(len(ev_l3), 1)
+        self.assertIs(ev_l3[0].payload["is_personal_best"], True)
+        self.assertIs(ev_l3[0].payload["is_session_fastest"], True)
+
+        # Flashback rewind to gt=200.0 (before Lap 3's 79.2s) restores 80.0s benchmark
+        self.assertEqual(_eval(258.0, 3, 81500, rewind_to=200.0), [])
+        ev_l3_redo = _eval(262.0, 4, 80500)
+        self.assertEqual(len(ev_l3_redo), 1)
+        self.assertIs(ev_l3_redo[0].payload["is_personal_best"], True)
+        self.assertIs(ev_l3_redo[0].payload["is_session_fastest"], False)
+
+        # Lap 4 at 78.9s paired with FTLP(is_player=True) -> is_session_fastest=True
+        ev_l4 = _eval(
+            340.9,
+            5,
+            78900,
+            native_events=[
+                NativeEvent(
+                    code="FTLP",
+                    timestamp_s=340.9,
+                    payload={"vehicle_index": 0, "lap_time_s": 78.9, "is_player": True},
+                )
+            ],
+        )
+        self.assertEqual(len(ev_l4), 1)
+        self.assertIs(ev_l4[0].payload["is_session_fastest"], True)
+        self.assertIs(ev_l4[0].payload["is_personal_best"], True)
+
     def test_position_rule_debounce_pit_suppression_neighbors_and_rewind(self) -> None:
         rule = PositionRule(stable_duration_s=2.0)
         tracker = ContextTracker()
