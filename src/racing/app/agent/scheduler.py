@@ -210,13 +210,13 @@ class TurnScheduler:
             heapq.heapify(kept)
             self._queue = kept
 
-    def _drop_queued_proactive(self) -> int:
+    def _drop_queued_kinds(self, kinds: set[TurnKind]) -> int:
         if not self._queue:
             return 0
         kept: list[ScheduledTurn] = []
         dropped = 0
         for item in self._queue:
-            if item.kind == TurnKind.PROACTIVE_LLM:
+            if item.kind in kinds:
                 dropped += 1
                 self._resolve_future(item.future, None)
             else:
@@ -225,6 +225,9 @@ class TurnScheduler:
             heapq.heapify(kept)
             self._queue = kept
         return dropped
+
+    def _drop_queued_proactive(self) -> int:
+        return self._drop_queued_kinds({TurnKind.PROACTIVE_LLM})
 
     def _next_ready_index(self) -> ScheduledTurn | None:
         """Pop highest-priority runnable item respecting ptt_held."""
@@ -282,11 +285,11 @@ class TurnScheduler:
                         pass
 
     async def on_ptt_press(self) -> None:
-        """Preempt active speech, drop queued proactive LLM turns, and re-queue unexpired callouts."""
+        """Preempt active speech, drop queued proactive/driver turns, and re-queue unexpired callouts."""
         self._ensure_started_in_loop()
         self._ptt_held = True
-        dropped = self._drop_queued_proactive()
-        logger.debug("Scheduler on_ptt_press (dropped_proactive=%d, queued=%d)", dropped, len(self._queue))
+        dropped = self._drop_queued_kinds({TurnKind.PROACTIVE_LLM, TurnKind.DRIVER})
+        logger.debug("Scheduler on_ptt_press (dropped_turns=%d, queued=%d)", dropped, len(self._queue))
         await self.cancel_current(reason="ptt_press", requeue_callout=True)
 
     async def on_ptt_release(self) -> None:

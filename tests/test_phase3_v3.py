@@ -497,6 +497,47 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
                     ["Red flag, red flag. Session stopped."],
                 )
 
+    async def test_on_ptt_press_drops_queued_driver_turns(self) -> None:
+        clock = _FakeClock(100.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            out_stream = MemoryAudioOutputStream()
+            audio_io = AudioIO(
+                input_stream=_FakeAudioInputStream(),
+                output_stream=out_stream,
+            )
+            with LocalHarness.from_db(Path(tmp) / "p5.db", clock=clock) as harness:
+                backend = _RecordingBackend(
+                    harness,
+                    audio_io,
+                    scripted_turns=[ScriptedTurn(reply="Fresh reply.", audio_duration_ms=20)],
+                )
+                scheduler = TurnScheduler(
+                    backend=backend,
+                    audio_io=audio_io,
+                    clock=clock,
+                )
+                await backend.start([], "sys")
+                await scheduler.start()
+                try:
+                    # Hold PTT so submitted driver turn sits in queue, then re-press PTT -> stale turn dropped
+                    await scheduler.on_ptt_press()
+                    stale_fut = await scheduler.submit_driver_turn(b"\x01\x00" * 100)
+                    self.assertEqual(scheduler.queued_count, 1)
+
+                    await scheduler.on_ptt_press()
+                    self.assertIsNone(await stale_fut)
+                    self.assertEqual(scheduler.queued_count, 0)
+
+                    await scheduler.on_ptt_release()
+                    fresh_fut = await scheduler.submit_driver_turn(b"\x02\x00" * 100)
+                    fresh_res = await fresh_fut
+                    self.assertIsNotNone(fresh_res)
+                    assert fresh_res is not None
+                    self.assertEqual(fresh_res.text_out, "Fresh reply.")
+                finally:
+                    await scheduler.stop()
+                    await backend.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

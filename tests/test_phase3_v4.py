@@ -1112,6 +1112,123 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(prompts_sent), 2)
                 self.assertTrue(all("[OPTIONAL RADIO CALL" in p for p in prompts_sent))
 
+    async def test_ptt_release_and_repress_before_ai_speaks_drops_stale_audio_and_tool_call(self) -> None:
+        import base64
+
+        clock = _FakeClock(500.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "repress_ptt.db"
+            _seed_v4_race_db(db_path, now_s=clock.now)
+
+            transports: list[_FakeWebSocketTransport] = []
+            turn1_activity_ended = asyncio.Event()
+            pcm_turn1 = synthesize_tone_pcm(40, sample_rate_hz=24000, freq_hz=440.0)
+            pcm_turn2 = synthesize_tone_pcm(60, sample_rate_hz=24000, freq_hz=880.0)
+
+            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                if "setup" in msg:
+                    ws.push_incoming({"setupComplete": {}})
+                elif "realtimeInput" in msg:
+                    ri = msg["realtimeInput"]
+                    if isinstance(ri, dict) and "activityEnd" in ri:
+                        idx = transports.index(ws)
+                        if idx == 0:
+                            turn1_activity_ended.set()
+                        else:
+                            ws.push_incoming(
+                                {
+                                    "serverContent": {
+                                        "outputTranscription": {"text": "Copy, Turn 2 clear."},
+                                        "modelTurn": {
+                                            "parts": [
+                                                {
+                                                    "inlineData": {
+                                                        "mimeType": "audio/pcm;rate=24000",
+                                                        "data": base64.b64encode(pcm_turn2).decode("ascii"),
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        "turnComplete": True,
+                                    }
+                                }
+                            )
+
+            def _make_transport() -> _FakeWebSocketTransport:
+                ws = _FakeWebSocketTransport(on_send=_on_send)
+                transports.append(ws)
+                return ws
+
+            out_stream = MemoryAudioOutputStream(AudioFormat(sample_rate_hz=24000, channels=1))
+            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            clip_pcm = synthesize_tone_pcm(80, sample_rate_hz=16000)
+
+            with LocalHarness.from_db(db_path, clock=clock) as harness:
+                backend = GeminiLiveBackend(
+                    RealtimeConfig(
+                        model="gemini-3.8-live",
+                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                    ),
+                    harness,
+                    audio_io,
+                    ptt_enabled=True,
+                    transport_factory=_make_transport,
+                    clock=clock,
+                )
+                agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
+                async with agent:
+                    # 1. Submit Clip #1 and wait until activityEnd is sent (AI hasn't spoken yet)
+                    fut1 = await agent.scheduler.submit_driver_turn(clip_pcm)
+                    await asyncio.wait_for(turn1_activity_ended.wait(), timeout=1.0)
+
+                    # 2. Driver re-presses PTT before AI responds -> cancels Turn #1 and marks reconnect
+                    await agent.scheduler.on_ptt_press()
+                    res1 = await asyncio.wait_for(fut1, timeout=1.0)
+                    self.assertIsNotNone(res1)
+                    assert res1 is not None
+                    self.assertTrue(res1.cancelled)
+
+                    # 3. Late toolCall + audio + transcript from Turn #1 arrive while PTT is held
+                    transports[0].push_incoming(
+                        {"toolCall": {"functionCalls": [{"id": "c1", "name": "get_race_summary", "args": {}}]}}
+                    )
+                    transports[0].push_incoming(
+                        {
+                            "serverContent": {
+                                "outputTranscription": {"text": "Late Turn 1 audio"},
+                                "modelTurn": {
+                                    "parts": [
+                                        {
+                                            "inlineData": {
+                                                "mimeType": "audio/pcm;rate=24000",
+                                                "data": base64.b64encode(pcm_turn1).decode("ascii"),
+                                            }
+                                        }
+                                    ]
+                                },
+                                "turnComplete": True,
+                            }
+                        }
+                    )
+                    await asyncio.sleep(0.03)
+
+                    # Zero audio played while PTT held, stale toolCall ignored, no orphan turn
+                    self.assertEqual(out_stream.all_bytes(), b"")
+                    self.assertFalse(any("toolResponse" in m for m in transports[0].sent))
+                    self.assertEqual(len(backend.history), 1)
+
+                    # 4. Release PTT with Clip #2 -> reconnects clean session #2 and plays only Turn #2
+                    await agent.scheduler.on_ptt_release()
+                    fut2 = await agent.scheduler.submit_driver_turn(clip_pcm)
+                    res2 = await asyncio.wait_for(fut2, timeout=1.0)
+                    self.assertIsNotNone(res2)
+                    assert res2 is not None
+                    self.assertFalse(res2.cancelled)
+                    self.assertEqual(res2.text_out, "Copy, Turn 2 clear.")
+                    self.assertEqual(len(transports), 2)
+                    self.assertTrue(transports[0].closed)
+                    self.assertEqual(out_stream.all_bytes(), pcm_turn2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -166,6 +166,9 @@ class OpenAIRealtimeBackend(RealtimeBackend):
             return
 
         if msg_type == "response.function_call_arguments.done":
+            if self._should_ignore_server_response():
+                logger.debug("Ignoring stale OpenAI tool call after cancelled PTT turn")
+                return
             call_id = str(msg.get("call_id", ""))
             name = str(msg.get("name", ""))
             raw_args = msg.get("arguments", "{}")

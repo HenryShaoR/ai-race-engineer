@@ -168,7 +168,10 @@ class GeminiLiveBackend(RealtimeBackend):
         )
 
     async def _send_cancel(self) -> None:
-        # Gemini Live ends/interrupts model output via new activity or turn reset; no dedicated cancel frame.
+        # Gemini Live ends/interrupts model output via session reconnect when cancelling an in-flight PTT turn.
+        if self._ptt_enabled and self._active_turn is not None and not self._stopped:
+            logger.info("Cancelling in-flight Gemini PTT turn; marking session for clean reconnect")
+            self._mark_resync_needed()
         return None
 
     async def _handle_server_message(self, msg: dict[str, Any]) -> None:
@@ -186,6 +189,9 @@ class GeminiLiveBackend(RealtimeBackend):
 
         tool_call = msg.get("toolCall")
         if isinstance(tool_call, dict):
+            if self._should_ignore_server_response():
+                logger.debug("Ignoring stale Gemini toolCall after cancelled PTT turn")
+                return
             responses: list[dict[str, Any]] = []
             for call in tool_call.get("functionCalls", []):
                 if not isinstance(call, dict):

@@ -304,7 +304,11 @@ class RaceEngineerAgent:
 
                 if barge_in_event.is_set():
                     barge_in_event.clear()
-                    logger.debug("Agent handling PTT barge-in press")
+                    dropped_clips = 0
+                    while not clip_queue.empty():
+                        clip_queue.get_nowait()
+                        dropped_clips += 1
+                    logger.debug("Agent handling PTT barge-in press (discarded_clips=%d)", dropped_clips)
                     await self.scheduler.on_ptt_press()
                     prewarm = getattr(self.backend, "prewarm_connection", None)
                     if callable(prewarm) and (self._prewarm_task is None or self._prewarm_task.done()):
@@ -318,6 +322,9 @@ class RaceEngineerAgent:
 
                 while not clip_queue.empty():
                     clip_bytes = clip_queue.get_nowait()
+                    if self.ptt is not None and not self.ptt.is_always_on and self.ptt.is_recording:
+                        logger.debug("Discarding stale PTT clip (%d bytes) while still recording", len(clip_bytes))
+                        continue
                     if self.scheduler.ptt_held:
                         await self.scheduler.on_ptt_release()
                     logger.debug("Submitting PTT clip (%d bytes) to scheduler", len(clip_bytes))

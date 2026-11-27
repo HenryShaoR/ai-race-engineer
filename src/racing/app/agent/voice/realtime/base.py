@@ -128,6 +128,7 @@ class RealtimeBackend(VoiceBackend):
         self._connect_lock = asyncio.Lock()
         self._turn_lock = asyncio.Lock()
         self._active_turn: _TurnAccumulator | None = None
+        self._accepting_response: bool = False
         self._on_turn_complete: Callable[[Turn], None] | None = None
         self.history: list[Turn] = []
 
@@ -224,19 +225,31 @@ class RealtimeBackend(VoiceBackend):
             self._active_turn.audio_in = audio_in
         return self._active_turn
 
+    def _should_ignore_server_response(self) -> bool:
+        return self._ptt_enabled and (self._active_turn is None or not self._accepting_response)
+
     def _record_input_transcript(self, text: str) -> None:
+        if self._should_ignore_server_response():
+            logger.debug("Ignoring stale server input transcript while no PTT turn is awaiting response")
+            return
         cleaned = text.strip()
         if cleaned:
             acc = self._ensure_active_turn()
             acc.text_in_parts.append(text)
 
     def _record_output_text(self, text: str) -> None:
+        if self._should_ignore_server_response():
+            logger.debug("Ignoring stale server output text while no PTT turn is awaiting response")
+            return
         if text:
             acc = self._ensure_active_turn()
             acc.text_out_parts.append(text)
 
     def _record_output_audio(self, pcm_bytes: bytes) -> None:
         if not pcm_bytes:
+            return
+        if self._should_ignore_server_response():
+            logger.debug("Ignoring stale server output audio (%d bytes) while no PTT turn is awaiting response", len(pcm_bytes))
             return
         acc = self._ensure_active_turn()
         if acc.first_audio_ms is None:
@@ -283,6 +296,7 @@ class RealtimeBackend(VoiceBackend):
             self._active_turn.cancelled = True
 
     def _complete_active_turn(self) -> None:
+        self._accepting_response = False
         acc = self._active_turn
         self._active_turn = None
         if acc is None:
@@ -543,6 +557,7 @@ class RealtimeBackend(VoiceBackend):
             logger.debug("Starting driver_turn (%d bytes PCM)", len(audio_clip))
             loop = asyncio.get_running_loop()
             turn_future: asyncio.Future[Turn] = loop.create_future()
+            self._accepting_response = False
             self._active_turn = _TurnAccumulator(
                 started_at=self._clock(),
                 audio_in=bytes(audio_clip),
@@ -565,6 +580,7 @@ class RealtimeBackend(VoiceBackend):
             # Reset start timestamp right at turn end so latency measures response generation wait
             if self._active_turn is not None:
                 self._active_turn.started_at = self._clock()
+            self._accepting_response = True
             if self._ptt_enabled:
                 await self._send_turn_end()
 
@@ -689,12 +705,14 @@ class RealtimeBackend(VoiceBackend):
                 future=turn_future,
             )
             self._active_turn.text_in_parts.append(f"[event:{event.type}]")
+            self._accepting_response = True
             await self._inject_context_text(prompt_text, respond=True)
             return await turn_future
 
     async def cancel(self) -> None:
         """Flush local audio immediately, tell provider to cancel, and unblock active turn."""
         logger.debug("RealtimeBackend.cancel() called (active_turn=%s)", self._active_turn is not None)
+        self._accepting_response = False
         self._audio_io.flush_output()
         if self._transport is not None and self._transport.connected:
             try:

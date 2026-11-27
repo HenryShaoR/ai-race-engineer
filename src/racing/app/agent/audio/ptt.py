@@ -495,12 +495,24 @@ class PushToTalk:
         if self._state == _PttState.TAIL_PADDING:
             if chunk:
                 self._clip_buf.extend(chunk)
-                self._tail_pad_bytes_len += len(chunk)
                 if self._on_audio is not None:
                     self._on_audio(chunk)
+            if pressed:
+                self._tail_pad_bytes_len = 0
+                self._active_source = trig_src or self._active_source
+                self._state = _PttState.RECORDING
+                logger.info(
+                    "PTT re-pressed during tail padding; continuing recording (source=%s)",
+                    self._active_source,
+                )
+                if self._on_press is not None:
+                    self._on_press(self._active_source)
+                return None
+            if chunk:
+                self._tail_pad_bytes_len += len(chunk)
             tail_elapsed_ms = max(0.0, (now - self._release_ts) * 1000.0)
             if tail_elapsed_ms + 1e-6 >= self.config.tail_pad_ms:
-                self._state = _PttState.WAIT_RELEASE if pressed else _PttState.IDLE
+                self._state = _PttState.IDLE
                 return self._finalize_clip(tail_pad_actual_ms=tail_elapsed_ms)
             return None
 

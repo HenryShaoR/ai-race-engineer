@@ -477,6 +477,59 @@ class WheelMatchingAndPushToTalkTests(unittest.TestCase):
         self.assertLessEqual(capped.duration_ms, 600.01)
         # Still held -> must not start a second clip
 
+    def test_ptt_repress_during_tail_pad_continues_recording_seamlessly(self) -> None:
+        fmt = AudioFormat(sample_rate_hz=16000, channels=1, sample_width_bytes=2)
+        kb = FakeKeyboardBackend()
+        stream = FakeAudioInputStream(fmt)
+        clock = FakeClock(initial=10.0)
+        cfg = PushToTalkConfig(
+            source="keyboard",
+            key_binding="F9",
+            min_clip_ms=200,
+            max_clip_ms=3000,
+            pre_roll_ms=40,
+            tail_pad_ms=200,
+            silence_gate_enabled=False,
+        )
+        press_events: list[str] = []
+        released: list[CapturedClip] = []
+        ptt = PushToTalk(
+            cfg,
+            audio_stream=stream,
+            keyboard_backend=kb,
+            on_press=press_events.append,
+            on_release=released.append,
+            clock=clock,
+        )
+
+        # Hold 150ms, release into TAIL_PADDING for 80ms, then re-press BEFORE 200ms elapses
+        kb.press("F9")
+        self.assertIsNone(ptt.step(pcm_chunk=_pcm_ms(fmt, 100, 10)))
+        clock.advance(0.15)
+        kb.release("F9")
+        self.assertIsNone(ptt.step(pcm_chunk=_pcm_ms(fmt, 50, 11)))
+        self.assertEqual(released, [])
+
+        clock.advance(0.08)
+        kb.press("F9")
+        self.assertIsNone(ptt.step(pcm_chunk=_pcm_ms(fmt, 80, 12)))
+        self.assertTrue(ptt.is_recording)
+        self.assertEqual(len(press_events), 2)
+        self.assertEqual(released, [])
+
+        # Continue holding 200ms then release and complete full 200ms tail pad
+        clock.advance(0.20)
+        kb.release("F9")
+        self.assertIsNone(ptt.step(pcm_chunk=_pcm_ms(fmt, 200, 13)))
+        clock.advance(0.21)
+        final_clip = ptt.step(pcm_chunk=_pcm_ms(fmt, 210, 14))
+        self.assertIsNotNone(final_clip)
+        self.assertEqual(len(released), 1)
+        self.assertTrue(ptt.is_recording is False)
+        assert final_clip is not None
+        self.assertIn(_pcm_ms(fmt, 80, 12), final_clip.pcm_bytes)
+        self.assertIn(_pcm_ms(fmt, 200, 13), final_clip.pcm_bytes)
+
     def test_adaptive_silence_gate_drops_empty_clips_and_respects_upper_bound(self) -> None:
         fmt = AudioFormat(sample_rate_hz=16000, channels=1, sample_width_bytes=2)
         kb = FakeKeyboardBackend()
