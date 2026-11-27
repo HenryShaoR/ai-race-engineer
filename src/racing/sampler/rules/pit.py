@@ -144,6 +144,11 @@ class PitRule(EventRule):
             if (frame.fuel is not None and frame.fuel.fuel_remaining_laps is not None)
             else None
         )
+        fuel_margin_laps = (
+            round(float(frame.fuel.fuel_margin_laps), 2)
+            if (frame.fuel is not None and frame.fuel.fuel_margin_laps is not None)
+            else None
+        )
         neighbors = self._neighbor_context(frame, pos)
 
         emitted: list[EmittedEvent] = []
@@ -175,6 +180,7 @@ class PitRule(EventRule):
                 "pit_stops": pit_stops,
                 "tyres": tyres,
                 "fuel_remaining_laps": fuel_rem_laps,
+                "fuel_margin_laps": fuel_margin_laps,
                 "wing_damage_fl_pct": wing_fl,
                 "wing_damage_fr_pct": wing_fr,
             }
@@ -254,6 +260,7 @@ class PitRule(EventRule):
                 "tyre_changed": tyre_changed,
                 "tyres": tyres,
                 "fuel_remaining_laps": fuel_rem_laps,
+                "fuel_margin_laps": fuel_margin_laps,
             }
             payload = {k: v for k, v in raw_payload.items() if v is not None}
             payload.update(neighbors)

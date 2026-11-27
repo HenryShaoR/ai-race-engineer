@@ -46,7 +46,7 @@ from racing.common.db import apply_migrations, connect_db
 from racing.common.event_types import MANDATORY_EVENT_TYPES
 from racing.devtools.simulate_db import IncrementalDbSimulator, main as simulate_db_cli
 from racing.sampler.buffers.replay import RecordingWriter, ReplayBuffer
-from racing.sampler.decoders.maps.f1 import F1_25_SPEC, F1AutoDecoder
+from racing.sampler.decoders.maps.f1 import F1_25_SPEC, F1_26_SPEC, F1AutoDecoder
 from racing.sampler.sampler import Sampler
 
 
@@ -192,21 +192,21 @@ def _build_f1_replay_fixture(rec_path: Path) -> float:
             writer.write_event("f1.event", F1_25_SPEC.pack_event_packet(ev_code, session_uid=4242, player_car_index=1), timestamp_s=ts, seq=seq)
 
     with RecordingWriter(rec_path, game_id="f1", transport="udp") as writer:
-        # Lap 1: clean burn 2.0 kg
-        emit_tick(writer, 1.0, lap=1, last_lap_ms=0, fuel_kg=20.0, fuel_rem_laps=9.5, in_pits=False, fl_wear=4.0, tyre_age=1)
-        emit_tick(writer, 2.0, lap=1, last_lap_ms=0, fuel_kg=18.0, fuel_rem_laps=8.5, in_pits=False, fl_wear=7.0, tyre_age=1)
+        # Lap 1: clean burn 2.0 kg (positive fuel margin)
+        emit_tick(writer, 1.0, lap=1, last_lap_ms=0, fuel_kg=20.0, fuel_rem_laps=0.5, in_pits=False, fl_wear=4.0, tyre_age=1)
+        emit_tick(writer, 2.0, lap=1, last_lap_ms=0, fuel_kg=18.0, fuel_rem_laps=0.4, in_pits=False, fl_wear=7.0, tyre_age=1)
         # Lap 2: clean burn 2.0 kg + yellow flag debounced across 2 ticks
-        emit_tick(writer, 3.0, lap=2, last_lap_ms=82500, fuel_kg=17.9, fuel_rem_laps=8.4, in_pits=False, fl_wear=8.0, tyre_age=2, marshal_flag=3)
-        emit_tick(writer, 4.0, lap=2, last_lap_ms=82500, fuel_kg=15.9, fuel_rem_laps=7.4, in_pits=False, fl_wear=11.0, tyre_age=2, marshal_flag=3)
+        emit_tick(writer, 3.0, lap=2, last_lap_ms=82500, fuel_kg=17.9, fuel_rem_laps=0.4, in_pits=False, fl_wear=8.0, tyre_age=2, marshal_flag=3)
+        emit_tick(writer, 4.0, lap=2, last_lap_ms=82500, fuel_kg=15.9, fuel_rem_laps=0.3, in_pits=False, fl_wear=11.0, tyre_age=2, marshal_flag=3)
         # Lap 3: green flag clears yellow + pit refuel anomaly (must be skipped from burn avg)
-        emit_tick(writer, 5.0, lap=3, last_lap_ms=82200, fuel_kg=15.8, fuel_rem_laps=7.3, in_pits=False, fl_wear=12.0, tyre_age=3, marshal_flag=1)
-        emit_tick(writer, 6.0, lap=3, last_lap_ms=82200, fuel_kg=26.0, fuel_rem_laps=12.0, in_pits=True, fl_wear=12.5, tyre_age=3, marshal_flag=1)
+        emit_tick(writer, 5.0, lap=3, last_lap_ms=82200, fuel_kg=15.8, fuel_rem_laps=0.3, in_pits=False, fl_wear=12.0, tyre_age=3, marshal_flag=1)
+        emit_tick(writer, 6.0, lap=3, last_lap_ms=82200, fuel_kg=26.0, fuel_rem_laps=4.35, in_pits=True, fl_wear=12.5, tyre_age=3, marshal_flag=1)
         # Lap 4 starts crossing the line with 25.9 kg (so lap 3 net delta is negative -> skipped)
-        emit_tick(writer, 7.0, lap=4, last_lap_ms=89500, fuel_kg=25.9, fuel_rem_laps=11.9, in_pits=False, fl_wear=14.0, tyre_age=4)
-        # Low fuel threshold crossed (<= 5.0 laps) across 2 ticks + CHQF, then finish line on tick 10
-        emit_tick(writer, 8.0, lap=4, last_lap_ms=89500, fuel_kg=10.0, fuel_rem_laps=4.8, in_pits=False, fl_wear=16.0, tyre_age=4)
-        emit_tick(writer, 9.0, lap=4, last_lap_ms=89500, fuel_kg=8.0, fuel_rem_laps=4.1, in_pits=False, fl_wear=19.0, tyre_age=4, events=("CHQF",))
-        emit_tick(writer, 10.0, lap=4, last_lap_ms=88000, fuel_kg=8.0, fuel_rem_laps=4.1, in_pits=False, fl_wear=19.0, tyre_age=4)
+        emit_tick(writer, 7.0, lap=4, last_lap_ms=89500, fuel_kg=25.9, fuel_rem_laps=5.25, in_pits=False, fl_wear=14.0, tyre_age=4)
+        # Low fuel threshold crossed (tank <= 5.0 laps, margin < 0) across 2 ticks + CHQF, then finish line on tick 10
+        emit_tick(writer, 8.0, lap=4, last_lap_ms=89500, fuel_kg=10.0, fuel_rem_laps=-1.85, in_pits=False, fl_wear=16.0, tyre_age=4)
+        emit_tick(writer, 9.0, lap=4, last_lap_ms=89500, fuel_kg=8.0, fuel_rem_laps=-2.55, in_pits=False, fl_wear=19.0, tyre_age=4, events=("CHQF",))
+        emit_tick(writer, 10.0, lap=4, last_lap_ms=88000, fuel_kg=8.0, fuel_rem_laps=-2.55, in_pits=False, fl_wear=19.0, tyre_age=4)
 
     return 10.0
 
@@ -335,6 +335,8 @@ class ReplayBackedHarnessTests(unittest.TestCase):
                     self.assertEqual(fuel_res.data["burn_sample_laps"], 2)
                     self.assertEqual(fuel_res.data["remaining_laps_provenance"], "native")
                     self.assertAlmostEqual(fuel_res.data["fuel_remaining_laps"], 4.1, places=2)
+                    self.assertAlmostEqual(fuel_res.data["margin_laps"], -2.55, places=2)
+                    self.assertEqual(fuel_res.data["margin_laps_provenance"], "native")
                     self.assertTrue(fuel_res.data["pit_needed_for_fuel"])
 
                     tyre_res = harness.call("get_tyre_status")
@@ -1161,7 +1163,7 @@ class FullRaceDatabaseTests(unittest.TestCase):
                     caps_res = harness.call("get_capabilities")
                     self.assertTrue(caps_res.available)
                     assert caps_res.data is not None
-                    self.assertEqual(caps_res.data["counts"]["native"], 64)
+                    self.assertEqual(caps_res.data["counts"]["native"], 65)
                     self.assertEqual(len(caps_res.data["available_tools"]), 14)
                     self.assertEqual(len(caps_res.data["supported_event_types"]), 17)
                     self.assertEqual(caps_res.data["telemetry"]["heartbeat_status"], "stopped")
@@ -2007,6 +2009,56 @@ class TrackMapToolTests(unittest.TestCase):
                     self.assertIsNone(fb_res.data["active_hazards"][0]["zone_index"])
                     self.assertEqual(fb_res.data["active_hazards"][0]["sector"], 2)
                     self.assertAlmostEqual(fb_res.data["active_hazards"][0]["distance_ahead_m"], 2300.0, places=1)
+            finally:
+                conn.close()
+
+    def test_f1_26_positive_margin_race_fuel_status_and_subscription(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "f1_26_fuel.db"
+            conn = connect_db(db_path)
+            try:
+                apply_migrations(conn)
+                caps = F1_26_SPEC.build_decoder().capabilities()
+                _seed_synthetic_session(
+                    conn,
+                    session_uid="f126-spa-5l",
+                    game_id="f1_26",
+                    capabilities=caps,
+                    updated_at=200.0,
+                    session_state=SessionState(
+                        game_id="f1_26",
+                        session_uid="f126-spa-5l",
+                        session_type=SessionType.RACE,
+                        track_name="Spa",
+                        total_laps=5,
+                        track_length_m=7007.0,
+                    ),
+                    own_car=OwnCarState(
+                        position=1,
+                        current_lap=1,
+                        lap_distance_m=3153.15,
+                    ),
+                    fuel=FuelState(
+                        fuel_in_tank_kg=15.74,
+                        fuel_capacity_kg=110.0,
+                        fuel_remaining_laps=7.75,
+                        fuel_margin_laps=3.20,
+                    ),
+                )
+                clock = FakeClock(initial=200.5)
+                with LocalHarness.from_db(conn, clock=clock) as harness:
+                    fuel_res = harness.call("get_fuel_status")
+                    self.assertTrue(fuel_res.available)
+                    assert fuel_res.data is not None
+                    self.assertAlmostEqual(fuel_res.data["fuel_remaining_laps"], 7.75, places=2)
+                    self.assertAlmostEqual(fuel_res.data["margin_laps"], 3.2, places=2)
+                    self.assertEqual(fuel_res.data["margin_laps_provenance"], "native")
+                    self.assertIs(fuel_res.data["pit_needed_for_fuel"], False)
+
+                    sub_res = harness.call("subscribe", {"event_type": "low_fuel"})
+                    self.assertTrue(sub_res.available)
+                    assert sub_res.data is not None
+                    self.assertIs(sub_res.data["currently_active"], False)
             finally:
                 conn.close()
 

@@ -166,29 +166,8 @@ class FuelService:
             else None
         )
 
-        native_rem_cap = session.capabilities.get(
-            "fuel.fuel_remaining_laps", Provenance.UNAVAILABLE
-        )
-        if native_rem_cap == Provenance.NATIVE and fuel.fuel_remaining_laps is not None:
-            remaining_laps: float | None = round(float(fuel.fuel_remaining_laps), 2)
-            remaining_prov = Provenance.NATIVE.value
-            remaining_reason: str | None = None
-        elif derived_remaining_laps is not None:
-            remaining_laps = derived_remaining_laps
-            remaining_prov = Provenance.DERIVED.value
-            remaining_reason = None
-        else:
-            remaining_laps = None
-            remaining_prov = Provenance.UNAVAILABLE.value
-            remaining_reason = (
-                "Insufficient clean lap history to derive fuel burn per lap"
-            )
-
+        race_completed = False
         race_laps_remaining: float | None = None
-        margin_laps: float | None = None
-        pit_needed_for_fuel: bool | None = None
-        fuel_needed_to_finish_kg: float | None = None
-
         if total_laps is not None and total_laps > 0 and current_lap is not None:
             race_completed = session.ended_at is not None or any(
                 lap.lap_number >= total_laps for lap in laps
@@ -207,13 +186,51 @@ class FuelService:
                 race_laps_remaining = round(
                     max(0.0, (total_laps - current_lap + 1) - lap_fraction), 2
                 )
-            if remaining_laps is not None:
-                margin_laps = round(remaining_laps - race_laps_remaining, 2)
-                pit_needed_for_fuel = margin_laps < 0.0
-                if burn_per_lap_kg is not None:
-                    fuel_needed_to_finish_kg = round(
-                        max(0.0, -margin_laps * burn_per_lap_kg), 2
-                    )
+
+        native_rem_cap = session.capabilities.get(
+            "fuel.fuel_remaining_laps", Provenance.UNAVAILABLE
+        )
+        if native_rem_cap == Provenance.NATIVE and fuel.fuel_remaining_laps is not None:
+            remaining_laps: float | None = round(float(fuel.fuel_remaining_laps), 2)
+            remaining_prov = Provenance.NATIVE.value
+            remaining_reason: str | None = None
+        elif derived_remaining_laps is not None:
+            remaining_laps = derived_remaining_laps
+            remaining_prov = Provenance.DERIVED.value
+            remaining_reason = None
+        elif fuel.fuel_margin_laps is not None and race_laps_remaining is not None:
+            remaining_laps = round(
+                max(0.0, race_laps_remaining + float(fuel.fuel_margin_laps)), 2
+            )
+            remaining_prov = Provenance.DERIVED.value
+            remaining_reason = None
+        else:
+            remaining_laps = None
+            remaining_prov = Provenance.UNAVAILABLE.value
+            remaining_reason = (
+                "Insufficient clean lap history to derive fuel burn per lap"
+            )
+
+        margin_laps: float | None = None
+        margin_prov: str = Provenance.UNAVAILABLE.value
+        pit_needed_for_fuel: bool | None = None
+        fuel_needed_to_finish_kg: float | None = None
+
+        if fuel.fuel_margin_laps is not None:
+            margin_laps = round(float(fuel.fuel_margin_laps), 2)
+            margin_prov = Provenance.NATIVE.value
+        elif race_laps_remaining is not None and remaining_laps is not None:
+            margin_laps = round(remaining_laps - race_laps_remaining, 2)
+            margin_prov = Provenance.DERIVED.value
+
+        if margin_laps is not None:
+            pit_needed_for_fuel = False if race_completed else (margin_laps < 0.0)
+            if burn_per_lap_kg is not None:
+                fuel_needed_to_finish_kg = (
+                    0.0
+                    if race_completed
+                    else round(max(0.0, -margin_laps * burn_per_lap_kg), 2)
+                )
 
         data: dict[str, Any] = {
             "session_id": session.id,
@@ -238,6 +255,7 @@ class FuelService:
             "burn_sample_laps": burn_sample_laps,
             "race_laps_remaining": race_laps_remaining,
             "margin_laps": margin_laps,
+            "margin_laps_provenance": margin_prov,
             "pit_needed_for_fuel": pit_needed_for_fuel,
             "fuel_needed_to_finish_kg": fuel_needed_to_finish_kg,
             "units": {

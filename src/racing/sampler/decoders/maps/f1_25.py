@@ -11,6 +11,7 @@ from racing.common.canonical import (
     DriverStanding,
     FlagType,
     FlagsState,
+    FuelState,
     MarshalZone,
     NativeEvent,
     SafetyCarStatus,
@@ -646,9 +647,6 @@ class F125Spec:
             "fuel.fuel_capacity_kg": FieldSpec(
                 "f1.car_status", status_field(6), transform=float, min_val=0.0, max_val=200.0
             ),
-            "fuel.fuel_remaining_laps": FieldSpec(
-                "f1.car_status", status_field(7), transform=float, min_val=-20.0, max_val=200.0
-            ),
             "own_car.drs_allowed": FieldSpec(
                 "f1.car_status", status_field(11, lambda v: bool(v))
             ),
@@ -730,13 +728,77 @@ class F125Spec:
             )
         return field_map
 
+    def _fuel_override(
+        self,
+        raw: RawSnapshot,
+        frame: CanonicalFrame,
+        changed_channels: set[str],
+    ) -> None:
+        if not ({"f1.car_status", "f1.lap_data", "f1.session"} & changed_channels):
+            return
+        if "f1.car_status" not in raw.slots:
+            return
+        status_parsed = self.parse_car_status_packet(raw.slots["f1.car_status"].data)
+        car = self._player_car(status_parsed)
+        if car is None:
+            return
+        raw_mfd = float(car[7])
+        if not (-20.0 <= raw_mfd <= 200.0):
+            return
+
+        sess = frame.session
+        if sess is None:
+            return
+
+        fuel = frame.fuel or FuelState()
+        if (
+            sess.session_type == SessionType.RACE
+            and sess.total_laps is not None
+            and sess.total_laps > 0
+        ):
+            fuel.fuel_margin_laps = raw_mfd
+            player_finished = False
+            if "f1.lap_data" in raw.slots:
+                lap_parsed = self.parse_lap_data_packet(raw.slots["f1.lap_data"].data)
+                lap_car = self._player_car(lap_parsed)
+                if lap_car is not None and int(lap_car[26]) >= 3:
+                    player_finished = True
+
+            curr_lap = frame.own_car.current_lap if frame.own_car is not None else None
+            if curr_lap is not None:
+                if player_finished or curr_lap > sess.total_laps:
+                    race_laps_remaining = 0.0
+                else:
+                    lap_dist = frame.own_car.lap_distance_m if frame.own_car is not None else None
+                    track_len = sess.track_length_m
+                    lap_frac = (
+                        min(1.0, max(0.0, lap_dist / track_len))
+                        if (
+                            lap_dist is not None
+                            and track_len is not None
+                            and track_len > 0.0
+                        )
+                        else 0.0
+                    )
+                    race_laps_remaining = max(
+                        0.0, (sess.total_laps - curr_lap + 1) - lap_frac
+                    )
+                fuel.fuel_remaining_laps = round(
+                    max(0.0, race_laps_remaining + raw_mfd), 4
+                )
+        else:
+            fuel.fuel_margin_laps = None
+            fuel.fuel_remaining_laps = max(0.0, raw_mfd)
+        frame.fuel = fuel
+
     def overrides(self) -> list[Callable[[RawSnapshot, CanonicalFrame, set[str]], None]]:
-        return [self._flags_and_standings_override]
+        return [self._flags_and_standings_override, self._fuel_override]
 
     def override_channels(self) -> dict[str, tuple[str, ...]]:
         return {
             "flags": ("f1.session", "f1.car_status"),
             "standings": ("f1.lap_data", "f1.participants", "f1.car_status"),
+            "fuel": ("f1.car_status",),
         }
 
     def native_override_fields(self) -> tuple[str, ...]:
@@ -746,6 +808,8 @@ class F125Spec:
             "flags.marshal_zones",
             "standings.player_car_index",
             "standings.entries",
+            "fuel.fuel_remaining_laps",
+            "fuel.fuel_margin_laps",
         )
 
     def extract_slot_timing(self, _channel: str, payload: bytes) -> SlotTiming | None:

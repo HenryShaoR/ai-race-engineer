@@ -691,22 +691,53 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
 
     def test_fuel_rule_thresholds_with_debounce(self) -> None:
         decoder = F1_25_SPEC.build_decoder()
-        rule = FuelRule(thresholds_laps=(5.0, 3.0, 2.0, 1.0), debounce_samples=2)
+        rule = FuelRule(
+            thresholds_laps=(5.0, 3.0, 2.0, 1.0),
+            margin_thresholds_laps=(-0.1, -0.5, -1.0, -2.0),
+            debounce_samples=2,
+        )
         tracker = ContextTracker()
 
-        def eval_fuel(ts: float, seq: int, rem: float) -> list[str]:
-            pkts = _sample_f1_packets(lap=8, fuel_rem_laps=rem)
+        def eval_fuel(
+            ts: float,
+            seq: int,
+            rem: float,
+            *,
+            session_type: int = 15,
+            total_laps: int = 53,
+            lap: int = 8,
+        ) -> list[str]:
+            pkts = _sample_f1_packets(lap=lap, fuel_rem_laps=rem)
+            pkts["f1.session"] = F1_25_SPEC.pack_session_packet(
+                session_uid=999,
+                track_id=11,
+                session_type=session_type,
+                total_laps=total_laps,
+                track_length_m=5793,
+            )
             slots = {ch: RawSlot(ch, data, ts, seq + i) for i, (ch, data) in enumerate(pkts.items())}
             f = decoder.decode(RawSnapshot(ts, slots))
             return [e.event_type for e in rule.evaluate(f, tracker.update(f))]
 
-        self.assertEqual(eval_fuel(1.0, 10, 4.8), [])
-        self.assertEqual(eval_fuel(1.1, 20, 4.7), ["low_fuel"])
-        # Still 4.6 -> already emitted for 5.0 threshold
-        self.assertEqual(eval_fuel(1.2, 30, 4.6), [])
-        # Cross 3.0 threshold -> debounced
-        self.assertEqual(eval_fuel(2.0, 40, 2.9), [])
-        self.assertEqual(eval_fuel(2.1, 50, 2.8), ["low_fuel"])
+        # Practice session: m_fuelRemainingLaps represents total tank laps -> crosses 5.0 and 3.0
+        self.assertEqual(eval_fuel(1.0, 10, 4.8, session_type=1, total_laps=0), [])
+        self.assertEqual(eval_fuel(1.1, 20, 4.7, session_type=1, total_laps=0), ["low_fuel"])
+        self.assertEqual(eval_fuel(1.2, 30, 4.6, session_type=1, total_laps=0), [])
+        self.assertEqual(eval_fuel(2.0, 40, 2.9, session_type=1, total_laps=0), [])
+        self.assertEqual(eval_fuel(2.1, 50, 2.8, session_type=1, total_laps=0), ["low_fuel"])
+
+        # Race session with positive margin (+3.2) on short 5-lap race -> never fires low_fuel even if tank < 5 laps
+        rule.reset()
+        self.assertEqual(eval_fuel(3.0, 60, 3.2, session_type=15, total_laps=5, lap=4), [])
+        self.assertEqual(eval_fuel(3.1, 70, 3.2, session_type=15, total_laps=5, lap=5), [])
+
+        # Race session with negative margin (-0.2, -0.6) -> fires on margin thresholds
+        self.assertEqual(eval_fuel(4.0, 80, -0.2, session_type=15, total_laps=53, lap=8), [])
+        evs_m1 = eval_fuel(4.1, 90, -0.2, session_type=15, total_laps=53, lap=8)
+        self.assertEqual(evs_m1, ["low_fuel"])
+        self.assertEqual(eval_fuel(4.2, 100, -0.3, session_type=15, total_laps=53, lap=8), [])
+        self.assertEqual(eval_fuel(4.3, 110, -0.6, session_type=15, total_laps=53, lap=8), [])
+        self.assertEqual(eval_fuel(4.4, 120, -0.6, session_type=15, total_laps=53, lap=8), ["low_fuel"])
 
     def test_bad_sink_does_not_halt_sampler_and_replay_to_db_works(self) -> None:
         class FailingSink(Sink):
@@ -721,12 +752,12 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             with RecordingWriter(rec_path, game_id="f1", transport="udp", created_at=1700000000.0) as w:
                 seq = 0
                 steps = [
-                    (0.0, dict(lap=1, sector=0, s1_ms=0, s2_ms=0, last_lap_ms=0, fuel_kg=45.0, fuel_rem_laps=6.0, fia_flag=0)),
-                    (0.6, dict(lap=1, sector=1, s1_ms=28100, s2_ms=0, last_lap_ms=0, fuel_kg=43.8, fuel_rem_laps=4.9, fia_flag=3)),
-                    (1.2, dict(lap=1, sector=2, s1_ms=28100, s2_ms=31200, last_lap_ms=0, fuel_kg=42.6, fuel_rem_laps=4.8, fia_flag=3)),
-                    (1.8, dict(lap=2, sector=0, s1_ms=0, s2_ms=0, last_lap_ms=85400, fuel_kg=41.5, fuel_rem_laps=4.5, fia_flag=1)),
-                    (2.4, dict(lap=2, sector=1, s1_ms=27900, s2_ms=0, last_lap_ms=85400, fuel_kg=40.3, fuel_rem_laps=4.0, fia_flag=1)),
-                    (3.0, dict(lap=2, sector=2, s1_ms=27900, s2_ms=31100, last_lap_ms=83900, fuel_kg=39.2, fuel_rem_laps=3.5, fia_flag=1)),
+                    (0.0, dict(lap=1, sector=0, s1_ms=0, s2_ms=0, last_lap_ms=0, fuel_kg=45.0, fuel_rem_laps=0.5, fia_flag=0)),
+                    (0.6, dict(lap=1, sector=1, s1_ms=28100, s2_ms=0, last_lap_ms=0, fuel_kg=43.8, fuel_rem_laps=-0.2, fia_flag=3)),
+                    (1.2, dict(lap=1, sector=2, s1_ms=28100, s2_ms=31200, last_lap_ms=0, fuel_kg=42.6, fuel_rem_laps=-0.3, fia_flag=3)),
+                    (1.8, dict(lap=2, sector=0, s1_ms=0, s2_ms=0, last_lap_ms=85400, fuel_kg=41.5, fuel_rem_laps=-0.4, fia_flag=1)),
+                    (2.4, dict(lap=2, sector=1, s1_ms=27900, s2_ms=0, last_lap_ms=85400, fuel_kg=40.3, fuel_rem_laps=-0.6, fia_flag=1)),
+                    (3.0, dict(lap=2, sector=2, s1_ms=27900, s2_ms=31100, last_lap_ms=83900, fuel_kg=39.2, fuel_rem_laps=-0.8, fia_flag=1)),
                 ]
                 for ts, params in steps:
                     pkts = _sample_f1_packets(**params)
@@ -1346,7 +1377,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                     s2_ms=27861,
                     last_lap_ms=0,
                     fuel_kg=11.0,
-                    fuel_rem_laps=5.5,
+                    fuel_rem_laps=0.2,
                 ).values():
                     buf.ingest_datagram(p, timestamp_s=now)
                 sampler.tick()
@@ -1362,7 +1393,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                     sector=0,
                     last_lap_ms=84708,
                     fuel_kg=10.85,
-                    fuel_rem_laps=4.9,
+                    fuel_rem_laps=-0.2,
                 ).values():
                     buf.ingest_datagram(p, timestamp_s=now)
                 sampler.tick()
@@ -1378,7 +1409,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                     sector=0,
                     last_lap_ms=84708,
                     fuel_kg=10.80,
-                    fuel_rem_laps=4.8,
+                    fuel_rem_laps=-0.3,
                     fl_wing=100,
                 ).values():
                     buf.ingest_datagram(p, timestamp_s=now)
@@ -1435,7 +1466,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                     s2_ms=27861,
                     last_lap_ms=0,
                     fuel_kg=10.99,
-                    fuel_rem_laps=5.2,
+                    fuel_rem_laps=0.1,
                     fl_wing=0,
                 )
                 for ch, p in rewound_pkts.items():
@@ -1472,7 +1503,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                     sector=0,
                     last_lap_ms=84463,
                     fuel_kg=10.82,
-                    fuel_rem_laps=4.9,
+                    fuel_rem_laps=-0.2,
                 ).values():
                     buf.ingest_datagram(p, timestamp_s=now)
                 sampler.tick()
@@ -2426,6 +2457,122 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         self.assertEqual(ev_out.payload["tyres"], {"compound": "medium", "age_laps": 0, "max_wear_pct": 0.2})
         self.assertEqual(ev_out.payload["car_ahead"]["driver_name"], "AheadCar")
         self.assertEqual(ev_out.payload["car_behind"]["driver_name"], "BehindCar")
+
+    def test_f1_race_fuel_margin_vs_practice_and_no_false_low_fuel(self) -> None:
+        for spec in (F1_25_SPEC, F1_26_SPEC):
+            decoder = spec.build_decoder()
+
+            def _decode_step(
+                *,
+                seq: int,
+                session_type: int,
+                total_laps: int,
+                lap: int,
+                lap_dist: float,
+                fuel_kg: float,
+                mfd_rem: float,
+                result_status: int = 2,
+            ) -> CanonicalFrame:
+                pkts = {
+                    "f1.session": spec.pack_session_packet(
+                        session_uid=888,
+                        track_id=10,
+                        session_type=session_type,
+                        total_laps=total_laps,
+                        track_length_m=7007,
+                    ),
+                    "f1.lap_data": spec.pack_lap_data_packet(
+                        session_uid=888,
+                        cars={
+                            0: {
+                                "position": 1,
+                                "current_lap": lap,
+                                "lap_distance_m": lap_dist,
+                                "result_status": result_status,
+                            }
+                        },
+                    ),
+                    "f1.car_status": spec.pack_car_status_packet(
+                        session_uid=888,
+                        cars={
+                            0: {
+                                "fuel_in_tank_kg": fuel_kg,
+                                "fuel_capacity_kg": 110.0,
+                                "fuel_remaining_laps": mfd_rem,
+                            }
+                        },
+                    ),
+                }
+                slots = {
+                    ch: RawSlot(ch, data, float(seq), seq * 10 + i)
+                    for i, (ch, data) in enumerate(pkts.items())
+                }
+                return decoder.decode(RawSnapshot(float(seq), slots))
+
+            # Grid start on Lap 1 (negative lap_distance_m) in 5-lap Spa race with +3.13 MFD surplus
+            f1 = _decode_step(
+                seq=1, session_type=15, total_laps=5, lap=1, lap_dist=-33.57, fuel_kg=16.6, mfd_rem=3.13
+            )
+            assert f1.fuel is not None
+            self.assertAlmostEqual(f1.fuel.fuel_margin_laps or 0.0, 3.13, places=2)
+            self.assertAlmostEqual(f1.fuel.fuel_remaining_laps or 0.0, 8.13, places=2)
+
+            # Lap 5 mid-lap (3153.15 / 7007.0 = 0.45 -> 0.55 race laps left) + 3.19 surplus = 3.74 laps
+            f5 = _decode_step(
+                seq=2, session_type=15, total_laps=5, lap=5, lap_dist=3153.15, fuel_kg=7.68, mfd_rem=3.19
+            )
+            assert f5.fuel is not None
+            self.assertAlmostEqual(f5.fuel.fuel_margin_laps or 0.0, 3.19, places=2)
+            self.assertAlmostEqual(f5.fuel.fuel_remaining_laps or 0.0, 3.74, places=2)
+
+            # Finished race (result_status=3) -> 0 race laps remaining, tank range equals surplus
+            f_fin = _decode_step(
+                seq=3, session_type=15, total_laps=5, lap=5, lap_dist=165.8, fuel_kg=6.56, mfd_rem=3.21, result_status=3
+            )
+            assert f_fin.fuel is not None
+            self.assertAlmostEqual(f_fin.fuel.fuel_margin_laps or 0.0, 3.21, places=2)
+            self.assertAlmostEqual(f_fin.fuel.fuel_remaining_laps or 0.0, 3.21, places=2)
+
+            # Practice session (session_type=1, total_laps=0) -> fuel_margin_laps is None, range = mfd_rem
+            f_prac = _decode_step(
+                seq=4, session_type=1, total_laps=0, lap=1, lap_dist=500.0, fuel_kg=14.0, mfd_rem=6.5
+            )
+            assert f_prac.fuel is not None
+            self.assertIsNone(f_prac.fuel.fuel_margin_laps)
+            self.assertAlmostEqual(f_prac.fuel.fuel_remaining_laps or 0.0, 6.5, places=2)
+
+        # Full 5-lap F1 26 race simulation with +3.18..+3.21 surplus must emit zero low_fuel events
+        rule = FuelRule(debounce_samples=1)
+        tracker = ContextTracker()
+        dec26 = F1_26_SPEC.build_decoder()
+        emitted: list[str] = []
+        for idx, (lap, dist, kg, mfd) in enumerate(
+            [
+                (1, -33.57, 16.60, 3.13),
+                (1, 3500.0, 15.60, 3.18),
+                (2, 3500.0, 13.60, 3.20),
+                (3, 3500.0, 11.60, 3.19),
+                (4, 3500.0, 9.60, 3.18),
+                (5, 3500.0, 7.60, 3.20),
+            ],
+            start=1,
+        ):
+            pkts = {
+                "f1.session": F1_26_SPEC.pack_session_packet(
+                    session_uid=909, track_id=10, session_type=15, total_laps=5, track_length_m=7007
+                ),
+                "f1.lap_data": F1_26_SPEC.pack_lap_data_packet(
+                    session_uid=909, cars={0: {"position": 1, "current_lap": lap, "lap_distance_m": dist}}
+                ),
+                "f1.car_status": F1_26_SPEC.pack_car_status_packet(
+                    session_uid=909,
+                    cars={0: {"fuel_in_tank_kg": kg, "fuel_capacity_kg": 110.0, "fuel_remaining_laps": mfd}},
+                ),
+            }
+            slots = {ch: RawSlot(ch, d, float(idx), idx * 10 + j) for j, (ch, d) in enumerate(pkts.items())}
+            fr = dec26.decode(RawSnapshot(float(idx), slots))
+            emitted.extend(e.event_type for e in rule.evaluate(fr, tracker.update(fr)))
+        self.assertEqual(emitted, [])
 
 
 if __name__ == "__main__":

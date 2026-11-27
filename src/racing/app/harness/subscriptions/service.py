@@ -190,16 +190,60 @@ class SubscriptionService:
                 return True, f"Safety car currently active ({flags.safety_car.value})"
         elif event_type == "low_fuel":
             fuel_snap = self._race_repo.current(DomainName.FUEL, session_id=session.id)
-            if (
-                fuel_snap is not None
-                and fuel_snap.state is not None
-                and fuel_snap.state.fuel_remaining_laps is not None
-                and fuel_snap.state.fuel_remaining_laps <= 5.0
-            ):
-                return True, (
-                    f"Low fuel condition already active "
-                    f"({fuel_snap.state.fuel_remaining_laps:.2f} laps remaining)"
-                )
+            fuel = fuel_snap.state if fuel_snap is not None else None
+            if fuel is not None:
+                rem = fuel.fuel_remaining_laps
+                margin = fuel.fuel_margin_laps
+                if margin is None and rem is not None:
+                    sess_snap = self._race_repo.current(DomainName.SESSION, session_id=session.id)
+                    own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
+                    sess_state = sess_snap.state if sess_snap is not None else None
+                    own_car = own_snap.state if own_snap is not None else None
+                    if (
+                        sess_state is not None
+                        and sess_state.session_type == SessionType.RACE
+                        and sess_state.total_laps is not None
+                        and sess_state.total_laps > 0
+                        and own_car is not None
+                        and own_car.current_lap is not None
+                    ):
+                        if own_car.current_lap > sess_state.total_laps:
+                            race_rem = 0.0
+                        else:
+                            lap_dist = own_car.lap_distance_m
+                            track_len = sess_state.track_length_m
+                            lap_frac = (
+                                min(1.0, max(0.0, lap_dist / track_len))
+                                if (
+                                    lap_dist is not None
+                                    and track_len is not None
+                                    and track_len > 0.0
+                                )
+                                else 0.0
+                            )
+                            race_rem = max(
+                                0.0,
+                                (sess_state.total_laps - own_car.current_lap + 1) - lap_frac,
+                            )
+                        margin = rem - race_rem
+
+                if margin is not None:
+                    if margin >= 0.0:
+                        return False, None
+                    if rem is not None and rem <= 5.0:
+                        return True, (
+                            f"Low fuel condition already active "
+                            f"({rem:.2f} laps remaining, {margin:+.2f} margin)"
+                        )
+                    if margin <= -0.1:
+                        return True, (
+                            f"Low fuel condition already active ({margin:+.2f} laps margin)"
+                        )
+                elif rem is not None and rem <= 5.0:
+                    return True, (
+                        f"Low fuel condition already active "
+                        f"({rem:.2f} laps remaining)"
+                    )
         elif event_type == "tyre_wear_warning":
             tyres_snap = self._race_repo.current(DomainName.TYRES, session_id=session.id)
             if tyres_snap is not None and tyres_snap.state is not None:

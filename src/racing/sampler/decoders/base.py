@@ -44,6 +44,7 @@ ALL_CANONICAL_FIELDS: tuple[str, ...] = (
     "fuel.fuel_in_tank_kg",
     "fuel.fuel_capacity_kg",
     "fuel.fuel_remaining_laps",
+    "fuel.fuel_margin_laps",
     # tyres
     "tyres.compound",
     "tyres.visual_compound",
