@@ -217,6 +217,8 @@ class RaceEngineerAgent:
             decision.reason,
             event.payload,
         )
+        if event.type == "flashback":
+            self.scheduler.drop_queued_proactive()
         if decision.action == EventAction.SPEAK_FIXED:
             if decision.also_inject_context:
                 await self.backend.event_turn(event, respond=False)

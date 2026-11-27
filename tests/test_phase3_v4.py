@@ -532,6 +532,138 @@ class EventPolicyTests(unittest.TestCase):
         self.assertEqual(d_post.action, EventAction.INJECT_SILENT)
         self.assertEqual(d_post.reason, "post_finish_silent")
 
+    def test_position_flashback_revert_throttle_and_dedupe_clearing(self) -> None:
+        clock = _FakeClock(100.0)
+        policy = EventPolicy(
+            clock=clock,
+            per_type_cooldown_s=6.0,
+            burst_window_s=8.0,
+            burst_max_spoken=2,
+        )
+
+        # 1. Position P10 -> P9 speaks and records _last_announced_position = 9
+        ev1 = _event(
+            "position_changed",
+            lap=2,
+            dedupe_key="pos:10->9:2",
+            payload={"previous_position": 10, "new_position": 9, "delta": 1},
+        )
+        self.assertEqual(policy.decide(ev1).action, EventAction.INJECT_AND_RESPOND)
+
+        # 2. Throttled position_changed during cooldown becomes INJECT_SILENT ("cooldown_silent"), not DROP
+        clock.advance(2.0)
+        ev_cool = _event(
+            "position_changed",
+            lap=2,
+            dedupe_key="pos:9->8:2",
+            payload={"previous_position": 9, "new_position": 8, "delta": 1},
+        )
+        d_cool = policy.decide(ev_cool)
+        self.assertEqual(d_cool.action, EventAction.INJECT_SILENT)
+        self.assertEqual(d_cool.reason, "cooldown_silent")
+        self.assertEqual(policy.dropped_throttled, 1)
+
+        # 3. Reverting back to P9 (last announced position) -> INJECT_SILENT ("position_reverted")
+        clock.advance(10.0)
+        ev_rev = _event(
+            "position_changed",
+            lap=2,
+            dedupe_key="pos:8->9:2",
+            payload={"previous_position": 8, "new_position": 9, "delta": -1},
+        )
+        d_rev = policy.decide(ev_rev)
+        self.assertEqual(d_rev.action, EventAction.INJECT_SILENT)
+        self.assertEqual(d_rev.reason, "position_reverted")
+
+        # 4. after_flashback=True -> INJECT_SILENT ("flashback_correction")
+        clock.advance(10.0)
+        ev_fb_pos = _event(
+            "position_changed",
+            lap=2,
+            dedupe_key="pos:9->7:2",
+            payload={"previous_position": 9, "new_position": 7, "delta": 2, "after_flashback": True},
+        )
+        d_fb_pos = policy.decide(ev_fb_pos)
+        self.assertEqual(d_fb_pos.action, EventAction.INJECT_SILENT)
+        self.assertEqual(d_fb_pos.reason, "flashback_correction")
+
+        # 5. Lap event followed by flashback clears lap dedupe key so re-driving the lap speaks again
+        clock.advance(10.0)
+        lap_ev = _event(
+            "lap_completed",
+            lap=3,
+            created_at=clock.now,
+            valid_until=clock.now + 30.0,
+            dedupe_key="lap_completed:3",
+            payload={
+                "lap_number": 3,
+                "lap_time_ms": 82000,
+                "is_personal_best": True,
+                "delta_to_prev_ms": -500,
+            },
+        )
+        self.assertEqual(policy.decide(lap_ev).action, EventAction.INJECT_AND_RESPOND)
+        clock.advance(1.0)
+        self.assertEqual(policy.decide(lap_ev).reason, "duplicate")
+
+        fb_ev = _event(
+            "flashback",
+            lap=3,
+            created_at=clock.now,
+            valid_until=clock.now + 30.0,
+            dedupe_key="flashback:200.000",
+            payload={"from_game_time_s": 210.0, "to_game_time_s": 200.0},
+        )
+        self.assertEqual(policy.decide(fb_ev).action, EventAction.INJECT_SILENT)
+        clock.advance(10.0)
+        self.assertEqual(policy.decide(lap_ev).action, EventAction.INJECT_AND_RESPOND)
+
+        # 6. Burst-throttled lap_completed becomes INJECT_SILENT ("burst_silent"), not DROP
+        clock.advance(8.5)
+        self.assertEqual(
+            policy.decide(
+                _event(
+                    "penalty_issued",
+                    created_at=clock.now,
+                    valid_until=clock.now + 30.0,
+                    dedupe_key="pen:b1",
+                    payload={"seconds": 5},
+                )
+            ).action,
+            EventAction.INJECT_AND_RESPOND,
+        )
+        clock.advance(0.5)
+        self.assertEqual(
+            policy.decide(
+                _event(
+                    "drs_state_changed",
+                    created_at=clock.now,
+                    valid_until=clock.now + 30.0,
+                    dedupe_key="drs:b1",
+                    payload={"enabled": True},
+                )
+            ).action,
+            EventAction.INJECT_AND_RESPOND,
+        )
+        clock.advance(0.5)
+        d_burst_lap = policy.decide(
+            _event(
+                "lap_completed",
+                lap=4,
+                created_at=clock.now,
+                valid_until=clock.now + 30.0,
+                dedupe_key="lap_completed:4",
+                payload={
+                    "lap_number": 4,
+                    "lap_time_ms": 81500,
+                    "is_personal_best": True,
+                    "delta_to_prev_ms": -500,
+                },
+            )
+        )
+        self.assertEqual(d_burst_lap.action, EventAction.INJECT_SILENT)
+        self.assertEqual(d_burst_lap.reason, "burst_silent")
+
     def test_f1_pena_decoder_tags_is_player_without_dropping_ai_penalties(self) -> None:
         details = bytes([0, 41, 4, 255, 5, 9, 0])  # vehicle_index=4
         raw_ai = RawEvent(
@@ -665,22 +797,22 @@ class AgentV4EndToEndTests(unittest.IsolatedAsyncioTestCase):
             _insert_event(
                 db_path,
                 sid,
-                event_type="penalty_issued",
-                priority=2,
-                lap=14,
-                created_at=now_s,
-                valid_until=now_s + 20.0,
-                payload={"penalty": "5s_time_penalty", "reason": "track_limits"},
-            )
-            _insert_event(
-                db_path,
-                sid,
                 event_type="flashback",
                 priority=3,
                 lap=14,
                 created_at=now_s,
                 valid_until=now_s + 20.0,
                 payload={"rewound_to_lap": 14},
+            )
+            _insert_event(
+                db_path,
+                sid,
+                event_type="penalty_issued",
+                priority=2,
+                lap=14,
+                created_at=now_s,
+                valid_until=now_s + 20.0,
+                payload={"penalty": "5s_time_penalty", "reason": "track_limits"},
             )
             _insert_event(
                 db_path,
@@ -1933,6 +2065,65 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
                     turn = await asyncio.wait_for(agent.on_driver_clip(clip), timeout=2.0)
                     self.assertIsNone(turn.text_out)
                     self.assertEqual(turn.tool_calls[0]["name"], "get_gap_to")
+
+    async def test_flashback_drops_queued_proactive_turns(self) -> None:
+        clock = _FakeClock(500.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "flashback_drop.db"
+            _seed_v4_race_db(db_path, now_s=clock.now)
+            harness = LocalHarness.from_db(db_path, clock=clock)
+            try:
+                audio_io = AudioIO(
+                    input_stream=_FakeAudioInputStream(),
+                    output_stream=MemoryAudioOutputStream(),
+                )
+                backend = _SlowProactiveBackend(harness, audio_io)
+                agent = RaceEngineerAgent(
+                    harness=harness,
+                    backend=backend,
+                    audio_io=audio_io,
+                    clock=clock,
+                )
+                async with agent:
+                    ev1 = _event(
+                        "penalty_issued",
+                        lap=4,
+                        created_at=clock.now,
+                        valid_until=clock.now + 30.0,
+                        dedupe_key="pen:1",
+                        payload={"seconds": 5, "is_player": True},
+                    )
+                    ev2 = _event(
+                        "position_changed",
+                        lap=4,
+                        created_at=clock.now,
+                        valid_until=clock.now + 30.0,
+                        dedupe_key="pos:4->3:4",
+                        payload={"previous_position": 4, "new_position": 3, "delta": 1},
+                    )
+                    # Enqueue two proactive items via handle_event; ev1 starts, ev2 sits in queue
+                    await agent.handle_event(ev1)
+                    await agent.handle_event(ev2)
+                    await asyncio.sleep(0.01)
+                    self.assertEqual(agent.scheduler.queued_count, 1)
+
+                    fb = _event(
+                        "flashback",
+                        lap=4,
+                        created_at=clock.now,
+                        valid_until=clock.now + 30.0,
+                        dedupe_key="flashback:150.000",
+                        payload={"from_game_time_s": 160.0, "to_game_time_s": 150.0},
+                    )
+                    dec_fb = await agent.handle_event(fb)
+                    self.assertEqual(dec_fb.action, EventAction.INJECT_SILENT)
+                    self.assertEqual(agent.scheduler.queued_count, 0)
+                    await asyncio.sleep(0.25)
+                    # Only ev1 (which had already started) should finish, not queued ev2
+                    self.assertEqual(len(backend.history), 1)
+                    self.assertEqual(backend.history[0].text_in, "[event:penalty_issued]")
+            finally:
+                harness.close()
 
 
 if __name__ == "__main__":

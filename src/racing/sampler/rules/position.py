@@ -19,12 +19,14 @@ class PositionRule(EventRule):
         self._candidate_pos: int | None = None
         self._candidate_since_ts: float | None = None
         self._saw_pit_since_confirm: bool = False
+        self._after_flashback: bool = False
 
     def reset(self) -> None:
         self._confirmed_pos = None
         self._candidate_pos = None
         self._candidate_since_ts = None
         self._saw_pit_since_confirm = False
+        self._after_flashback = False
 
     @staticmethod
     def _neighbor_context(
@@ -62,8 +64,13 @@ class PositionRule(EventRule):
         return result
 
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
-        if ctx.session_changed or ctx.rewound:
+        if ctx.session_changed:
             self.reset()
+        elif ctx.rewound:
+            self._candidate_pos = None
+            self._candidate_since_ts = None
+            self._saw_pit_since_confirm = False
+            self._after_flashback = True
         if frame.own_car is None or frame.own_car.position is None or frame.own_car.position <= 0:
             return []
 
@@ -84,6 +91,7 @@ class PositionRule(EventRule):
             self._candidate_pos = None
             self._candidate_since_ts = None
             self._saw_pit_since_confirm = False
+            self._after_flashback = False
             return []
 
         if curr_pos != self._candidate_pos:
@@ -98,10 +106,12 @@ class PositionRule(EventRule):
 
         previous_pos = self._confirmed_pos
         after_pit = self._saw_pit_since_confirm
+        after_flashback = self._after_flashback
         self._confirmed_pos = curr_pos
         self._candidate_pos = None
         self._candidate_since_ts = None
         self._saw_pit_since_confirm = False
+        self._after_flashback = False
 
         lap = frame.own_car.current_lap
         payload: dict[str, Any] = {
@@ -109,6 +119,7 @@ class PositionRule(EventRule):
             "new_position": curr_pos,
             "delta": previous_pos - curr_pos,
             "after_pit_stop": after_pit,
+            "after_flashback": after_flashback,
         }
         payload.update(self._neighbor_context(frame, curr_pos))
 

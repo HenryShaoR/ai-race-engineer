@@ -42,6 +42,8 @@ class ContextTracker:
         self._lap_s1_ms: int | None = None
         self._lap_s2_ms: int | None = None
         self._chequered_seen: bool = False
+        self._chequered_game_time_s: float | None = None
+        self._lap_start_game_time_s: float | None = None
         self._recorded_laps: set[int] = set()
         self._prune_recorded_laps_on_next_car: bool = False
 
@@ -56,6 +58,8 @@ class ContextTracker:
             self._lap_s1_ms = None
             self._lap_s2_ms = None
             self._chequered_seen = False
+            self._chequered_game_time_s = None
+            self._lap_start_game_time_s = None
             self._recorded_laps.clear()
             self._prune_recorded_laps_on_next_car = False
 
@@ -65,16 +69,31 @@ class ContextTracker:
         )
         if rewound:
             self._prev_frame = None
-            self._lap_fuel_start_kg = None
-            self._lap_position_start = None
+            same_lap_rewind = (
+                self._lap_start_game_time_s is not None
+                and rewind_to_game_time_s is not None
+                and rewind_to_game_time_s >= self._lap_start_game_time_s
+            )
+            if not same_lap_rewind:
+                self._lap_fuel_start_kg = None
+                self._lap_position_start = None
+                self._lap_start_game_time_s = None
             self._lap_s1_ms = None
             self._lap_s2_ms = None
-            self._chequered_seen = False
+            if (
+                self._chequered_game_time_s is None
+                or rewind_to_game_time_s is None
+                or rewind_to_game_time_s < self._chequered_game_time_s
+            ):
+                self._chequered_seen = False
+                self._chequered_game_time_s = None
             self._prune_recorded_laps_on_next_car = True
 
         if any(ev.code == "CHQF" for ev in frame.native_events) or (
             frame.flags is not None and frame.flags.flag == FlagType.CHEQUERED
         ):
+            if not self._chequered_seen:
+                self._chequered_game_time_s = frame.game_time_s
             self._chequered_seen = True
 
         prev = None if (session_changed or rewound) else self._prev_frame
@@ -90,10 +109,14 @@ class ContextTracker:
         curr_fuel = frame.fuel.fuel_in_tank_kg if frame.fuel is not None else None
         if self._lap_fuel_start_kg is None and curr_fuel is not None:
             self._lap_fuel_start_kg = curr_fuel
+            if self._lap_start_game_time_s is None and frame.game_time_s is not None:
+                self._lap_start_game_time_s = frame.game_time_s
 
         curr_pos = curr_car.position if curr_car is not None else None
         if self._lap_position_start is None and curr_pos is not None:
             self._lap_position_start = curr_pos
+            if self._lap_start_game_time_s is None and frame.game_time_s is not None:
+                self._lap_start_game_time_s = frame.game_time_s
 
         lap_incremented = (
             prev_lap is not None
@@ -164,6 +187,7 @@ class ContextTracker:
                 self._recorded_laps.add(completed_lap)
             self._lap_fuel_start_kg = curr_fuel
             self._lap_position_start = curr_pos
+            self._lap_start_game_time_s = frame.game_time_s
             self._lap_s1_ms = None
             self._lap_s2_ms = None
 

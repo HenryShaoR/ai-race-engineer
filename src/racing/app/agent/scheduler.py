@@ -229,6 +229,13 @@ class TurnScheduler:
     def _drop_queued_proactive(self) -> int:
         return self._drop_queued_kinds({TurnKind.PROACTIVE_LLM})
 
+    def drop_queued_proactive(self) -> int:
+        """Drop all queued proactive LLM turns and log if any were discarded."""
+        dropped = self._drop_queued_proactive()
+        if dropped:
+            logger.info("Dropped %d queued proactive LLM turn(s)", dropped)
+        return dropped
+
     def _next_ready_index(self) -> ScheduledTurn | None:
         """Pop highest-priority runnable item respecting ptt_held."""
         self._prune_expired_locked(self._clock())

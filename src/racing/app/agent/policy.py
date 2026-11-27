@@ -99,6 +99,7 @@ class EventPolicy:
         self.dropped_throttled: int = 0
         self._race_finished_seen: bool = False
         self._last_pit_exit_ts: float | None = None
+        self._last_announced_position: int | None = None
 
     @staticmethod
     def _dedupe_key_for(event: EventRecord) -> str:
@@ -170,6 +171,15 @@ class EventPolicy:
 
         if event.type in self.silent_types:
             self._seen_keys[dkey] = now
+            if event.type == "flashback":
+                stale_prefixes = (
+                    "lap_completed:",
+                    "position_changed:",
+                    "pit_entry:",
+                    "pit_exit:",
+                )
+                for k in [k for k in self._seen_keys if k.startswith(stale_prefixes)]:
+                    del self._seen_keys[k]
             decision = EventDecision(EventAction.INJECT_SILENT, "silent_event_type")
             logger.debug(
                 "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
@@ -268,6 +278,37 @@ class EventPolicy:
                     decision.reason,
                 )
                 return decision
+            if (
+                event.type == "position_changed"
+                and event.payload.get("after_flashback") is True
+            ):
+                self._seen_keys[dkey] = now
+                decision = EventDecision(EventAction.INJECT_SILENT, "flashback_correction")
+                logger.debug(
+                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                    event.type,
+                    event.lap,
+                    event.critical,
+                    decision.action.value,
+                    decision.reason,
+                )
+                return decision
+            if (
+                event.type == "position_changed"
+                and self._last_announced_position is not None
+                and event.payload.get("new_position") == self._last_announced_position
+            ):
+                self._seen_keys[dkey] = now
+                decision = EventDecision(EventAction.INJECT_SILENT, "position_reverted")
+                logger.debug(
+                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                    event.type,
+                    event.lap,
+                    event.critical,
+                    decision.action.value,
+                    decision.reason,
+                )
+                return decision
             base_action = EventAction.INJECT_AND_RESPOND
             also_inject = False
             reason = "llm_proactive"
@@ -294,7 +335,10 @@ class EventPolicy:
             ):
                 self._seen_keys[dkey] = now
                 self.dropped_throttled += 1
-                decision = EventDecision(EventAction.DROP, "cooldown")
+                if event.type in ("lap_completed", "position_changed"):
+                    decision = EventDecision(EventAction.INJECT_SILENT, "cooldown_silent")
+                else:
+                    decision = EventDecision(EventAction.DROP, "cooldown")
                 logger.debug(
                     "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
                     event.type,
@@ -308,7 +352,10 @@ class EventPolicy:
             if len(self._recent_spoken) >= self.burst_max_spoken:
                 self._seen_keys[dkey] = now
                 self.dropped_throttled += 1
-                decision = EventDecision(EventAction.DROP, "burst_throttled")
+                if event.type in ("lap_completed", "position_changed"):
+                    decision = EventDecision(EventAction.INJECT_SILENT, "burst_silent")
+                else:
+                    decision = EventDecision(EventAction.DROP, "burst_throttled")
                 logger.debug(
                     "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
                     event.type,
@@ -327,6 +374,10 @@ class EventPolicy:
             self._race_finished_seen = True
         if event.type == "pit_exit":
             self._last_pit_exit_ts = now
+            if event.payload.get("position") is not None:
+                self._last_announced_position = int(event.payload["position"])
+        if event.type == "position_changed" and event.payload.get("new_position") is not None:
+            self._last_announced_position = int(event.payload["new_position"])
         decision = EventDecision(base_action, reason, also_inject_context=also_inject)
         logger.debug(
             "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s, also_inject=%s)",
@@ -350,3 +401,4 @@ class EventPolicy:
         self.dropped_throttled = 0
         self._race_finished_seen = False
         self._last_pit_exit_ts = None
+        self._last_announced_position = None
