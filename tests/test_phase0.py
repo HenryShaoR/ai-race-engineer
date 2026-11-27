@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import socket
 import tempfile
@@ -64,14 +63,9 @@ class FakeClock:
 
 
 class ConfigAndLoggingTests(unittest.TestCase):
-    def test_load_default_yaml_and_env_overrides(self) -> None:
-        prev_default_env = os.environ.pop("RACING_GAME_ID", None)
-        try:
-            default_cfg = load_config()
-            self.assertEqual(default_cfg.sampler.game_id, "f1")
-        finally:
-            if prev_default_env is not None:
-                os.environ["RACING_GAME_ID"] = prev_default_env
+    def test_load_default_and_yaml_config(self) -> None:
+        default_cfg = load_config()
+        self.assertEqual(default_cfg.sampler.game_id, "f1")
 
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "racing.yaml"
@@ -91,17 +85,6 @@ class ConfigAndLoggingTests(unittest.TestCase):
             self.assertEqual(cfg.sampler.game_id, "f1")
             self.assertEqual(cfg.sampler.tick_hz, 15.0)
             self.assertEqual(cfg.sampler.udp_port, 20778)
-
-            prev = os.environ.get("RACING_GAME_ID")
-            try:
-                os.environ["RACING_GAME_ID"] = "acc"
-                overridden = load_config(cfg_path)
-                self.assertEqual(overridden.sampler.game_id, "acc")
-            finally:
-                if prev is None:
-                    os.environ.pop("RACING_GAME_ID", None)
-                else:
-                    os.environ["RACING_GAME_ID"] = prev
 
     def test_load_yaml_config_and_reject_toml(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

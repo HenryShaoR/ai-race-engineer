@@ -635,8 +635,13 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
 
             # Verify CLI runner end-to-end against replay fixture into a fresh DB
             cli_db = Path(tmp) / "cli_replay.db"
+            cli_cfg = Path(tmp) / "sampler_cli.yaml"
+            cli_cfg.write_text(
+                f'db:\n  path: "{cli_db.as_posix()}"\nsampler:\n  game_id: f1\n',
+                encoding="utf-8",
+            )
             self.assertEqual(
-                sampler_cli(["--game", "f1", "--replay", str(rec_path), "--db", str(cli_db), "--speed", "0"]),
+                sampler_cli(["--config", str(cli_cfg), "--replay", str(rec_path), "--speed", "0"]),
                 0,
             )
             cli_summary = inspect_database(cli_db)
@@ -1467,7 +1472,12 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 self.assertTrue(buf.finished)
 
             # CLI --replay uses consistent recording timestamps for started_at, ended_at, heartbeat
-            rc = sampler_cli(["--game", "f1", "--replay", str(rec_path), "--db", str(db_path), "--speed", "0"])
+            cfg_path = Path(tmp) / "replay_cfg.yaml"
+            cfg_path.write_text(
+                f'db:\n  path: "{db_path.as_posix()}"\nsampler:\n  game_id: f1\n',
+                encoding="utf-8",
+            )
+            rc = sampler_cli(["--config", str(cfg_path), "--replay", str(rec_path), "--speed", "0"])
             self.assertEqual(rc, 0)
             summary = inspect_database(db_path)
             sess = summary["sessions"][0]

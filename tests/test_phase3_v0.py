@@ -6,7 +6,6 @@ import ast
 import contextlib
 import io
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -173,18 +172,6 @@ class KeyMappingAndConfigTests(unittest.TestCase):
                 load_config(toml_cfg)
             with self.assertRaises(ValueError):
                 update_ptt_config(toml_cfg, key_binding="F10", source="keyboard")
-
-            # Env overrides
-            prev = os.environ.get("RACING_PTT_KEY")
-            try:
-                os.environ["RACING_PTT_KEY"] = "F12"
-                overridden = load_config(yaml_cfg)
-                self.assertEqual(overridden.voice.push_to_talk.key_binding, "F12")
-            finally:
-                if prev is None:
-                    os.environ.pop("RACING_PTT_KEY", None)
-                else:
-                    os.environ["RACING_PTT_KEY"] = prev
 
     def test_invalid_ptt_config_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

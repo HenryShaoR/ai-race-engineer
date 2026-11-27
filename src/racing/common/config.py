@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import os
 from pathlib import Path
 from typing import Any
 
@@ -105,7 +104,7 @@ def _optional_int(value: Any) -> int | None:
 
 
 def load_config(path: Path | str | None = None) -> AppConfig:
-    """Load configuration from an optional YAML file and environment overrides."""
+    """Load configuration from an optional YAML file."""
     data: dict[str, Any] = {}
     if path is not None:
         cfg_path = Path(path)
@@ -127,32 +126,22 @@ def load_config(path: Path | str | None = None) -> AppConfig:
         else {}
     )
 
-    db_path = Path(os.environ.get("RACING_DB_PATH") or db_data.get("path", "data/race_engineer.db"))
-    busy_timeout = int(
-        os.environ.get("RACING_BUSY_TIMEOUT_MS") or db_data.get("busy_timeout_ms", 5000)
-    )
-    game_id = str(os.environ.get("RACING_GAME_ID") or sampler_data.get("game_id", "f1"))
-    tick_hz = float(os.environ.get("RACING_TICK_HZ") or sampler_data.get("tick_hz", 20.0))
-    udp_host = str(os.environ.get("RACING_UDP_HOST") or sampler_data.get("udp_host", "127.0.0.1"))
-    udp_port = int(os.environ.get("RACING_UDP_PORT") or sampler_data.get("udp_port", 20777))
-    log_level = str(os.environ.get("RACING_LOG_LEVEL") or data.get("log_level", "INFO")).upper()
+    db_path = Path(db_data.get("path", "data/race_engineer.db"))
+    busy_timeout = int(db_data.get("busy_timeout_ms", 5000))
+    game_id = str(sampler_data.get("game_id", "f1"))
+    tick_hz = float(sampler_data.get("tick_hz", 20.0))
+    udp_host = str(sampler_data.get("udp_host", "127.0.0.1"))
+    udp_port = int(sampler_data.get("udp_port", 20777))
+    log_level = str(data.get("log_level", "INFO")).upper()
 
-    ptt_source = str(os.environ.get("RACING_PTT_SOURCE") or ptt_data.get("source", "both")).lower()
+    ptt_source = str(ptt_data.get("source", "both")).lower()
     if ptt_source not in _VALID_PTT_SOURCES:
         raise ValueError(
             f"Invalid push_to_talk.source '{ptt_source}'; expected one of {sorted(_VALID_PTT_SOURCES)}"
         )
-    key_binding = str(os.environ.get("RACING_PTT_KEY") or ptt_data.get("key_binding", "F9"))
-    wheel_device = _optional_str(
-        os.environ.get("RACING_PTT_WHEEL_DEVICE")
-        if "RACING_PTT_WHEEL_DEVICE" in os.environ
-        else ptt_data.get("wheel_device")
-    )
-    wheel_button = _optional_int(
-        os.environ.get("RACING_PTT_WHEEL_BUTTON")
-        if "RACING_PTT_WHEEL_BUTTON" in os.environ
-        else ptt_data.get("wheel_button")
-    )
+    key_binding = str(ptt_data.get("key_binding", "F9"))
+    wheel_device = _optional_str(ptt_data.get("wheel_device"))
+    wheel_button = _optional_int(ptt_data.get("wheel_button"))
     min_clip_ms = int(ptt_data.get("min_clip_ms", 300))
     max_clip_ms = int(ptt_data.get("max_clip_ms", 15000))
     pre_roll_ms = int(ptt_data.get("pre_roll_ms", 150))

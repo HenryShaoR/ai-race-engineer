@@ -1245,9 +1245,15 @@ class FullRaceDatabaseTests(unittest.TestCase):
             finally:
                 conn_clean.close()
 
+            cfg_path = Path(tmp) / "harness.yaml"
+            cfg_path.write_text(
+                f'db:\n  path: "{db_path.as_posix()}"\n',
+                encoding="utf-8",
+            )
+
             stdout = io.StringIO()
             with contextlib.redirect_stdout(stdout):
-                rc = harness_cli(["--db", str(db_path), "--as-of-latest", "--json", "call", "get_race_summary"])
+                rc = harness_cli(["--config", str(cfg_path), "--as-of-latest", "--json", "call", "get_race_summary"])
             self.assertEqual(rc, 0)
             cli_summary = json.loads(stdout.getvalue())
             self.assertTrue(cli_summary["available"])
@@ -1255,7 +1261,7 @@ class FullRaceDatabaseTests(unittest.TestCase):
 
             stdout = io.StringIO()
             with contextlib.redirect_stdout(stdout):
-                rc = harness_cli(["--db", str(db_path), "--as-of-latest", "--json", "events"])
+                rc = harness_cli(["--config", str(cfg_path), "--as-of-latest", "--json", "events"])
             self.assertEqual(rc, 0)
             cli_events = json.loads(stdout.getvalue())
             self.assertEqual([ev["type"] for ev in cli_events], ["race_finished"])

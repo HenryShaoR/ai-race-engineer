@@ -84,10 +84,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="AI Race Engineer Phase 2 CLI Harness (tools, call, events)."
     )
-    parser.add_argument("--config", type=Path, default=None, help="Optional TOML/YAML config path")
-    parser.add_argument("--db", type=Path, default=None, help="SQLite database path")
+    parser.add_argument("--config", type=Path, default=None, help="Optional YAML config path")
     parser.add_argument("--replay", type=Path, default=None, help="Optional .rec replay file")
-    parser.add_argument("--game", default=None, help="Game ID override when replaying (default from config)")
     parser.add_argument("--max-ticks", type=int, default=None, help="Maximum replay ticks to step")
     parser.add_argument(
         "--as-of-latest",
@@ -151,20 +149,14 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.config)
     configure_logging(cfg.log_level, process_name="app")
 
-    db_target: Path | str
-    if args.db is not None:
-        db_target = args.db
-    elif args.replay is not None:
-        db_target = ":memory:"
-    else:
-        db_target = cfg.db.path
+    db_target: Path | str = ":memory:" if args.replay is not None else cfg.db.path
 
     conn = connect_db(db_target, busy_timeout_ms=cfg.db.busy_timeout_ms)
     apply_migrations(conn)
 
     try:
         if args.replay is not None:
-            game_id = args.game or cfg.sampler.game_id
+            game_id = cfg.sampler.game_id
             profile = default_registry().get(game_id)
             decoder = profile.build_decoder()
             buf = ReplayBuffer(args.replay, speed=0.0)
