@@ -442,7 +442,10 @@ class FakeVoiceBackendAndAgentTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.sleep(0.08)
                     kb.release("F9")
                     in_stream.push_chunk(synthesize_tone_pcm(30))
-                    await asyncio.sleep(0.08)
+                    for _ in range(30):
+                        if len(agent.completed_turns) >= 2:
+                            break
+                        await asyncio.sleep(0.02)
                     await agent.stop()
 
                 driver_task = asyncio.create_task(_simulate_driver_ptt())
@@ -451,10 +454,11 @@ class FakeVoiceBackendAndAgentTests(unittest.IsolatedAsyncioTestCase):
                 finally:
                     await driver_task
 
-                # Yellow flag in DB was polled and injected silently before driver clip consumed it
-                self.assertEqual(len(agent.completed_turns), 1)
-                turn = agent.completed_turns[0]
-                self.assertEqual(turn.text_out, "Gap ahead 1.4s")
+                # Yellow flag in DB was routed through EventPolicy -> CalloutLibrary + silent context before driver clip
+                self.assertEqual(len(agent.completed_turns), 2)
+                texts = [t.text_out for t in agent.completed_turns]
+                self.assertIn("Yellow flag sector 1.", texts)
+                self.assertIn("Gap ahead 1.4s", texts)
                 self.assertEqual(len(backend.pending_context), 0)
                 self.assertGreater(len(out_stream.all_bytes()), 0)
                 self.assertTrue(in_stream.stopped)

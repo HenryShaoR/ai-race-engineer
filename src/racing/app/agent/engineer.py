@@ -10,6 +10,7 @@ from racing.app.agent.audio.callouts import CalloutLibrary
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.audio.ptt import CapturedClip, PushToTalk
+from racing.app.agent.policy import EventAction, EventDecision, EventPolicy
 from racing.app.agent.prompt import build_system_prompt
 from racing.app.agent.scheduler import TurnScheduler
 from racing.app.agent.voice.base import Turn, VoiceBackend
@@ -29,6 +30,7 @@ class RaceEngineerAgent:
         ptt: PushToTalk | None = None,
         callouts: CalloutLibrary | None = None,
         scheduler: TurnScheduler | None = None,
+        policy: EventPolicy | None = None,
         system_prompt: str | None = None,
         clock: Callable[[], float] | None = None,
     ) -> None:
@@ -43,6 +45,7 @@ class RaceEngineerAgent:
         self._stop_requested = False
         self._recorded_turn_ids: set[int] = set()
         resolved_clock: Callable[[], float] = clock or getattr(harness, "_clock", None) or time.time
+        self.policy = policy or EventPolicy(clock=resolved_clock)
         if scheduler is not None:
             self.scheduler = scheduler
             if self.scheduler._on_turn_complete is None:
@@ -117,6 +120,21 @@ class RaceEngineerAgent:
         fut = await self.scheduler.submit_proactive_turn(event)
         return await fut
 
+    async def handle_event(self, event: EventRecord) -> EventDecision:
+        """Evaluate an event via EventPolicy and dispatch callouts/LLM turns without blocking."""
+        if not self._started:
+            await self.start()
+        decision = self.policy.decide(event)
+        if decision.action == EventAction.SPEAK_FIXED:
+            if decision.also_inject_context:
+                await self.backend.event_turn(event, respond=False)
+            await self.scheduler.submit_fixed_callout(event)
+        elif decision.action == EventAction.INJECT_AND_RESPOND:
+            await self.scheduler.submit_proactive_turn(event)
+        elif decision.action == EventAction.INJECT_SILENT:
+            await self.backend.event_turn(event, respond=False)
+        return decision
+
     async def cancel_current(self) -> None:
         """Cancel any in-flight backend/callout speech and flush queued audio output."""
         await self.scheduler.cancel_current()
@@ -185,7 +203,7 @@ class RaceEngineerAgent:
         try:
             while not self._stop_requested:
                 for event in self.harness.poll_events():
-                    await self.on_event(event, respond=False)
+                    await self.handle_event(event)
 
                 if barge_in_event.is_set():
                     barge_in_event.clear()
@@ -200,7 +218,7 @@ class RaceEngineerAgent:
                     clip_bytes = clip_queue.get_nowait()
                     if self.scheduler.ptt_held:
                         await self.scheduler.on_ptt_release()
-                    await self.on_driver_clip(clip_bytes)
+                    await self.scheduler.submit_driver_turn(clip_bytes)
 
                 if (
                     self.ptt is not None
@@ -209,6 +227,15 @@ class RaceEngineerAgent:
                     and not self.ptt.is_recording
                 ):
                     await self.scheduler.on_ptt_release()
+
+                maybe_resync = getattr(self.backend, "maybe_resync", None)
+                if (
+                    callable(maybe_resync)
+                    and self.scheduler.active_item is None
+                    and not self.scheduler.ptt_held
+                    and self.scheduler.queued_count == 0
+                ):
+                    await maybe_resync()
 
                 if deadline is not None and loop.time() >= deadline:
                     break

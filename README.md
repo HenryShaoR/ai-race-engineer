@@ -78,13 +78,14 @@ python -m racing.app.agent.audio.cli bind --target wheel
 python -m racing.app.agent.audio.cli test --save-wav tmp/ptt_test.wav
 ```
 
-### 6. Run the Realtime Voice Engineer Agent (Phase 3 V2)
+### 6. Run the Realtime Voice Engineer Agent (Phase 3 V2–V4)
 
-Runs with `config.yaml` in either push-to-talk (`source: keyboard | wheel | both`, server VAD disabled with manual turn boundaries) or always-on no-PTT mode (`source: none`, server VAD enabled):
+Runs with `config.yaml` in either push-to-talk (`source: keyboard | wheel | both`, server VAD disabled with manual turn boundaries) or always-on no-PTT mode (`source: none`, server VAD enabled), wiring `EventFeed` through `EventPolicy` (fixed WAV callouts, proactive LLM alerts, silent context injection, dedup/cooldown/burst throttling) and `TurnScheduler`:
 
 ```powershell
 python -m racing.app.main agent
 python -m racing.app.main agent --fake --duration 5
+python -m racing.app.main --replay data/capture.rec agent --fake --duration 2
 ```
 
 ## Configuration
@@ -119,9 +120,9 @@ voice:
 
 - `src/racing/common/` — Canonical telemetry models, config loader, event catalog, and SQLite schema/migrations.
 - `src/racing/sampler/` — `UdpBuffer` / `ReplayBuffer`, `FieldMapDecoder` + F1 25/26 specs (`F1AutoDecoder`), `ContextTracker`, event rules (`FlagRule`, `FuelRule`), and SQLite sinks (`CurrentStateSink`, `SampleSink`, `LapSink`, `EventSink`).
-- `src/racing/app/` — Phase 2 harness package (`harness/`) and CLI (`main.py`), plus Phase 3 voice agent (`agent/engineer.py`, `agent/scheduler.py`, `agent/prompt.py`, `agent/audio/` for global PTT, capture, playback, and fixed callouts, and `agent/voice/` including `realtime/` Gemini Live & OpenAI Realtime backends).
+- `src/racing/app/` — Phase 2 harness package (`harness/`) and CLI (`main.py`), plus Phase 3 voice agent (`agent/engineer.py`, `agent/policy.py`, `agent/scheduler.py`, `agent/prompt.py`, `agent/audio/` for global PTT, capture, playback, and fixed callouts, and `agent/voice/` including `realtime/` Gemini Live & OpenAI Realtime backends).
 - `src/racing/devtools/` — CLI tools for recording (`record.py`), replaying (`replay.py`), inspecting (`inspect_db.py`), and incremental race DB simulation (`simulate_db.py`).
-- `tests/` — Unit and integration tests (`test_phase0.py`, `test_phase1.py`, `test_phase2.py`, `test_phase3_v0.py`, `test_phase3_v1.py`, `test_phase3_v2.py`, `test_phase3_v3.py`).
+- `tests/` — Unit and integration tests (`test_phase0.py`, `test_phase1.py`, `test_phase2.py`, `test_phase3_v0.py`, `test_phase3_v1.py`, `test_phase3_v2.py`, `test_phase3_v3.py`, `test_phase3_v4.py`).
 
 ## Running Tests
 

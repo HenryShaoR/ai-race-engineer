@@ -1,0 +1,695 @@
+"""Phase 3 V4 tests: EventPolicy, EventFeed-to-Agent routing, burst throttling, barge-in, idle resync, and replay CLI."""
+
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import wave
+
+import numpy as np
+
+from racing.app.agent import EventAction, EventPolicy, RaceEngineerAgent
+from racing.app.agent.audio import (
+    AudioFormat,
+    AudioIO,
+    AudioInputStream,
+    CalloutLibrary,
+    MemoryAudioOutputStream,
+    PushToTalk,
+    KeyboardBackend,
+    key_name_to_vk,
+)
+from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES
+from racing.app.agent.voice import (
+    FakeVoiceBackend,
+    GeminiLiveBackend,
+    ScriptedTurn,
+    Turn,
+    WebSocketTransport,
+    synthesize_tone_pcm,
+)
+from racing.app.harness import LocalHarness
+from racing.app.main import main as app_cli
+from racing.common.canonical import EventRecord, Provenance
+from racing.common.config import PushToTalkConfig, RealtimeConfig, RealtimeProviderConfig
+from racing.common.db import apply_migrations, connect_db
+from racing.sampler.buffers.replay import RecordingWriter
+from racing.sampler.decoders.maps.f1 import F1_25_SPEC
+
+
+class _FakeClock:
+    def __init__(self, initial: float = 100.0) -> None:
+        self.now = float(initial)
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, delta_s: float) -> None:
+        self.now += delta_s
+
+
+class _FakeAudioInputStream(AudioInputStream):
+    def __init__(self, fmt: AudioFormat = AudioFormat()) -> None:
+        self.fmt = fmt
+        self.started = False
+        self.stopped = False
+        self._chunks: deque[bytes] = deque()
+
+    def push_chunk(self, pcm: bytes) -> None:
+        self._chunks.append(pcm)
+
+    def start(self) -> None:
+        self.started = True
+
+    def read_available(self) -> bytes:
+        if not self._chunks:
+            return b""
+        data = b"".join(self._chunks)
+        self._chunks.clear()
+        return data
+
+    def stop(self) -> None:
+        self.stopped = True
+
+
+class _FakeKeyboardBackend(KeyboardBackend):
+    def __init__(self) -> None:
+        self.held_vks: set[int] = set()
+
+    def press(self, key_name: str) -> None:
+        self.held_vks.add(key_name_to_vk(key_name))
+
+    def release(self, key_name: str) -> None:
+        self.held_vks.discard(key_name_to_vk(key_name))
+
+    def is_key_down(self, vk: int) -> bool:
+        return int(vk) in self.held_vks
+
+    def pressed_vks(self) -> set[int]:
+        return set(self.held_vks)
+
+
+class _FakeWebSocketTransport(WebSocketTransport):
+    def __init__(self, on_send=None) -> None:
+        self._connected = False
+        self.closed = False
+        self.url: str = ""
+        self.headers: dict[str, str] = {}
+        self.sent: list[dict[str, object]] = []
+        self._incoming: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+        self._on_send = on_send
+
+    @property
+    def connected(self) -> bool:
+        return self._connected and not self.closed
+
+    async def connect(self, url: str, headers=None) -> None:
+        self.url = url
+        self.headers = dict(headers or {})
+        self._connected = True
+        self.closed = False
+
+    def push_incoming(self, msg: dict[str, object] | None) -> None:
+        self._incoming.put_nowait(msg)
+
+    async def send_json(self, payload) -> None:
+        item = dict(payload)
+        self.sent.append(item)
+        if self._on_send is not None:
+            res = self._on_send(item, self)
+            if asyncio.iscoroutine(res):
+                await res
+
+    async def receive_json(self) -> dict[str, object] | None:
+        return await self._incoming.get()
+
+    async def close(self) -> None:
+        if not self.closed:
+            self.closed = True
+            self._connected = False
+            self._incoming.put_nowait(None)
+
+
+class _SlowProactiveBackend(FakeVoiceBackend):
+    """FakeVoiceBackend variant whose proactive LLM turns stream across slow chunks for barge-in tests."""
+
+    async def event_turn(self, event: EventRecord, *, respond: bool) -> Turn | None:
+        if not respond:
+            self.pending_context.append(event)
+            return None
+
+        self._cancelled = False
+        self._cancel_evt = asyncio.Event()
+        total_pcm = synthesize_tone_pcm(120, sample_rate_hz=self._sample_rate_hz, freq_hz=660.0)
+        played_pcm, was_cancelled = await self._stream_pcm(
+            total_pcm,
+            chunk_count=6,
+            chunk_delay_s=0.03,
+        )
+        turn = Turn(
+            text_in=f"[event:{event.type}]",
+            text_out=f"Event {event.type}: {event.payload}",
+            audio_out=played_pcm,
+            cancelled=was_cancelled,
+        )
+        self.history.append(turn)
+        self._cancel_evt = None
+        return turn
+
+
+def _write_wav(path: Path, *, sample_rate_hz: int = 24000, duration_ms: int = 40) -> None:
+    n_samples = max(1, int(round((duration_ms / 1000.0) * sample_rate_hz)))
+    t = np.arange(n_samples, dtype=np.float32) / float(sample_rate_hz)
+    pcm = (np.sin(2.0 * np.pi * 520.0 * t) * 7000.0).astype("<i2").tobytes()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate_hz)
+        wf.writeframes(pcm)
+
+
+def _event(
+    event_type: str,
+    *,
+    priority: int = 2,
+    lap: int = 5,
+    created_at: float = 100.0,
+    valid_until: float | None = 130.0,
+    dedupe_key: str | None = None,
+    payload: dict[str, object] | None = None,
+    critical: bool = False,
+) -> EventRecord:
+    return EventRecord(
+        id=None,
+        session_id=1,
+        type=event_type,
+        priority=priority,
+        lap=lap,
+        created_at=created_at,
+        valid_until=valid_until,
+        dedupe_key=dedupe_key,
+        payload=dict(payload or {}),
+        critical=critical,
+    )
+
+
+def _seed_v4_race_db(db_path: Path, *, now_s: float = 100.0) -> int:
+    conn = connect_db(db_path)
+    try:
+        apply_migrations(conn)
+        caps = {
+            "session.track_name": Provenance.NATIVE.value,
+            "session.session_type": Provenance.NATIVE.value,
+            "own_car.position": Provenance.NATIVE.value,
+            "own_car.current_lap": Provenance.NATIVE.value,
+            "standings.entries": Provenance.NATIVE.value,
+            "flags.flag": Provenance.NATIVE.value,
+            "weather.weather_condition": Provenance.NATIVE.value,
+        }
+        cur = conn.execute(
+            "INSERT INTO sessions (session_uid, game_id, track, session_type, started_at, capabilities) "
+            "VALUES ('v4-race-1', 'f1', 'Suzuka', 'race', ?, ?)",
+            (now_s - 50.0, json.dumps(caps)),
+        )
+        sid = int(cur.lastrowid)
+        conn.execute(
+            "INSERT INTO current_state (session_id, domain, payload, updated_at, seq) VALUES (?, ?, ?, ?, 1)",
+            (
+                sid,
+                "session",
+                json.dumps(
+                    {
+                        "game_id": "f1",
+                        "session_uid": "v4-race-1",
+                        "session_type": "race",
+                        "track_name": "Suzuka",
+                        "total_laps": 53,
+                        "track_length_m": 5807.0,
+                    }
+                ),
+                now_s,
+            ),
+        )
+        conn.execute(
+            "INSERT INTO current_state (session_id, domain, payload, updated_at, seq) VALUES (?, ?, ?, ?, 1)",
+            (
+                sid,
+                "own_car",
+                json.dumps({"position": 3, "current_lap": 14, "speed_kph": 288.0, "gear": 7}),
+                now_s,
+            ),
+        )
+        conn.execute(
+            "INSERT INTO heartbeat (id, updated_at, game_id, status) VALUES (1, ?, 'f1', 'running')",
+            (now_s,),
+        )
+        conn.commit()
+        return sid
+    finally:
+        conn.close()
+
+
+def _insert_event(
+    db_path: Path,
+    sid: int,
+    *,
+    event_type: str,
+    priority: int,
+    lap: int,
+    created_at: float,
+    valid_until: float | None,
+    payload: dict[str, object],
+    critical: bool = False,
+    dedupe_key: str | None = None,
+) -> None:
+    conn = connect_db(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO events (session_id, type, priority, lap, created_at, valid_until, dedupe_key, payload) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                sid,
+                event_type,
+                priority,
+                lap,
+                created_at,
+                valid_until,
+                dedupe_key,
+                json.dumps(payload),
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+class EventPolicyTests(unittest.TestCase):
+    def test_action_routing_matches_callout_policy(self) -> None:
+        clock = _FakeClock(100.0)
+        policy = EventPolicy(clock=clock, burst_max_spoken=20, per_type_cooldown_s=0.0)
+
+        for ev_type in sorted(FIXED_CALLOUT_EVENT_TYPES):
+            clock.advance(15.0)
+            dec = policy.decide(_event(ev_type, created_at=clock.now, valid_until=clock.now + 20.0))
+            self.assertEqual(dec.action, EventAction.SPEAK_FIXED, msg=ev_type)
+            self.assertTrue(dec.also_inject_context, msg=ev_type)
+
+        for ev_type in (
+            "race_finished",
+            "penalty_issued",
+            "tyre_wear_warning",
+            "weather_change",
+            "drs_state_changed",
+        ):
+            clock.advance(15.0)
+            dec = policy.decide(_event(ev_type, created_at=clock.now, valid_until=clock.now + 20.0))
+            self.assertEqual(dec.action, EventAction.INJECT_AND_RESPOND, msg=ev_type)
+            self.assertFalse(dec.also_inject_context, msg=ev_type)
+
+        clock.advance(15.0)
+        self.assertEqual(
+            policy.decide(_event("flashback", created_at=clock.now, valid_until=clock.now + 20.0)).action,
+            EventAction.INJECT_SILENT,
+        )
+        clock.advance(15.0)
+        self.assertEqual(
+            policy.decide(_event("custom_debug_event", created_at=clock.now, valid_until=clock.now + 20.0)).action,
+            EventAction.INJECT_SILENT,
+        )
+
+    def test_expired_and_duplicate_events_dropped(self) -> None:
+        clock = _FakeClock(100.0)
+        policy = EventPolicy(clock=clock, dedupe_window_s=10.0)
+
+        expired = _event("penalty_issued", created_at=80.0, valid_until=99.0)
+        d_exp = policy.decide(expired)
+        self.assertEqual(d_exp.action, EventAction.DROP)
+        self.assertEqual(d_exp.reason, "expired")
+
+        ev1 = _event("penalty_issued", dedupe_key="pen-1", payload={"seconds": 5})
+        self.assertEqual(policy.decide(ev1).action, EventAction.INJECT_AND_RESPOND)
+
+        clock.advance(3.0)
+        d_dup = policy.decide(_event("penalty_issued", dedupe_key="pen-1", payload={"seconds": 5}))
+        self.assertEqual(d_dup.action, EventAction.DROP)
+        self.assertEqual(d_dup.reason, "duplicate")
+
+        # After dedupe window expires, the same key is allowed again
+        clock.advance(8.5)
+        self.assertEqual(
+            policy.decide(_event("penalty_issued", dedupe_key="pen-1", payload={"seconds": 5})).action,
+            EventAction.INJECT_AND_RESPOND,
+        )
+        self.assertEqual(policy.dropped_expired, 1)
+        self.assertEqual(policy.dropped_duplicate, 1)
+
+    def test_opening_lap_burst_throttling_preserves_mandatory_and_critical(self) -> None:
+        clock = _FakeClock(100.0)
+        policy = EventPolicy(
+            clock=clock,
+            dedupe_window_s=10.0,
+            per_type_cooldown_s=6.0,
+            burst_window_s=8.0,
+            burst_max_spoken=2,
+        )
+
+        # Two non-critical spoken events fill the burst budget
+        self.assertEqual(
+            policy.decide(_event("penalty_issued", payload={"seconds": 5})).action,
+            EventAction.INJECT_AND_RESPOND,
+        )
+        clock.advance(0.2)
+        self.assertEqual(
+            policy.decide(_event("drs_state_changed", payload={"enabled": True})).action,
+            EventAction.INJECT_AND_RESPOND,
+        )
+        clock.advance(0.2)
+        # Third non-critical spoken event within burst_window is throttled
+        d_burst = policy.decide(_event("tyre_wear_warning", payload={"corner": "fl", "wear_pct": 72}))
+        self.assertEqual(d_burst.action, EventAction.DROP)
+        self.assertEqual(d_burst.reason, "burst_throttled")
+
+        # Same type within cooldown also dropped once budget advances or under cooldown
+        clock.advance(0.2)
+        d_cool = policy.decide(_event("penalty_issued", payload={"seconds": 10}))
+        self.assertEqual(d_cool.action, EventAction.DROP)
+        self.assertEqual(d_cool.reason, "cooldown")
+
+        # Mandatory & critical events MUST bypass non-critical burst throttling
+        self.assertEqual(
+            policy.decide(_event("yellow_flag", critical=True, payload={"sector": 1})).action,
+            EventAction.SPEAK_FIXED,
+        )
+        self.assertEqual(
+            policy.decide(_event("red_flag", priority=1, critical=True)).action,
+            EventAction.SPEAK_FIXED,
+        )
+        self.assertEqual(
+            policy.decide(_event("race_finished", priority=1, critical=True, payload={"position": 2})).action,
+            EventAction.INJECT_AND_RESPOND,
+        )
+
+        # Paired clear: green_flag after yellow_flag bypasses cooldown and clears yellow_flag dedup
+        clock.advance(0.2)
+        self.assertEqual(
+            policy.decide(_event("green_flag", critical=False)).action,
+            EventAction.SPEAK_FIXED,
+        )
+        self.assertEqual(
+            policy.decide(_event("yellow_flag", critical=True, payload={"sector": 1})).action,
+            EventAction.SPEAK_FIXED,
+        )
+
+
+class AgentV4EndToEndTests(unittest.IsolatedAsyncioTestCase):
+    async def test_event_feed_policy_scheduler_backend_end_to_end(self) -> None:
+        now_s = 200.0
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            db_path = tmp_path / "v4_flow.db"
+            sid = _seed_v4_race_db(db_path, now_s=now_s)
+            callout_dir = tmp_path / "callouts"
+            _write_wav(callout_dir / "yellow_flag.wav", sample_rate_hz=24000, duration_ms=40)
+
+            _insert_event(
+                db_path,
+                sid,
+                event_type="yellow_flag",
+                priority=2,
+                lap=14,
+                created_at=now_s,
+                valid_until=now_s + 20.0,
+                payload={"sector": 2},
+                critical=True,
+            )
+            _insert_event(
+                db_path,
+                sid,
+                event_type="penalty_issued",
+                priority=2,
+                lap=14,
+                created_at=now_s,
+                valid_until=now_s + 20.0,
+                payload={"penalty": "5s_time_penalty", "reason": "track_limits"},
+            )
+            _insert_event(
+                db_path,
+                sid,
+                event_type="flashback",
+                priority=3,
+                lap=14,
+                created_at=now_s,
+                valid_until=now_s + 20.0,
+                payload={"rewound_to_lap": 14},
+            )
+            _insert_event(
+                db_path,
+                sid,
+                event_type="weather_change",
+                priority=3,
+                lap=14,
+                created_at=now_s - 40.0,
+                valid_until=now_s - 5.0,
+                payload={"from": "dry", "to": "light_rain"},
+            )
+
+            in_stream = _FakeAudioInputStream()
+            out_stream = MemoryAudioOutputStream()
+            audio_io = AudioIO(input_stream=in_stream, output_stream=out_stream)
+
+            with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
+                backend = FakeVoiceBackend(harness, audio_io)
+                agent = RaceEngineerAgent(
+                    harness=harness,
+                    backend=backend,
+                    audio_io=audio_io,
+                    callouts=CalloutLibrary(callout_dir),
+                )
+
+                async def _wait_and_stop() -> None:
+                    for _ in range(40):
+                        if len(agent.completed_turns) >= 2:
+                            break
+                        await asyncio.sleep(0.02)
+                    await agent.stop()
+
+                stopper = asyncio.create_task(_wait_and_stop())
+                try:
+                    await agent.run(duration_s=1.5, poll_interval_s=0.01)
+                finally:
+                    await stopper
+
+                spoken_texts = [t.text_out or "" for t in agent.completed_turns]
+                self.assertEqual(len(spoken_texts), 2)
+                self.assertIn("Yellow flag sector 2.", spoken_texts)
+                self.assertTrue(any("penalty_issued" in txt for txt in spoken_texts))
+                # flashback + yellow_flag silent context injected; expired weather_change filtered by EventFeed
+                injected_types = [ev.type for ev in backend.pending_context]
+                self.assertEqual(injected_types, ["yellow_flag", "flashback"])
+                self.assertGreater(len(out_stream.all_bytes()), 0)
+
+                # Direct EventPolicy check inside handle_event() also drops stale events cleanly
+                stale_dec = await agent.handle_event(
+                    _event("weather_change", created_at=now_s - 50.0, valid_until=now_s - 10.0)
+                )
+                self.assertEqual(stale_dec.action, EventAction.DROP)
+                self.assertEqual(stale_dec.reason, "expired")
+                self.assertEqual(agent.policy.dropped_expired, 1)
+
+    async def test_driver_interruption_during_proactive_event_response(self) -> None:
+        now_s = 300.0
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "v4_barge_in.db"
+            sid = _seed_v4_race_db(db_path, now_s=now_s)
+            _insert_event(
+                db_path,
+                sid,
+                event_type="penalty_issued",
+                priority=2,
+                lap=14,
+                created_at=now_s,
+                valid_until=now_s + 30.0,
+                payload={"penalty": "track_limits_warning"},
+            )
+
+            kb = _FakeKeyboardBackend()
+            in_stream = _FakeAudioInputStream()
+            out_stream = MemoryAudioOutputStream()
+            audio_io = AudioIO(input_stream=in_stream, output_stream=out_stream)
+            ptt = PushToTalk(
+                PushToTalkConfig(
+                    source="keyboard",
+                    key_binding="F9",
+                    min_clip_ms=40,
+                    max_clip_ms=1000,
+                    pre_roll_ms=20,
+                    tail_pad_ms=15,
+                ),
+                audio_stream=in_stream,
+                keyboard_backend=kb,
+                poll_interval_s=0.005,
+            )
+
+            with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
+                backend = _SlowProactiveBackend(
+                    harness,
+                    audio_io,
+                    scripted_turns=[ScriptedTurn(reply="Copy driver.", audio_duration_ms=40)],
+                )
+                agent = RaceEngineerAgent(
+                    harness=harness,
+                    backend=backend,
+                    audio_io=audio_io,
+                    ptt=ptt,
+                )
+
+                async def _barge_in() -> None:
+                    # Wait until proactive penalty_issued begins streaming audio
+                    for _ in range(30):
+                        if out_stream.written_chunks:
+                            break
+                        await asyncio.sleep(0.01)
+                    in_stream.push_chunk(synthesize_tone_pcm(30))
+                    kb.press("F9")
+                    in_stream.push_chunk(synthesize_tone_pcm(70))
+                    await asyncio.sleep(0.05)
+                    # Queue another proactive event while PTT is held -> scheduler must drop it
+                    f_extra = await agent.scheduler.submit_proactive_turn(
+                        _event("weather_change", created_at=now_s, valid_until=now_s + 30.0)
+                    )
+                    self.assertIsNone(await f_extra)
+                    kb.release("F9")
+                    for _ in range(40):
+                        if any((t.text_out or "") == "Copy driver." for t in agent.completed_turns):
+                            break
+                        await asyncio.sleep(0.02)
+                    await agent.stop()
+
+                driver_task = asyncio.create_task(_barge_in())
+                try:
+                    await agent.run(duration_s=1.5, poll_interval_s=0.01)
+                finally:
+                    await driver_task
+
+                proactive_turns = [
+                    t for t in agent.completed_turns if t.text_in == "[event:penalty_issued]"
+                ]
+                driver_turns = [t for t in agent.completed_turns if t.text_out == "Copy driver."]
+                self.assertEqual(len(proactive_turns), 1)
+                self.assertTrue(proactive_turns[0].cancelled)
+                self.assertEqual(len(driver_turns), 1)
+                self.assertFalse(driver_turns[0].cancelled)
+                self.assertGreaterEqual(backend.cancel_count, 1)
+                self.assertGreaterEqual(out_stream.flush_count, 1)
+
+    async def test_idle_session_resync_continuity_via_harness(self) -> None:
+        clock = _FakeClock(500.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "v4_resync.db"
+            sid = _seed_v4_race_db(db_path, now_s=clock.now)
+            _insert_event(
+                db_path,
+                sid,
+                event_type="flashback",
+                priority=3,
+                lap=14,
+                created_at=clock.now - 10.0,
+                valid_until=clock.now + 30.0,
+                payload={"rewound_to_lap": 14},
+            )
+
+            transports: list[_FakeWebSocketTransport] = []
+
+            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                if "setup" in msg:
+                    ws.push_incoming({"setupComplete": {}})
+
+            def _make_transport() -> _FakeWebSocketTransport:
+                ws = _FakeWebSocketTransport(on_send=_on_send)
+                transports.append(ws)
+                return ws
+
+            out_stream = MemoryAudioOutputStream()
+            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+
+            with LocalHarness.from_db(db_path, clock=clock) as harness:
+                backend = GeminiLiveBackend(
+                    RealtimeConfig(
+                        model="gemini-3.8-live",
+                        session_max_age_s=60.0,
+                        gemini=RealtimeProviderConfig(api_key="AIza-test"),
+                    ),
+                    harness,
+                    audio_io,
+                    ptt_enabled=True,
+                    transport_factory=_make_transport,
+                    clock=clock,
+                )
+                agent = RaceEngineerAgent(
+                    harness=harness,
+                    backend=backend,
+                    audio_io=audio_io,
+                    clock=clock,
+                )
+
+                async def _advance_and_wait() -> None:
+                    await asyncio.sleep(0.03)
+                    clock.advance(65.0)
+                    for _ in range(40):
+                        if backend.resync_count >= 1:
+                            break
+                        await asyncio.sleep(0.01)
+                    await agent.stop()
+
+                driver = asyncio.create_task(_advance_and_wait())
+                try:
+                    await agent.run(duration_s=1.0, poll_interval_s=0.01)
+                finally:
+                    await driver
+
+                self.assertEqual(backend.resync_count, 1)
+                self.assertEqual(len(transports), 2)
+                self.assertTrue(transports[0].closed)
+                resync_msgs = [m for m in transports[1].sent if "clientContent" in m]
+                self.assertTrue(resync_msgs)
+                texts = [
+                    m["clientContent"]["turns"][0]["parts"][0]["text"]
+                    for m in resync_msgs
+                ]
+                resync_texts = [t for t in texts if "session_resync" in t]
+                self.assertTrue(resync_texts, msg=texts)
+                text = resync_texts[0]
+                self.assertIn("race_summary", text)
+                self.assertIn("recent_events", text)
+                self.assertIn("subscriptions", text)
+                self.assertIn("Suzuka", text)
+
+    def test_replay_agent_cli_end_to_end(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            rec_path = Path(tmp) / "v4_replay.rec"
+            with RecordingWriter(rec_path, game_id="f1", transport="udp", created_at=100.0) as writer:
+                pkt = F1_25_SPEC.pack_session_packet(
+                    session_uid=9001,
+                    track_id=11,
+                    session_type=15,
+                    total_laps=10,
+                    track_length_m=5793,
+                    marshal_zones=[(0.2, 0)],
+                    weather=0,
+                    air_temp_c=23,
+                    track_temp_c=33,
+                    rain_pct=0,
+                )
+                writer.write_slot("f1.session", pkt, 100.0, 1)
+
+            rc = app_cli(["--replay", str(rec_path), "agent", "--fake", "--duration", "0.15"])
+            self.assertEqual(rc, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

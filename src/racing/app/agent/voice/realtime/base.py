@@ -335,10 +335,19 @@ class RealtimeBackend(VoiceBackend):
         self._resync_count += 1
 
     async def _maybe_resync(self) -> None:
-        if not self._started:
+        if not self._started or self._active_turn is not None:
             return
         if self._resync_needed or self.session_age_s >= self.config.session_max_age_s:
             await self.resync_session()
+
+    async def maybe_resync(self) -> bool:
+        """Resync the session if aging/goAway-flagged while idle; return True if resynced."""
+        if not self._started or self._active_turn is not None:
+            return False
+        if self._resync_needed or self.session_age_s >= self.config.session_max_age_s:
+            await self.resync_session()
+            return True
+        return False
 
     def _prepare_input_pcm(self, pcm_bytes: bytes, src_rate_hz: int) -> bytes:
         if not pcm_bytes or src_rate_hz == self.input_sample_rate_hz:

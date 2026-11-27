@@ -230,6 +230,12 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
 
             sampler.run_replay(max_ticks=args.max_ticks)
+            if args.command == "agent":
+                harness = LocalHarness.from_db(conn, clock=clock_fn, initial_cursor=0)
+                try:
+                    return _run_agent_command(cfg, args, harness)
+                finally:
+                    harness.close()
             harness = LocalHarness.from_db(conn, clock=clock_fn)
             try:
                 return _execute_single_command(args, harness)

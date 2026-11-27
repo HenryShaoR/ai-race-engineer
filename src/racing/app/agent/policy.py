@@ -1,0 +1,190 @@
+"""EventPolicy deciding spoken callout, proactive LLM, silent context, or drop per telemetry event."""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
+from enum import Enum
+import json
+import time
+from typing import Callable, Collection
+
+from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES
+from racing.common.canonical import EventRecord
+from racing.common.event_types import is_mandatory
+
+
+class EventAction(str, Enum):
+    """Disposition chosen by EventPolicy for a single telemetry event."""
+
+    SPEAK_FIXED = "speak_fixed"
+    INJECT_AND_RESPOND = "inject_and_respond"
+    INJECT_SILENT = "inject_silent"
+    DROP = "drop"
+
+
+@dataclass(frozen=True)
+class EventDecision:
+    """Result returned by EventPolicy.decide()."""
+
+    action: EventAction
+    reason: str
+    also_inject_context: bool = False
+
+
+DEFAULT_FIXED_CALLOUT_TYPES: frozenset[str] = FIXED_CALLOUT_EVENT_TYPES
+
+DEFAULT_LLM_RESPOND_TYPES: frozenset[str] = frozenset(
+    {
+        "race_finished",
+        "penalty_issued",
+        "tyre_wear_warning",
+        "weather_change",
+        "drs_state_changed",
+    }
+)
+
+DEFAULT_SILENT_TYPES: frozenset[str] = frozenset({"flashback"})
+
+PAIRED_CLEAR_TYPES: dict[str, frozenset[str]] = {
+    "green_flag": frozenset({"yellow_flag", "red_flag", "safety_car"}),
+}
+
+
+class EventPolicy:
+    """Applies staleness filtering, deduplication, cooldowns, and burst throttling to events."""
+
+    def __init__(
+        self,
+        *,
+        clock: Callable[[], float] | None = None,
+        fixed_callout_types: Collection[str] | None = None,
+        llm_respond_types: Collection[str] | None = None,
+        silent_types: Collection[str] | None = None,
+        dedupe_window_s: float = 10.0,
+        per_type_cooldown_s: float = 6.0,
+        burst_window_s: float = 8.0,
+        burst_max_spoken: int = 3,
+    ) -> None:
+        self._clock: Callable[[], float] = clock or time.time
+        self.fixed_callout_types: frozenset[str] = frozenset(
+            DEFAULT_FIXED_CALLOUT_TYPES if fixed_callout_types is None else fixed_callout_types
+        )
+        self.llm_respond_types: frozenset[str] = frozenset(
+            DEFAULT_LLM_RESPOND_TYPES if llm_respond_types is None else llm_respond_types
+        )
+        self.silent_types: frozenset[str] = frozenset(
+            DEFAULT_SILENT_TYPES if silent_types is None else silent_types
+        )
+        self.dedupe_window_s = max(0.0, float(dedupe_window_s))
+        self.per_type_cooldown_s = max(0.0, float(per_type_cooldown_s))
+        self.burst_window_s = max(0.0, float(burst_window_s))
+        self.burst_max_spoken = max(1, int(burst_max_spoken))
+
+        self._seen_keys: dict[str, float] = {}
+        self._last_spoken_by_type: dict[str, float] = {}
+        self._recent_spoken: deque[float] = deque()
+
+        self.decisions_count: int = 0
+        self.dropped_expired: int = 0
+        self.dropped_duplicate: int = 0
+        self.dropped_throttled: int = 0
+
+    @staticmethod
+    def _dedupe_key_for(event: EventRecord) -> str:
+        if event.dedupe_key:
+            return f"{event.type}:{event.dedupe_key}"
+        payload_key = json.dumps(event.payload, sort_keys=True, separators=(",", ":"))
+        return f"{event.type}:{payload_key}"
+
+    def _prune(self, now: float) -> None:
+        if self.dedupe_window_s >= 0.0 and self._seen_keys:
+            expired_keys = [
+                k for k, ts in self._seen_keys.items() if (now - ts) > self.dedupe_window_s
+            ]
+            for k in expired_keys:
+                del self._seen_keys[k]
+
+        while self._recent_spoken and (now - self._recent_spoken[0]) > self.burst_window_s:
+            self._recent_spoken.popleft()
+
+    def _is_paired_clear(self, event_type: str) -> bool:
+        paired_hazards = PAIRED_CLEAR_TYPES.get(event_type)
+        if not paired_hazards:
+            return False
+        own_ts = self._last_spoken_by_type.get(event_type, float("-inf"))
+        return any(self._last_spoken_by_type.get(h, float("-inf")) > own_ts for h in paired_hazards)
+
+    def _clear_paired_hazards(self, event_type: str) -> None:
+        paired_hazards = PAIRED_CLEAR_TYPES.get(event_type)
+        if not paired_hazards:
+            return
+        prefixes = tuple(f"{hazard}:" for hazard in paired_hazards)
+        stale_keys = [k for k in self._seen_keys if k.startswith(prefixes)]
+        for k in stale_keys:
+            del self._seen_keys[k]
+
+    def decide(self, event: EventRecord, *, now_s: float | None = None) -> EventDecision:
+        """Determine how the agent should handle an incoming EventRecord."""
+        now = float(self._clock() if now_s is None else now_s)
+        self.decisions_count += 1
+        self._prune(now)
+
+        if event.is_expired(now):
+            self.dropped_expired += 1
+            return EventDecision(EventAction.DROP, "expired")
+
+        dkey = self._dedupe_key_for(event)
+        prev_seen = self._seen_keys.get(dkey)
+        if prev_seen is not None and (now - prev_seen) <= self.dedupe_window_s:
+            self.dropped_duplicate += 1
+            return EventDecision(EventAction.DROP, "duplicate")
+
+        if event.type in self.silent_types:
+            self._seen_keys[dkey] = now
+            return EventDecision(EventAction.INJECT_SILENT, "silent_event_type")
+
+        if event.type in self.fixed_callout_types:
+            base_action = EventAction.SPEAK_FIXED
+            also_inject = True
+            reason = "fixed_callout"
+        elif event.type in self.llm_respond_types:
+            base_action = EventAction.INJECT_AND_RESPOND
+            also_inject = False
+            reason = "llm_proactive"
+        else:
+            self._seen_keys[dkey] = now
+            return EventDecision(EventAction.INJECT_SILENT, "unmapped_event_type")
+
+        mandatory_or_critical = is_mandatory(event.type) or bool(event.critical)
+        paired_clear = self._is_paired_clear(event.type)
+        if not mandatory_or_critical and not paired_clear:
+            last_type_ts = self._last_spoken_by_type.get(event.type)
+            if (
+                last_type_ts is not None
+                and (now - last_type_ts) < self.per_type_cooldown_s
+            ):
+                self._seen_keys[dkey] = now
+                self.dropped_throttled += 1
+                return EventDecision(EventAction.DROP, "cooldown")
+
+            if len(self._recent_spoken) >= self.burst_max_spoken:
+                self._seen_keys[dkey] = now
+                self.dropped_throttled += 1
+                return EventDecision(EventAction.DROP, "burst_throttled")
+
+        self._seen_keys[dkey] = now
+        self._last_spoken_by_type[event.type] = now
+        self._recent_spoken.append(now)
+        self._clear_paired_hazards(event.type)
+        return EventDecision(base_action, reason, also_inject_context=also_inject)
+
+    def reset(self) -> None:
+        """Clear dedup, cooldown, and burst windows and reset counters."""
+        self._seen_keys.clear()
+        self._last_spoken_by_type.clear()
+        self._recent_spoken.clear()
+        self.decisions_count = 0
+        self.dropped_expired = 0
+        self.dropped_duplicate = 0
+        self.dropped_throttled = 0
