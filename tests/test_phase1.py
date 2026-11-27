@@ -415,6 +415,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         self.assertEqual(frame.own_car.ers_harvest_limit_per_lap_j, 9_000_000.0)
         self.assertIs(frame.own_car.overtake_available, True)
         self.assertIs(frame.own_car.overtake_active, False)
+        self.assertIs(frame.own_car.regulations_2026, True)
         self.assertEqual(frame.own_car.wing_damage_fl_pct, 12.0)
 
         # Also check F1 25 ERS index layout (deployed_this_lap at index 23, no harvest limit)
@@ -459,6 +460,98 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         reg = default_registry()
         self.assertIn("f1_25", reg.list_games())
         self.assertIn("f1_26", reg.list_games())
+
+    def test_f1_26_non_2026_regulations_car(self) -> None:
+        decoder = F1_26_SPEC.build_decoder()
+        slots = {
+            "f1.session": RawSlot(
+                "f1.session",
+                F1_26_SPEC.pack_session_packet(session_uid=202602, track_id=11, session_type=15),
+                1.0,
+                1,
+            ),
+            "f1.car_telemetry": RawSlot(
+                "f1.car_telemetry",
+                F1_26_SPEC.pack_car_telemetry_packet(
+                    session_uid=202602,
+                    player_car_index=0,
+                    cars={0: {"speed_kph": 310, "gear": 8, "drs_active": True}},
+                ),
+                1.0,
+                1,
+            ),
+            "f1.car_status": RawSlot(
+                "f1.car_status",
+                F1_26_SPEC.pack_car_status_packet(
+                    session_uid=202602,
+                    player_car_index=0,
+                    cars={
+                        0: {
+                            "drs_allowed": True,
+                            "ers_deploy_mode": 3,
+                            "ers_store_energy_j": 2_500_000.0,
+                            "ers_harvest_limit_per_lap": 8_500_000.0,
+                        }
+                    },
+                ),
+                1.0,
+                1,
+            ),
+            "f1.car_telemetry_2": RawSlot(
+                "f1.car_telemetry_2",
+                F1_26_SPEC.pack_car_telemetry2_packet(
+                    session_uid=202602,
+                    player_car_index=0,
+                    cars={
+                        0: {
+                            "active_aero_mode": 0,
+                            "active_aero_available": False,
+                            "overtake_available": True,
+                            "overtake_active": True,
+                            "regulations_2026": False,
+                        }
+                    },
+                ),
+                1.0,
+                1,
+            ),
+        }
+        frame1 = decoder.decode(RawSnapshot(1.0, slots))
+        self.assertIs(frame1.own_car.regulations_2026, False)
+        self.assertIs(frame1.own_car.drs_allowed, True)
+        self.assertIs(frame1.own_car.drs_active, True)
+        self.assertEqual(frame1.own_car.ers_deploy_mode, "overtake")
+        self.assertIsNone(frame1.own_car.ers_harvest_limit_per_lap_j)
+        self.assertIsNone(frame1.own_car.overtake_available)
+        self.assertIsNone(frame1.own_car.overtake_active)
+
+        # Subsequent tick where ONLY f1.car_status updates (f1.car_telemetry_2 stays unchanged)
+        slots_tick2 = {
+            **slots,
+            "f1.car_status": RawSlot(
+                "f1.car_status",
+                F1_26_SPEC.pack_car_status_packet(
+                    session_uid=202602,
+                    player_car_index=0,
+                    cars={
+                        0: {
+                            "drs_allowed": True,
+                            "ers_deploy_mode": 3,
+                            "ers_store_energy_j": 2_200_000.0,
+                            "ers_harvest_limit_per_lap": 9_000_000.0,
+                        }
+                    },
+                ),
+                2.0,
+                2,
+            ),
+        }
+        frame2 = decoder.decode(RawSnapshot(2.0, slots_tick2))
+        self.assertIs(frame2.own_car.regulations_2026, False)
+        self.assertEqual(frame2.own_car.ers_deploy_mode, "overtake")
+        self.assertIsNone(frame2.own_car.ers_harvest_limit_per_lap_j)
+        self.assertIsNone(frame2.own_car.overtake_available)
+        self.assertIsNone(frame2.own_car.overtake_active)
 
     def test_pdf_session_types_tracks_events_and_result_status_filter(self) -> None:
         import struct

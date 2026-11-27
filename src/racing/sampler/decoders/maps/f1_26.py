@@ -72,7 +72,9 @@ class F126Spec(F125Spec):
         frame: CanonicalFrame,
         changed_channels: set[str],
     ) -> None:
-        if "f1.car_telemetry_2" not in changed_channels or "f1.car_telemetry_2" not in raw.slots:
+        if "f1.car_telemetry_2" not in raw.slots:
+            return
+        if not (changed_channels & {"f1.car_telemetry_2", "f1.car_status", "f1.car_telemetry"}):
             return
         parsed = self.parse_car_telemetry2_packet(raw.slots["f1.car_telemetry_2"].data)
         car = self._player_car(parsed)
@@ -90,11 +92,19 @@ class F126Spec(F125Spec):
         }
         frame.extras["f1_26"] = telemetry2
         own = frame.own_car or OwnCarState()
-        own.overtake_available = telemetry2["overtake_available"]
-        own.overtake_active = telemetry2["overtake_active"]
-        if telemetry2["regulations_2026"]:
+        regs_2026 = telemetry2["regulations_2026"]
+        own.regulations_2026 = regs_2026
+        if regs_2026:
+            own.overtake_available = telemetry2["overtake_available"]
+            own.overtake_active = telemetry2["overtake_active"]
             own.drs_allowed = telemetry2["overtake_available"] or telemetry2["active_aero_available"]
             own.drs_active = telemetry2["overtake_active"] or (telemetry2["active_aero_mode"] == 1)
+        else:
+            own.overtake_available = None
+            own.overtake_active = None
+            own.ers_harvest_limit_per_lap_j = None
+            if own.ers_deploy_mode == "boost":
+                own.ers_deploy_mode = "overtake"
         frame.own_car = own
 
     def overrides(self) -> list[Callable[[RawSnapshot, CanonicalFrame, set[str]], None]]:
@@ -110,6 +120,7 @@ class F126Spec(F125Spec):
             *super().native_override_fields(),
             "own_car.overtake_available",
             "own_car.overtake_active",
+            "own_car.regulations_2026",
         )
 
     def _session_tail_bytes(self, **kwargs: Any) -> bytes:

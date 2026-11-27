@@ -1445,6 +1445,107 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                     )
                     self.assertIn("Overtake Mode enabled", oven_prompt)
 
+    async def test_f1_26_non_2026_regulations_switches_prompt_and_hides_2026_ers_fields(self) -> None:
+        from racing.common.canonical import OwnCarState, Provenance
+
+        clock = _FakeClock(600.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "non_2026_regs.db"
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+            try:
+                caps = json.dumps(
+                    {
+                        "session.session_type": Provenance.NATIVE.value,
+                        "own_car.ers_store_energy_j": Provenance.NATIVE.value,
+                    }
+                )
+                with conn:
+                    conn.execute(
+                        "INSERT INTO sessions (session_uid, game_id, track, session_type, started_at, capabilities) "
+                        "VALUES ('u26-25car', 'f1_26', 'Monza', 'race', 590.0, ?)",
+                        (caps,),
+                    )
+                    conn.execute(
+                        "INSERT OR REPLACE INTO heartbeat (id, updated_at, game_id, status) "
+                        "VALUES (1, 599.0, 'f1_26', 'running')"
+                    )
+                    own26 = OwnCarState(
+                        position=3,
+                        current_lap=4,
+                        ers_deploy_mode="boost",
+                        ers_store_energy_j=3_000_000.0,
+                        ers_max_store_energy_j=4_000_000.0,
+                        ers_harvest_limit_per_lap_j=8_500_000.0,
+                        overtake_available=True,
+                        overtake_active=False,
+                        regulations_2026=True,
+                    )
+                    conn.execute(
+                        "INSERT INTO current_state (session_id, domain, payload, updated_at, seq) "
+                        "VALUES (1, 'own_car', ?, 599.0, 1)",
+                        (json.dumps(own26.to_dict()),),
+                    )
+
+                with LocalHarness.from_db(conn, clock=clock) as h:
+                    self.assertEqual(h.active_game_id(), "f1_26")
+
+                    out_stream = MemoryAudioOutputStream()
+                    audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+
+                    def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                        if "setup" in msg:
+                            ws.push_incoming({"setupComplete": {}})
+
+                    backend = GeminiLiveBackend(
+                        RealtimeConfig(
+                            model="gemini-3.8-live",
+                            gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                        ),
+                        h,
+                        audio_io,
+                        ptt_enabled=True,
+                        transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                        clock=clock,
+                    )
+                    agent = RaceEngineerAgent(harness=h, backend=backend, audio_io=audio_io, clock=clock)
+                    async with agent:
+                        self.assertIn("Straight Mode", agent.system_prompt)
+                        self.assertIn("never say 'DRS'", agent.system_prompt)
+
+                        own25 = OwnCarState(
+                            position=3,
+                            current_lap=4,
+                            ers_deploy_mode="overtake",
+                            ers_store_energy_j=3_000_000.0,
+                            ers_max_store_energy_j=4_000_000.0,
+                            ers_harvest_limit_per_lap_j=None,
+                            overtake_available=None,
+                            overtake_active=None,
+                            regulations_2026=False,
+                        )
+                        with conn:
+                            conn.execute(
+                                "UPDATE current_state SET payload = ?, updated_at = ?, seq = 2 "
+                                "WHERE session_id = 1 AND domain = 'own_car'",
+                                (json.dumps(own25.to_dict()), clock.now),
+                            )
+
+                        self.assertEqual(h.active_game_id(), "f1_25")
+                        await agent._sync_game_prompt()
+                        self.assertIn("traditional DRS", agent.system_prompt)
+                        self.assertNotIn("never say 'DRS'", agent.system_prompt)
+
+                        ers_res = h.call("get_ers_status", {})
+                        self.assertTrue(ers_res.available)
+                        assert ers_res.data is not None
+                        self.assertEqual(ers_res.data["deploy_mode"], "overtake")
+                        self.assertNotIn("overtake_available", ers_res.data)
+                        self.assertNotIn("overtake_active", ers_res.data)
+                        self.assertNotIn("harvest_limit_per_lap_mj", ers_res.data)
+            finally:
+                conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

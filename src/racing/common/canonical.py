@@ -261,6 +261,7 @@ class OwnCarState:
     ers_harvest_limit_per_lap_j: float | None = None
     overtake_available: bool | None = None
     overtake_active: bool | None = None
+    regulations_2026: bool | None = None
     wing_damage_fl_pct: float | None = None
     wing_damage_fr_pct: float | None = None
 
