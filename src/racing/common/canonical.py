@@ -118,6 +118,7 @@ class DriverStanding:
     in_pits: bool = False
     tyre_compound: str | None = None
     pit_stops: int | None = None
+    sector: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return _serialize_value(self)
@@ -137,6 +138,7 @@ class DriverStanding:
             in_pits=bool(data.get("in_pits", False)),
             tyre_compound=data.get("tyre_compound"),
             pit_stops=data.get("pit_stops"),
+            sector=int(data["sector"]) if data.get("sector") is not None else None,
         )
 
 
@@ -288,8 +290,26 @@ class WeatherState:
 
 
 @dataclass
+class MarshalZone:
+    """Single marshal zone segment around the circuit (start_frac in [0.0, 1.0))."""
+
+    start_frac: float
+    flag: FlagType = FlagType.NONE
+
+    def to_dict(self) -> dict[str, Any]:
+        return _serialize_value(self)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> MarshalZone:
+        return cls(
+            start_frac=float(data.get("start_frac", 0.0)),
+            flag=FlagType(data.get("flag", FlagType.NONE)),
+        )
+
+
+@dataclass
 class FlagsState:
-    """Track-wide flags, sector flags, and safety car state."""
+    """Track-wide flags, sector flags, safety car state, and marshal zones."""
 
     flag: FlagType = FlagType.NONE
     safety_car: SafetyCarStatus = SafetyCarStatus.NONE
@@ -298,6 +318,7 @@ class FlagsState:
         FlagType.NONE,
         FlagType.NONE,
     )
+    marshal_zones: list[MarshalZone] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return _serialize_value(self)
@@ -308,10 +329,17 @@ class FlagsState:
         sectors = tuple(FlagType(item) for item in raw_sectors[:3])
         while len(sectors) < 3:
             sectors = (*sectors, FlagType.NONE)
+        raw_zones = data.get("marshal_zones", [])
+        zones = [
+            MarshalZone.from_dict(item)
+            for item in raw_zones
+            if isinstance(item, Mapping)
+        ]
         return cls(
             flag=FlagType(data.get("flag", FlagType.NONE)),
             safety_car=SafetyCarStatus(data.get("safety_car", SafetyCarStatus.NONE)),
             sector_flags=sectors,  # type: ignore[arg-type]
+            marshal_zones=zones,
         )
 
 

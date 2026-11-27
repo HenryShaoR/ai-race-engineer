@@ -11,6 +11,7 @@ from racing.app.harness.services import (
     GapService,
     LapService,
     RaceSummaryService,
+    TrackMapService,
     TyreService,
 )
 from racing.app.harness.subscriptions import SubscriptionService
@@ -28,6 +29,7 @@ from racing.app.harness.tools.subscriptions import (
     UnsubscribeTool,
 )
 from racing.app.harness.tools.summary import RaceSummaryTool
+from racing.app.harness.tools.track_map import TrackMapTool
 from racing.app.harness.tools.tyres import TyreStatusTool
 
 
@@ -40,6 +42,7 @@ def build_default_tools(
     gap_service: GapService,
     lap_service: LapService,
     ers_service: ErsService,
+    track_map_service: TrackMapService,
     event_query_service: EventQueryService,
     summary_service: RaceSummaryService,
     subscription_service: SubscriptionService,
@@ -52,6 +55,7 @@ def build_default_tools(
         ErsStatusTool(ers_service),
         LeaderboardTool(gap_service),
         GapTool(gap_service),
+        TrackMapTool(track_map_service),
         LapTimesTool(lap_service),
         CapabilitiesTool(capability_service, registry),
         RecentEventsTool(event_query_service),
@@ -70,6 +74,7 @@ def build_default_registry(
     gap_service: GapService,
     lap_service: LapService,
     ers_service: ErsService,
+    track_map_service: TrackMapService,
     event_query_service: EventQueryService,
     summary_service: RaceSummaryService,
     subscription_service: SubscriptionService,
@@ -84,6 +89,7 @@ def build_default_registry(
         gap_service=gap_service,
         lap_service=lap_service,
         ers_service=ers_service,
+        track_map_service=track_map_service,
         event_query_service=event_query_service,
         summary_service=summary_service,
         subscription_service=subscription_service,
@@ -105,6 +111,7 @@ __all__ = [
     "RecentEventsTool",
     "SubscribeTool",
     "Tool",
+    "TrackMapTool",
     "TyreStatusTool",
     "UnsubscribeTool",
     "build_default_registry",

@@ -29,6 +29,7 @@ from racing.app.harness.services import (
     GapService,
     LapService,
     RaceSummaryService,
+    TrackMapService,
     TyreService,
     latest_telemetry_timestamp,
     telemetry_health,
@@ -125,6 +126,11 @@ class LocalHarness(Harness):
             clock=clock,
             stale_threshold_s=stale_threshold_s,
         )
+        self._track_map_service = TrackMapService(
+            race_repo,
+            clock=clock,
+            stale_threshold_s=stale_threshold_s,
+        )
         self._event_query_service = EventQueryService(
             race_repo,
             clock=clock,
@@ -148,6 +154,7 @@ class LocalHarness(Harness):
             gap_service=self._gap_service,
             lap_service=self._lap_service,
             ers_service=self._ers_service,
+            track_map_service=self._track_map_service,
             event_query_service=self._event_query_service,
             summary_service=self._summary_service,
             subscription_service=self._subscription_service,

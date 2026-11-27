@@ -1803,6 +1803,55 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         self.assertEqual(_eval(25.0, 8, rewind_to=18.0), [])
         self.assertEqual(_eval(28.0, 8), [])
 
+    def test_f1_marshal_zones_car_sector_and_yellow_flag_location_enrichment(self) -> None:
+        dec = F1_25_SPEC.build_decoder()
+        zones = [(0.0, 1), (0.35, 3), (0.55, 1), (0.80, 0)]
+        pkts = {
+            "f1.session": F1_25_SPEC.pack_session_packet(
+                session_uid=7777,
+                track_length_m=5400,
+                marshal_zones=zones,
+            ),
+            "f1.lap_data": F1_25_SPEC.pack_lap_data_packet(
+                session_uid=7777,
+                cars={
+                    0: {"position": 2, "current_lap": 5, "lap_distance_m": 1200.0, "sector": 1, "result_status": 2},
+                    1: {"position": 1, "current_lap": 5, "lap_distance_m": 2100.0, "sector": 2, "result_status": 2},
+                },
+            ),
+            "f1.participants": F1_25_SPEC.pack_participants_packet(
+                session_uid=7777,
+                names={0: "Player", 1: "Leader"},
+            ),
+        }
+        slots1 = {ch: RawSlot(ch, data, 10.0, i + 1) for i, (ch, data) in enumerate(pkts.items())}
+        f1 = dec.decode(RawSnapshot(10.0, slots1))
+        self.assertIsNotNone(f1.flags)
+        assert f1.flags is not None
+        self.assertEqual(len(f1.flags.marshal_zones), 4)
+        self.assertEqual(f1.flags.marshal_zones[1].flag, FlagType.YELLOW)
+        self.assertAlmostEqual(f1.flags.marshal_zones[1].start_frac, 0.35, places=2)
+        self.assertIsNotNone(f1.standings)
+        assert f1.standings is not None
+        self.assertEqual([(e.driver_name, e.sector) for e in f1.standings.entries], [("Leader", 3), ("Player", 2)])
+
+        rule = FlagRule(debounce_samples=2)
+        tracker = ContextTracker()
+        self.assertEqual(rule.evaluate(f1, tracker.update(f1)), [])
+        slots2 = {ch: RawSlot(ch, data, 10.5, i + 10) for i, (ch, data) in enumerate(pkts.items())}
+        f2 = dec.decode(RawSnapshot(10.5, slots2))
+        evs = rule.evaluate(f2, tracker.update(f2))
+        self.assertEqual([e.event_type for e in evs], ["yellow_flag"])
+        payload = evs[0].payload
+        self.assertEqual(payload["flag"], "yellow")
+        self.assertEqual(payload["sector"], 2)
+        self.assertEqual(payload["sectors"], [2])
+        self.assertEqual(len(payload["zones"]), 1)
+        self.assertEqual(payload["zones"][0]["zone_index"], 2)
+        self.assertAlmostEqual(payload["zones"][0]["start_pct"], 35.0, places=1)
+        self.assertAlmostEqual(payload["zones"][0]["end_pct"], 55.0, places=1)
+        self.assertEqual(payload["zones"][0]["sector"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

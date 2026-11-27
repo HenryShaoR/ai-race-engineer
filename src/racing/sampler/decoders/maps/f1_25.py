@@ -11,6 +11,7 @@ from racing.common.canonical import (
     DriverStanding,
     FlagType,
     FlagsState,
+    MarshalZone,
     NativeEvent,
     SafetyCarStatus,
     SessionType,
@@ -391,6 +392,10 @@ class F125Spec:
                     if flag != FlagType.NONE:
                         sector_flags[sec] = flag
                 flags.sector_flags = (sector_flags[0], sector_flags[1], sector_flags[2])
+                flags.marshal_zones = [
+                    MarshalZone(start_frac=round(float(start), 4), flag=flag)
+                    for start, flag in zones
+                ]
 
             fia_flag = FlagType.NONE
             if "f1.car_status" in raw.slots:
@@ -432,6 +437,7 @@ class F125Spec:
                     continue
                 delta_ahead_s = _combine_ms(car[6], car[7]) / 1000.0
                 delta_leader_s = _combine_ms(car[8], car[9]) / 1000.0
+                raw_sec = int(car[17])
                 entries.append(
                     DriverStanding(
                         car_index=idx,
@@ -446,6 +452,7 @@ class F125Spec:
                         in_pits=int(car[15]) > 0,
                         tyre_compound=compounds.get(idx),
                         pit_stops=int(car[16]),
+                        sector=(raw_sec + 1) if 0 <= raw_sec <= 2 else None,
                     )
                 )
             entries.sort(key=lambda item: item.position)
@@ -736,6 +743,7 @@ class F125Spec:
         return (
             "flags.flag",
             "flags.sector_flags",
+            "flags.marshal_zones",
             "standings.player_car_index",
             "standings.entries",
         )

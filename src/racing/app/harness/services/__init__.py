@@ -12,6 +12,7 @@ from racing.app.harness.services.fuel import FuelService
 from racing.app.harness.services.gap import GapService
 from racing.app.harness.services.laps import LapService
 from racing.app.harness.services.summary import RaceSummaryService
+from racing.app.harness.services.track_map import TrackMapService
 from racing.app.harness.services.tyres import TyreService
 
 __all__ = [
@@ -22,6 +23,7 @@ __all__ = [
     "GapService",
     "LapService",
     "RaceSummaryService",
+    "TrackMapService",
     "TyreService",
     "enrich_capabilities",
     "latest_telemetry_timestamp",
