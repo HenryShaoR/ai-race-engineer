@@ -1809,5 +1809,138 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                 conn.close()
 
 
+class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_gemini_intermediate_turn_complete_waits_for_spoken_tool_followup(self) -> None:
+        import base64
+
+        clock = _FakeClock(500.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "gemini_followup.db"
+            _seed_v4_race_db(db_path, now_s=clock.now)
+            pcm_out = synthesize_tone_pcm(60, sample_rate_hz=24000, freq_hz=520.0)
+
+            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                if "setup" in msg:
+                    ws.push_incoming({"setupComplete": {}})
+                elif "realtimeInput" in msg:
+                    ri = msg["realtimeInput"]
+                    if isinstance(ri, dict) and "activityEnd" in ri:
+                        ws.push_incoming(
+                            {
+                                "toolCall": {
+                                    "functionCalls": [
+                                        {
+                                            "id": "call-gap-1",
+                                            "name": "get_gap_to",
+                                            "args": {"target": "ahead"},
+                                        }
+                                    ]
+                                }
+                            }
+                        )
+                elif "toolResponse" in msg:
+                    # Gemini Live emits an intermediate turnComplete before streaming the spoken answer
+                    ws.push_incoming(
+                        {
+                            "serverContent": {
+                                "inputTranscription": {"text": "gap ahead"},
+                                "turnComplete": True,
+                            }
+                        }
+                    )
+                    ws.push_incoming(
+                        {
+                            "serverContent": {
+                                "outputTranscription": {"text": "Norris is 2.3s ahead."},
+                                "modelTurn": {
+                                    "parts": [
+                                        {
+                                            "inlineData": {
+                                                "mimeType": "audio/pcm;rate=24000",
+                                                "data": base64.b64encode(pcm_out).decode("ascii"),
+                                            }
+                                        }
+                                    ]
+                                },
+                                "turnComplete": True,
+                            }
+                        }
+                    )
+
+            out_stream = MemoryAudioOutputStream(AudioFormat(sample_rate_hz=16000, channels=1))
+            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+
+            with LocalHarness.from_db(db_path, clock=clock) as harness:
+                backend = GeminiLiveBackend(
+                    RealtimeConfig(
+                        model="gemini-3.8-live",
+                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                    ),
+                    harness,
+                    audio_io,
+                    ptt_enabled=True,
+                    transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                    clock=clock,
+                )
+                agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
+                async with agent:
+                    clip = synthesize_tone_pcm(100, sample_rate_hz=16000)
+                    turn = await asyncio.wait_for(agent.on_driver_clip(clip), timeout=2.0)
+                    self.assertEqual(turn.text_out, "Norris is 2.3s ahead.")
+                    self.assertEqual(turn.tool_calls[0]["name"], "get_gap_to")
+                    self.assertGreater(len(out_stream.all_bytes()), 0)
+
+    async def test_gemini_tool_followup_timeout_completes_cleanly(self) -> None:
+        clock = _FakeClock(500.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "gemini_followup_timeout.db"
+            _seed_v4_race_db(db_path, now_s=clock.now)
+
+            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                if "setup" in msg:
+                    ws.push_incoming({"setupComplete": {}})
+                elif "realtimeInput" in msg:
+                    ri = msg["realtimeInput"]
+                    if isinstance(ri, dict) and "activityEnd" in ri:
+                        ws.push_incoming(
+                            {
+                                "toolCall": {
+                                    "functionCalls": [
+                                        {
+                                            "id": "call-gap-2",
+                                            "name": "get_gap_to",
+                                            "args": {"target": "ahead"},
+                                        }
+                                    ]
+                                }
+                            }
+                        )
+                elif "toolResponse" in msg:
+                    ws.push_incoming({"serverContent": {"turnComplete": True}})
+
+            out_stream = MemoryAudioOutputStream(AudioFormat(sample_rate_hz=16000, channels=1))
+            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+
+            with LocalHarness.from_db(db_path, clock=clock) as harness:
+                backend = GeminiLiveBackend(
+                    RealtimeConfig(
+                        model="gemini-3.8-live",
+                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                    ),
+                    harness,
+                    audio_io,
+                    ptt_enabled=True,
+                    transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                    clock=clock,
+                )
+                backend._tool_followup_timeout_s = 0.05
+                agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
+                async with agent:
+                    clip = synthesize_tone_pcm(100, sample_rate_hz=16000)
+                    turn = await asyncio.wait_for(agent.on_driver_clip(clip), timeout=2.0)
+                    self.assertIsNone(turn.text_out)
+                    self.assertEqual(turn.tool_calls[0]["name"], "get_gap_to")
+
+
 if __name__ == "__main__":
     unittest.main()

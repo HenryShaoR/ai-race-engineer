@@ -130,6 +130,9 @@ class RealtimeBackend(VoiceBackend):
         self._turn_lock = asyncio.Lock()
         self._active_turn: _TurnAccumulator | None = None
         self._accepting_response: bool = False
+        self._tool_followup_pending: bool = False
+        self._tool_followup_timer: asyncio.TimerHandle | None = None
+        self._tool_followup_timeout_s: float = 10.0
         self._on_turn_complete: Callable[[Turn], None] | None = None
         self.history: list[Turn] = []
 
@@ -296,7 +299,26 @@ class RealtimeBackend(VoiceBackend):
         if self._active_turn is not None and mark_cancelled:
             self._active_turn.cancelled = True
 
+    def _cancel_tool_followup_timer(self) -> None:
+        if self._tool_followup_timer is not None:
+            self._tool_followup_timer.cancel()
+            self._tool_followup_timer = None
+
+    def _arm_tool_followup_timeout(self, acc: _TurnAccumulator) -> None:
+        self._cancel_tool_followup_timer()
+        loop = asyncio.get_running_loop()
+
+        def _on_timeout() -> None:
+            self._tool_followup_timer = None
+            if self._active_turn is acc:
+                logger.warning("Gemini tool follow-up timed out")
+                self._complete_active_turn()
+
+        self._tool_followup_timer = loop.call_later(self._tool_followup_timeout_s, _on_timeout)
+
     def _complete_active_turn(self) -> None:
+        self._tool_followup_pending = False
+        self._cancel_tool_followup_timer()
         self._accepting_response = False
         acc = self._active_turn
         self._active_turn = None
@@ -419,6 +441,8 @@ class RealtimeBackend(VoiceBackend):
         self._transport = transport
         self._session_started_at = self._clock()
         self._resync_needed = False
+        self._tool_followup_pending = False
+        self._cancel_tool_followup_timer()
         self._recv_task = asyncio.create_task(self._receive_loop(transport))
         try:
             await self._send_session_setup()

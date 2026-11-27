@@ -214,6 +214,7 @@ class GeminiLiveBackend(RealtimeBackend):
                     }
                 )
             if responses:
+                self._tool_followup_pending = True
                 await self._send_json({"toolResponse": {"functionResponses": responses}})
 
         server_content = msg.get("serverContent")
@@ -229,11 +230,32 @@ class GeminiLiveBackend(RealtimeBackend):
 
         output_tx = server_content.get("outputTranscription")
         if isinstance(output_tx, dict) and output_tx.get("text"):
+            self._tool_followup_pending = False
+            self._cancel_tool_followup_timer()
             self._record_output_text(str(output_tx["text"]))
 
         model_turn = server_content.get("modelTurn")
         if isinstance(model_turn, dict):
-            for part in model_turn.get("parts", []):
+            parts = model_turn.get("parts", [])
+            has_model_output = any(
+                isinstance(part, dict)
+                and (
+                    bool(part.get("text"))
+                    or (
+                        isinstance(part.get("inlineData"), dict)
+                        and bool(part["inlineData"].get("data"))
+                        and (
+                            not str(part["inlineData"].get("mimeType", "")).strip()
+                            or str(part["inlineData"].get("mimeType", "")).lower().startswith("audio/")
+                        )
+                    )
+                )
+                for part in parts
+            )
+            if has_model_output:
+                self._tool_followup_pending = False
+                self._cancel_tool_followup_timer()
+            for part in parts:
                 if not isinstance(part, dict):
                     continue
                 if part.get("text"):
@@ -246,4 +268,12 @@ class GeminiLiveBackend(RealtimeBackend):
                         self._record_output_audio(pcm)
 
         if server_content.get("turnComplete"):
+            if self._tool_followup_pending:
+                logger.debug(
+                    "Ignoring intermediate Gemini turnComplete after toolResponse; awaiting follow-up"
+                )
+                self._tool_followup_pending = False
+                if self._active_turn is not None:
+                    self._arm_tool_followup_timeout(self._active_turn)
+                return
             self._complete_active_turn()
