@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 from pathlib import Path
 import sqlite3
@@ -10,6 +11,9 @@ import sys
 import time
 from typing import Any, Callable
 
+from racing.app.agent import RaceEngineerAgent
+from racing.app.agent.audio import AudioIO, MemoryAudioOutputStream, PushToTalk
+from racing.app.agent.voice import FakeVoiceBackend, VoiceBackend, build_realtime_backend
 from racing.app.harness import LocalHarness
 from racing.app.harness.repositories.sqlite import SqliteRaceRepository
 from racing.common.canonical import EventRecord
@@ -126,6 +130,19 @@ def _build_parser() -> argparse.ArgumentParser:
     events_p.add_argument("--subscribe", action="append", default=[], help="Subscribe to event type before polling")
     events_p.add_argument("--unsubscribe", action="append", default=[], help="Unsubscribe from event type before polling")
     events_p.add_argument("--mute", action="append", default=[], help="Mute event type as TYPE:LAPS before polling")
+
+    agent_p = subparsers.add_parser("agent", help="Run the Phase 3 voice race engineer agent")
+    agent_p.add_argument(
+        "--fake",
+        action="store_true",
+        help="Use offline FakeVoiceBackend + in-memory audio output instead of live realtime API",
+    )
+    agent_p.add_argument(
+        "--duration",
+        type=float,
+        default=0.0,
+        help="Optional run duration in seconds (0 = until Ctrl+C)",
+    )
     return parser
 
 
@@ -279,6 +296,8 @@ def main(argv: list[str] | None = None) -> int:
 
         harness = LocalHarness.from_db(conn, clock=clock_fn)
         try:
+            if args.command == "agent":
+                return _run_agent_command(cfg, args, harness)
             return _execute_single_command(args, harness)
         finally:
             harness.close()
@@ -287,6 +306,36 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     finally:
         conn.close()
+
+
+def _run_agent_command(cfg: Any, args: argparse.Namespace, harness: LocalHarness) -> int:
+    if args.fake:
+        audio_io = AudioIO(cfg.voice.audio, output_stream=MemoryAudioOutputStream())
+        backend: VoiceBackend = FakeVoiceBackend(harness, audio_io)
+    else:
+        audio_io = AudioIO(cfg.voice.audio)
+        backend = build_realtime_backend(cfg, harness=harness, audio_io=audio_io)
+
+    ptt = PushToTalk(cfg.voice.push_to_talk, audio_stream=audio_io.input_stream)
+    agent = RaceEngineerAgent(
+        harness=harness,
+        backend=backend,
+        audio_io=audio_io,
+        ptt=ptt,
+    )
+    duration_s = args.duration if args.duration > 0 else None
+
+    async def _runner() -> None:
+        try:
+            await agent.run(duration_s=duration_s)
+        finally:
+            await agent.stop()
+
+    try:
+        asyncio.run(_runner())
+    except KeyboardInterrupt:
+        pass
+    return 0
 
 
 def _execute_single_command(args: argparse.Namespace, harness: LocalHarness) -> int:

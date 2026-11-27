@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+import time
 from typing import Any, AsyncIterator, Callable, Mapping, Sequence
 
 import numpy as np
@@ -63,11 +64,15 @@ class FakeVoiceBackend(VoiceBackend):
         *,
         scripted_turns: Sequence[ScriptedTurn] | None = None,
         sample_rate_hz: int = 16000,
+        always_on_turn_bytes: int = 3200,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._harness = harness
         self._audio_io = audio_io
         self._script = deque(scripted_turns or ())
         self._sample_rate_hz = int(sample_rate_hz)
+        self._always_on_turn_bytes = max(2, int(always_on_turn_bytes))
+        self._clock = clock
         self.started: bool = False
         self.stopped: bool = False
         self.tools: list[dict[str, Any]] = []
@@ -77,6 +82,29 @@ class FakeVoiceBackend(VoiceBackend):
         self.cancel_count: int = 0
         self._cancelled: bool = False
         self._cancel_evt: asyncio.Event | None = None
+        self._always_on_buf = bytearray()
+        self._on_turn_complete: Callable[[Turn], None] | None = None
+
+    def set_turn_callback(self, callback: Callable[[Turn], None] | None) -> None:
+        """Register callback invoked when streamed always-on audio triggers a turn."""
+        self._on_turn_complete = callback
+
+    async def stream_audio(self, pcm_chunk: bytes, *, sample_rate_hz: int = 16000) -> None:
+        """Accumulate live no-PTT audio chunks and emit a turn once turn threshold is met."""
+        if not pcm_chunk:
+            return
+        chunk = (
+            self._audio_io.resample(pcm_chunk, sample_rate_hz, self._sample_rate_hz)
+            if sample_rate_hz != self._sample_rate_hz
+            else pcm_chunk
+        )
+        self._always_on_buf.extend(chunk)
+        if len(self._always_on_buf) >= self._always_on_turn_bytes:
+            clip = bytes(self._always_on_buf)
+            self._always_on_buf.clear()
+            turn = await self.driver_turn(clip)
+            if self._on_turn_complete is not None:
+                self._on_turn_complete(turn)
 
     def enqueue_turn(self, turn: ScriptedTurn) -> None:
         """Queue an additional scripted driver turn response."""
@@ -174,12 +202,16 @@ class FakeVoiceBackend(VoiceBackend):
             )
             spec = ScriptedTurn(tool_calls=default_calls)
 
+        t_start = self._clock()
         executed: list[dict[str, Any]] = []
         results: list[ToolResult] = []
+        tool_ms_total = 0.0
         for tool_name, tool_args in spec.tool_calls:
             if self._cancelled:
                 break
+            t_tool = self._clock()
             res = self._harness.call(tool_name, tool_args)
+            tool_ms_total += max(0.0, (self._clock() - t_tool) * 1000.0)
             results.append(res)
             executed.append(
                 {
@@ -200,11 +232,13 @@ class FakeVoiceBackend(VoiceBackend):
             spec.audio_duration_ms,
             sample_rate_hz=self._sample_rate_hz,
         )
+        first_audio_ms = max(0.0, (self._clock() - t_start) * 1000.0)
         played_pcm, was_cancelled = await self._stream_pcm(
             total_pcm,
             chunk_count=spec.chunk_count,
             chunk_delay_s=spec.chunk_delay_s,
         )
+        total_ms = max(0.0, (self._clock() - t_start) * 1000.0)
 
         turn = Turn(
             audio_in=bytes(audio_clip),
@@ -213,6 +247,11 @@ class FakeVoiceBackend(VoiceBackend):
             audio_out=played_pcm,
             tool_calls=executed,
             cancelled=was_cancelled,
+            latency_ms={
+                "first_audio_ms": round(first_audio_ms, 2),
+                "tool_ms": round(tool_ms_total, 2),
+                "total_ms": round(total_ms, 2),
+            },
         )
         self.history.append(turn)
         self._cancel_evt = None

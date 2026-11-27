@@ -1,0 +1,442 @@
+"""Shared RealtimeBackend lifecycle, PTT/always-on routing, tool calls, latency, and session resync."""
+
+from __future__ import annotations
+
+from abc import abstractmethod
+import asyncio
+from dataclasses import dataclass, field
+import json
+import time
+from typing import Any, Callable, Mapping
+
+from racing.app.agent.audio.io import AudioIO
+from racing.app.agent.audio.player import AudioFrame
+from racing.app.agent.voice.base import Turn, VoiceBackend
+from racing.app.agent.voice.realtime.transport import (
+    AiohttpWebSocketTransport,
+    TransportFactory,
+    WebSocketTransport,
+)
+from racing.app.harness import Harness
+from racing.common.canonical import EventRecord, ToolResult
+from racing.common.config import RealtimeConfig
+
+
+@dataclass
+class _TurnAccumulator:
+    """Mutable per-turn state collected from server frames while a response is in flight."""
+
+    started_at: float
+    audio_in: bytes | None = None
+    text_in_parts: list[str] = field(default_factory=list)
+    text_out_parts: list[str] = field(default_factory=list)
+    audio_out_chunks: list[bytes] = field(default_factory=list)
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    cancelled: bool = False
+    first_audio_ms: float | None = None
+    tool_ms: float = 0.0
+    is_explicit: bool = False
+    future: asyncio.Future[Turn] | None = None
+
+    def to_turn(self, now_s: float) -> Turn:
+        latency: dict[str, float] = {
+            "tool_ms": round(self.tool_ms, 2),
+            "total_ms": round(max(0.0, (now_s - self.started_at) * 1000.0), 2),
+        }
+        if self.first_audio_ms is not None:
+            latency["first_audio_ms"] = round(self.first_audio_ms, 2)
+        text_in = "".join(self.text_in_parts).strip() or None
+        text_out = "".join(self.text_out_parts).strip() or None
+        audio_out = b"".join(self.audio_out_chunks) if self.audio_out_chunks else None
+        return Turn(
+            audio_in=self.audio_in,
+            text_in=text_in,
+            text_out=text_out,
+            audio_out=audio_out,
+            tool_calls=list(self.tool_calls),
+            cancelled=self.cancelled,
+            latency_ms=latency,
+        )
+
+
+class RealtimeBackend(VoiceBackend):
+    """Abstract base for realtime speech-to-speech WebSocket backends (PTT and no-PTT modes)."""
+
+    input_sample_rate_hz: int = 16000
+    output_sample_rate_hz: int = 24000
+
+    def __init__(
+        self,
+        config: RealtimeConfig,
+        harness: Harness,
+        audio_io: AudioIO,
+        *,
+        ptt_enabled: bool = True,
+        transport_factory: TransportFactory | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        setup_timeout_s: float = 10.0,
+    ) -> None:
+        self.config = config
+        self._harness = harness
+        self._audio_io = audio_io
+        self._ptt_enabled = bool(ptt_enabled)
+        self._transport_factory: TransportFactory = (
+            transport_factory or AiohttpWebSocketTransport
+        )
+        self._clock = clock
+        self._setup_timeout_s = float(setup_timeout_s)
+
+        self._tools: list[dict[str, Any]] = []
+        self._system_prompt: str = ""
+        self._transport: WebSocketTransport | None = None
+        self._recv_task: asyncio.Task[None] | None = None
+        self._setup_evt: asyncio.Event | None = None
+        self._setup_error: BaseException | None = None
+        self._session_started_at: float = 0.0
+        self._resync_needed: bool = False
+        self._resync_count: int = 0
+        self._stopped: bool = False
+        self._started: bool = False
+
+        self._turn_lock = asyncio.Lock()
+        self._active_turn: _TurnAccumulator | None = None
+        self._on_turn_complete: Callable[[Turn], None] | None = None
+        self.history: list[Turn] = []
+
+    @property
+    def ptt_enabled(self) -> bool:
+        """Return True for push-to-talk (manual boundaries), False for server-VAD always-on."""
+        return self._ptt_enabled
+
+    @property
+    def resync_count(self) -> int:
+        """Number of times resync_session() re-established the realtime session."""
+        return self._resync_count
+
+    @property
+    def session_age_s(self) -> float:
+        """Seconds elapsed since the active WebSocket session opened."""
+        if not self._started or self._session_started_at <= 0.0:
+            return 0.0
+        return max(0.0, self._clock() - self._session_started_at)
+
+    @property
+    def last_latency_ms(self) -> dict[str, float]:
+        """Latency metrics dict from the most recently completed turn."""
+        if not self.history:
+            return {}
+        return dict(self.history[-1].latency_ms)
+
+    def set_turn_callback(self, callback: Callable[[Turn], None] | None) -> None:
+        """Register callback invoked when an always-on server-VAD turn completes."""
+        self._on_turn_complete = callback
+
+    @abstractmethod
+    def _build_ws_url_and_headers(self) -> tuple[str, dict[str, str]]:
+        """Return WebSocket URL and HTTP headers for opening a session."""
+
+    @abstractmethod
+    async def _send_session_setup(self) -> None:
+        """Transmit provider setup / session.update message."""
+
+    @abstractmethod
+    async def _send_audio_chunk(self, pcm_bytes: bytes, sample_rate_hz: int) -> None:
+        """Transmit one chunk of PCM audio encoded in provider input format."""
+
+    @abstractmethod
+    async def _send_turn_start(self) -> None:
+        """Transmit manual start-of-turn signal (used when ptt_enabled=True)."""
+
+    @abstractmethod
+    async def _send_turn_end(self) -> None:
+        """Transmit manual end-of-turn / response trigger (used when ptt_enabled=True)."""
+
+    @abstractmethod
+    async def _inject_context_text(self, text: str, *, respond: bool) -> None:
+        """Inject text context into session history, optionally requesting a reply."""
+
+    @abstractmethod
+    async def _send_cancel(self) -> None:
+        """Notify provider to interrupt/cancel the current response if supported."""
+
+    @abstractmethod
+    async def _handle_server_message(self, msg: dict[str, Any]) -> None:
+        """Process one decoded JSON message received from the provider WebSocket."""
+
+    async def _send_json(self, payload: Mapping[str, Any]) -> None:
+        if self._transport is None or not self._transport.connected:
+            raise RuntimeError("Realtime WebSocket transport is not connected")
+        await self._transport.send_json(payload)
+
+    def _mark_setup_complete(self, error: BaseException | None = None) -> None:
+        if error is not None and self._setup_error is None:
+            self._setup_error = error
+        if self._setup_evt is not None:
+            self._setup_evt.set()
+
+    def _mark_resync_needed(self) -> None:
+        self._resync_needed = True
+
+    def _ensure_active_turn(
+        self,
+        *,
+        audio_in: bytes | None = None,
+        is_explicit: bool = False,
+    ) -> _TurnAccumulator:
+        if self._active_turn is None:
+            self._active_turn = _TurnAccumulator(
+                started_at=self._clock(),
+                audio_in=audio_in,
+                is_explicit=is_explicit,
+            )
+        elif audio_in is not None and self._active_turn.audio_in is None:
+            self._active_turn.audio_in = audio_in
+        return self._active_turn
+
+    def _record_input_transcript(self, text: str) -> None:
+        cleaned = text.strip()
+        if cleaned:
+            acc = self._ensure_active_turn()
+            acc.text_in_parts.append(text)
+
+    def _record_output_text(self, text: str) -> None:
+        if text:
+            acc = self._ensure_active_turn()
+            acc.text_out_parts.append(text)
+
+    def _record_output_audio(self, pcm_bytes: bytes) -> None:
+        if not pcm_bytes:
+            return
+        acc = self._ensure_active_turn()
+        if acc.first_audio_ms is None:
+            acc.first_audio_ms = max(0.0, (self._clock() - acc.started_at) * 1000.0)
+        acc.audio_out_chunks.append(pcm_bytes)
+        self._audio_io.play(
+            AudioFrame(
+                pcm_bytes=pcm_bytes,
+                sample_rate_hz=self.output_sample_rate_hz,
+                channels=1,
+            )
+        )
+
+    def _execute_tool(self, name: str, args: Mapping[str, Any]) -> tuple[ToolResult, float]:
+        t0 = self._clock()
+        result = self._harness.call(name, args)
+        elapsed_ms = max(0.0, (self._clock() - t0) * 1000.0)
+        acc = self._ensure_active_turn()
+        acc.tool_ms += elapsed_ms
+        acc.tool_calls.append(
+            {
+                "name": name,
+                "arguments": dict(args),
+                "result": result.to_dict(),
+            }
+        )
+        return result, elapsed_ms
+
+    def _handle_barge_in(self, *, mark_cancelled: bool = True) -> None:
+        self._audio_io.flush_output()
+        if self._active_turn is not None and mark_cancelled:
+            self._active_turn.cancelled = True
+
+    def _complete_active_turn(self) -> None:
+        acc = self._active_turn
+        self._active_turn = None
+        if acc is None:
+            return
+        turn = acc.to_turn(self._clock())
+        self.history.append(turn)
+        if acc.future is not None and not acc.future.done():
+            acc.future.set_result(turn)
+        if not acc.is_explicit and self._on_turn_complete is not None:
+            self._on_turn_complete(turn)
+
+    async def _receive_loop(self, transport: WebSocketTransport) -> None:
+        try:
+            while not self._stopped and transport.connected:
+                msg = await transport.receive_json()
+                if msg is None:
+                    break
+                await self._handle_server_message(msg)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._mark_setup_complete(error=exc)
+            acc = self._active_turn
+            self._active_turn = None
+            if acc is not None and acc.future is not None and not acc.future.done():
+                acc.future.set_exception(exc)
+        finally:
+            self._mark_setup_complete()
+            acc = self._active_turn
+            self._active_turn = None
+            if acc is not None:
+                acc.cancelled = True
+                turn = acc.to_turn(self._clock())
+                self.history.append(turn)
+                if acc.future is not None and not acc.future.done():
+                    acc.future.set_result(turn)
+
+    async def _close_transport(self) -> None:
+        recv = self._recv_task
+        self._recv_task = None
+        if recv is not None and not recv.done():
+            recv.cancel()
+            try:
+                await recv
+            except asyncio.CancelledError:
+                pass
+        if self._transport is not None:
+            await self._transport.close()
+            self._transport = None
+
+    async def _open_session(self) -> None:
+        url, headers = self._build_ws_url_and_headers()
+        transport = self._transport_factory()
+        self._setup_error = None
+        self._setup_evt = asyncio.Event()
+        await transport.connect(url, headers=headers)
+        self._transport = transport
+        self._session_started_at = self._clock()
+        self._resync_needed = False
+        self._recv_task = asyncio.create_task(self._receive_loop(transport))
+        try:
+            await self._send_session_setup()
+            await asyncio.wait_for(self._setup_evt.wait(), timeout=self._setup_timeout_s)
+            if self._setup_error is not None:
+                raise self._setup_error
+        except Exception:
+            await self._close_transport()
+            raise
+
+    def _build_resync_summary(self) -> str:
+        """Build compact session resync context strictly through Harness.call()."""
+        summary_res = self._harness.call("get_race_summary", {})
+        events_res = self._harness.call("get_recent_events", {"n": 5})
+        types_res = self._harness.call("get_event_types", {})
+        payload = {
+            "session_resync": True,
+            "race_summary": summary_res.to_dict(),
+            "recent_events": events_res.to_dict(),
+            "subscriptions": types_res.to_dict(),
+        }
+        return (
+            "Session reconnected cleanly. Silent race state context for continuity "
+            "(do not speak until asked): "
+            + json.dumps(payload, separators=(",", ":"))
+        )
+
+    async def resync_session(self) -> None:
+        """Close the aging WebSocket session, open a fresh one, and inject compact race context."""
+        await self._close_transport()
+        await self._open_session()
+        summary = self._build_resync_summary()
+        await self._inject_context_text(summary, respond=False)
+        self._resync_count += 1
+
+    async def _maybe_resync(self) -> None:
+        if not self._started:
+            return
+        if self._resync_needed or self.session_age_s >= self.config.session_max_age_s:
+            await self.resync_session()
+
+    def _prepare_input_pcm(self, pcm_bytes: bytes, src_rate_hz: int) -> bytes:
+        if not pcm_bytes or src_rate_hz == self.input_sample_rate_hz:
+            return pcm_bytes
+        return self._audio_io.resample(pcm_bytes, src_rate_hz, self.input_sample_rate_hz)
+
+    async def start(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
+        self._tools = list(tools)
+        self._system_prompt = system_prompt
+        self._stopped = False
+        await self._open_session()
+        self._started = True
+
+    async def stream_audio(self, pcm_chunk: bytes, *, sample_rate_hz: int = 16000) -> None:
+        """Continuously stream mic chunks upstream when running without PTT gating."""
+        if not pcm_chunk:
+            return
+        if not self._started:
+            raise RuntimeError("RealtimeBackend must be started before streaming audio")
+        await self._maybe_resync()
+        if self._active_turn is None:
+            self._ensure_active_turn(is_explicit=False)
+        resampled = self._prepare_input_pcm(pcm_chunk, sample_rate_hz)
+        await self._send_audio_chunk(resampled, self.input_sample_rate_hz)
+
+    async def driver_turn(self, audio_clip: bytes) -> Turn:
+        """Send one driver utterance clip (PTT or direct) and await completion of the response turn."""
+        if not self._started:
+            raise RuntimeError("RealtimeBackend must be started before driver_turn")
+        async with self._turn_lock:
+            await self._maybe_resync()
+            loop = asyncio.get_running_loop()
+            turn_future: asyncio.Future[Turn] = loop.create_future()
+            self._active_turn = _TurnAccumulator(
+                started_at=self._clock(),
+                audio_in=bytes(audio_clip),
+                is_explicit=True,
+                future=turn_future,
+            )
+
+            if self._ptt_enabled:
+                await self._send_turn_start()
+
+            src_rate = self._audio_io.input_format.sample_rate_hz
+            prepared = self._prepare_input_pcm(audio_clip, src_rate)
+            chunk_bytes = max(320, int(self.input_sample_rate_hz * 0.04) * 2)
+            for offset in range(0, len(prepared), chunk_bytes):
+                await self._send_audio_chunk(
+                    prepared[offset : offset + chunk_bytes],
+                    self.input_sample_rate_hz,
+                )
+
+            # Reset start timestamp right at turn end so latency measures response generation wait
+            if self._active_turn is not None:
+                self._active_turn.started_at = self._clock()
+            if self._ptt_enabled:
+                await self._send_turn_end()
+
+            return await turn_future
+
+    async def event_turn(self, event: EventRecord, *, respond: bool) -> Turn | None:
+        """Inject a telemetry event silently or prompt the model to announce it."""
+        if not self._started:
+            raise RuntimeError("RealtimeBackend must be started before event_turn")
+        text = f"Race event [{event.type}] (lap={event.lap}, critical={event.critical}): {json.dumps(event.payload)}"
+        if not respond:
+            await self._maybe_resync()
+            await self._inject_context_text(text, respond=False)
+            return None
+
+        async with self._turn_lock:
+            await self._maybe_resync()
+            loop = asyncio.get_running_loop()
+            turn_future: asyncio.Future[Turn] = loop.create_future()
+            self._active_turn = _TurnAccumulator(
+                started_at=self._clock(),
+                is_explicit=True,
+                future=turn_future,
+            )
+            self._active_turn.text_in_parts.append(f"[event:{event.type}]")
+            await self._inject_context_text(text, respond=True)
+            return await turn_future
+
+    async def cancel(self) -> None:
+        """Flush local audio immediately, tell provider to cancel, and unblock active turn."""
+        self._audio_io.flush_output()
+        if self._transport is not None and self._transport.connected:
+            try:
+                await self._send_cancel()
+            except Exception:
+                pass
+        if self._active_turn is not None:
+            self._active_turn.cancelled = True
+            self._complete_active_turn()
+
+    async def stop(self) -> None:
+        """Cancel any active response, close WebSocket transport, and mark stopped."""
+        self._stopped = True
+        self._started = False
+        await self.cancel()
+        await self._close_transport()

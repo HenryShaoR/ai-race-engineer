@@ -8,8 +8,43 @@ from typing import Any
 
 
 CONFIG_PATH = Path("config.yaml")
+DEFAULT_REALTIME_MODEL = "gemini-3.8-live"
+VALID_REALTIME_MODELS_BY_PROVIDER: dict[str, frozenset[str]] = {
+    "gemini": frozenset(
+        {
+            "gemini-3.8-live",
+            "gemini-2.5-flash-native-audio-preview-12-2025",
+            "gemini-3.1-flash-live-preview",
+        }
+    ),
+    "openai": frozenset(
+        {
+            "gpt-realtime-2.1-mini",
+            "gpt-realtime-2.1",
+            "gpt-realtime",
+            "gpt-realtime-mini",
+        }
+    ),
+}
+REALTIME_MODEL_TO_PROVIDER: dict[str, str] = {
+    model: provider
+    for provider, models in VALID_REALTIME_MODELS_BY_PROVIDER.items()
+    for model in models
+}
 _VALID_PTT_SOURCES = frozenset({"keyboard", "wheel", "both", "none"})
 _VALID_VOICE_STRATEGIES = frozenset({"realtime", "turn_based"})
+
+
+def derive_realtime_provider(model: str) -> str:
+    """Derive the realtime backend provider from a supported model identifier."""
+    cleaned = str(model).strip()
+    provider = REALTIME_MODEL_TO_PROVIDER.get(cleaned)
+    if provider is None:
+        raise ValueError(
+            f"Invalid voice.realtime.model '{cleaned}'; "
+            f"expected one of {sorted(REALTIME_MODEL_TO_PROVIDER)}"
+        )
+    return provider
 
 
 @dataclass
@@ -61,11 +96,51 @@ class AudioConfig:
 
 
 @dataclass
+class RealtimeProviderConfig:
+    """Per-provider API key and voice preference."""
+
+    api_key: str | None = None
+    voice: str | None = None
+
+
+@dataclass
+class RealtimeConfig:
+    """Realtime voice model transport configuration."""
+
+    model: str = DEFAULT_REALTIME_MODEL
+    session_max_age_s: float = 540.0
+    endpoint: str | None = None
+    gemini: RealtimeProviderConfig = field(default_factory=RealtimeProviderConfig)
+    openai: RealtimeProviderConfig = field(default_factory=RealtimeProviderConfig)
+
+    @property
+    def provider(self) -> str:
+        """Derive active provider ('gemini' or 'openai') from model name."""
+        return derive_realtime_provider(self.model)
+
+    @property
+    def active_provider_config(self) -> RealtimeProviderConfig:
+        """Return credentials/voice config for the active provider."""
+        return self.gemini if self.provider == "gemini" else self.openai
+
+    @property
+    def api_key(self) -> str | None:
+        """API key for the active provider derived from model."""
+        return self.active_provider_config.api_key
+
+    @property
+    def voice(self) -> str | None:
+        """Preferred voice name for the active provider derived from model."""
+        return self.active_provider_config.voice
+
+
+@dataclass
 class VoiceConfig:
     """Top-level voice agent configuration."""
 
     strategy: str = "realtime"
     push_to_talk: PushToTalkConfig = field(default_factory=PushToTalkConfig)
+    realtime: RealtimeConfig = field(default_factory=RealtimeConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
 
 
@@ -137,6 +212,11 @@ def load_config(path: Path | str | None = None) -> AppConfig:
         if isinstance(voice_data.get("audio"), dict)
         else {}
     )
+    realtime_data = (
+        voice_data.get("realtime", {})
+        if isinstance(voice_data.get("realtime"), dict)
+        else {}
+    )
 
     db_path = Path(db_data.get("path", "data/race_engineer.db"))
     busy_timeout = int(db_data.get("busy_timeout_ms", 5000))
@@ -181,6 +261,32 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     if channels not in (1, 2):
         raise ValueError("voice.audio.channels must be 1 or 2")
 
+    if "provider" in realtime_data:
+        raise ValueError(
+            "voice.realtime.provider is not used; provider is derived automatically from voice.realtime.model"
+        )
+    raw_rt_model = realtime_data.get("model")
+    rt_model = (
+        DEFAULT_REALTIME_MODEL
+        if raw_rt_model is None
+        else str(raw_rt_model).strip()
+    )
+    derive_realtime_provider(rt_model)
+    rt_session_max_age_s = float(realtime_data.get("session_max_age_s", 540.0))
+    if rt_session_max_age_s <= 0:
+        raise ValueError("voice.realtime.session_max_age_s must be positive")
+    rt_endpoint = _optional_str(realtime_data.get("endpoint"))
+    gemini_data = (
+        realtime_data.get("gemini", {})
+        if isinstance(realtime_data.get("gemini"), dict)
+        else {}
+    )
+    openai_data = (
+        realtime_data.get("openai", {})
+        if isinstance(realtime_data.get("openai"), dict)
+        else {}
+    )
+
     return AppConfig(
         db=DatabaseConfig(path=db_path, busy_timeout_ms=busy_timeout),
         sampler=SamplerConfig(
@@ -200,6 +306,19 @@ def load_config(path: Path | str | None = None) -> AppConfig:
                 max_clip_ms=max_clip_ms,
                 pre_roll_ms=pre_roll_ms,
                 tail_pad_ms=tail_pad_ms,
+            ),
+            realtime=RealtimeConfig(
+                model=rt_model,
+                session_max_age_s=rt_session_max_age_s,
+                endpoint=rt_endpoint,
+                gemini=RealtimeProviderConfig(
+                    api_key=_optional_str(gemini_data.get("api_key")),
+                    voice=_optional_str(gemini_data.get("voice")),
+                ),
+                openai=RealtimeProviderConfig(
+                    api_key=_optional_str(openai_data.get("api_key")),
+                    voice=_optional_str(openai_data.get("voice")),
+                ),
             ),
             audio=AudioConfig(
                 input_device=str(audio_data.get("input_device", "default")),

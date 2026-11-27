@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Mapping, Sequence
+from typing import Any, AsyncIterator, Callable, Mapping, Sequence
 
 from racing.app.agent.audio.player import AudioFrame
 from racing.common.canonical import EventRecord
@@ -39,12 +39,21 @@ class Turn:
     audio_out: bytes | None = None
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     cancelled: bool = False
+    latency_ms: dict[str, float] = field(default_factory=dict)
 
 
 class VoiceBackend(ABC):
     """Primary abstraction separating RaceEngineerAgent from realtime or turn-based providers."""
 
     provider_schema: str = "canonical"
+
+    def set_turn_callback(self, callback: Callable[[Turn], None] | None) -> None:
+        """Register optional callback invoked when an always-on server-VAD turn completes."""
+        return None
+
+    async def stream_audio(self, pcm_chunk: bytes, *, sample_rate_hz: int = 16000) -> None:
+        """Stream live microphone PCM chunks when running without push-to-talk gating."""
+        raise NotImplementedError(f"{type(self).__name__} does not support live no-PTT streaming")
 
     @abstractmethod
     async def start(self, tools: list[dict[str, Any]], system_prompt: str) -> None:

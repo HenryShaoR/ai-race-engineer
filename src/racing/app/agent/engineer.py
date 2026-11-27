@@ -35,11 +35,18 @@ class RaceEngineerAgent:
         self._stop_requested = False
         self._turn_lock = asyncio.Lock()
         self._active_turn_task: asyncio.Task[Turn] | None = None
+        self._recorded_turn_ids: set[int] = set()
 
     @property
     def is_started(self) -> bool:
         """Return True after start() completes and before stop()."""
         return self._started
+
+    def _record_turn(self, turn: Turn) -> None:
+        ident = id(turn)
+        if ident not in self._recorded_turn_ids:
+            self._recorded_turn_ids.add(ident)
+            self.completed_turns.append(turn)
 
     async def start(self) -> None:
         """Open AudioIO and initialize VoiceBackend with capability-filtered harness tools."""
@@ -47,9 +54,16 @@ class RaceEngineerAgent:
             return
         self._stop_requested = False
         self.audio_io.start()
+        self.backend.set_turn_callback(self._record_turn)
         tools = self.harness.list_tools(provider=self.backend.provider_schema)
         await self.backend.start(tools, self.system_prompt)
         self._started = True
+
+    async def on_audio_chunk(self, pcm_chunk: bytes, *, sample_rate_hz: int = 16000) -> None:
+        """Forward live microphone PCM chunks to VoiceBackend when PTT gating is disabled."""
+        if not self._started:
+            await self.start()
+        await self.backend.stream_audio(pcm_chunk, sample_rate_hz=sample_rate_hz)
 
     async def on_driver_clip(self, audio: bytes) -> Turn:
         """Run one driver push-to-talk turn through the active VoiceBackend."""
@@ -68,7 +82,7 @@ class RaceEngineerAgent:
             finally:
                 if self._active_turn_task is task:
                     self._active_turn_task = None
-        self.completed_turns.append(turn)
+        self._record_turn(turn)
         return turn
 
     async def on_event(self, event: EventRecord, *, respond: bool = False) -> Turn | None:
@@ -78,7 +92,7 @@ class RaceEngineerAgent:
         async with self._turn_lock:
             turn = await self.backend.event_turn(event, respond=respond)
         if turn is not None:
-            self.completed_turns.append(turn)
+            self._record_turn(turn)
         return turn
 
     async def cancel_current(self) -> None:
@@ -120,18 +134,39 @@ class RaceEngineerAgent:
 
         loop = asyncio.get_running_loop()
         clip_queue: asyncio.Queue[bytes] = asyncio.Queue()
+        audio_queue: asyncio.Queue[bytes] = asyncio.Queue()
+        barge_in_event = asyncio.Event()
+        prev_on_press: Any = None
         prev_on_release: Any = None
+        prev_on_audio: Any = None
         ptt_started_here = False
 
         if self.ptt is not None:
+            prev_on_press = self.ptt._on_press
             prev_on_release = self.ptt._on_release
+            prev_on_audio = self.ptt._on_audio
 
-            def _on_clip(clip: CapturedClip) -> None:
-                if prev_on_release is not None:
-                    prev_on_release(clip)
-                loop.call_soon_threadsafe(clip_queue.put_nowait, clip.pcm_bytes)
+            if self.ptt.is_always_on:
+                def _on_audio(chunk: bytes) -> None:
+                    if prev_on_audio is not None:
+                        prev_on_audio(chunk)
+                    loop.call_soon_threadsafe(audio_queue.put_nowait, chunk)
 
-            self.ptt._on_release = _on_clip
+                self.ptt._on_audio = _on_audio
+            else:
+                def _on_press(src: str) -> None:
+                    if prev_on_press is not None:
+                        prev_on_press(src)
+                    loop.call_soon_threadsafe(barge_in_event.set)
+
+                def _on_clip(clip: CapturedClip) -> None:
+                    if prev_on_release is not None:
+                        prev_on_release(clip)
+                    loop.call_soon_threadsafe(clip_queue.put_nowait, clip.pcm_bytes)
+
+                self.ptt._on_press = _on_press
+                self.ptt._on_release = _on_clip
+
             if self.ptt._thread is None:
                 self.ptt.start()
                 ptt_started_here = True
@@ -141,6 +176,15 @@ class RaceEngineerAgent:
             while not self._stop_requested:
                 for event in self.harness.poll_events():
                     await self.on_event(event, respond=False)
+
+                if barge_in_event.is_set():
+                    barge_in_event.clear()
+                    await self.cancel_current()
+
+                while not audio_queue.empty():
+                    chunk = audio_queue.get_nowait()
+                    sample_rate = self.ptt.fmt.sample_rate_hz if self.ptt is not None else 16000
+                    await self.on_audio_chunk(chunk, sample_rate_hz=sample_rate)
 
                 while not clip_queue.empty():
                     clip_bytes = clip_queue.get_nowait()
@@ -153,7 +197,9 @@ class RaceEngineerAgent:
             if self.ptt is not None:
                 if ptt_started_here:
                     self.ptt.stop()
+                self.ptt._on_press = prev_on_press
                 self.ptt._on_release = prev_on_release
+                self.ptt._on_audio = prev_on_audio
 
     async def __aenter__(self) -> RaceEngineerAgent:
         await self.start()

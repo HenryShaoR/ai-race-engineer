@@ -1,0 +1,167 @@
+"""Gemini Live API (BidiGenerateContent) RealtimeBackend implementation."""
+
+from __future__ import annotations
+
+import base64
+import json
+from typing import Any
+from urllib.parse import urlencode
+
+from racing.app.agent.voice.realtime.base import RealtimeBackend
+
+
+class GeminiLiveBackend(RealtimeBackend):
+    """Gemini Multimodal Live WebSocket backend supporting PTT and server-VAD no-PTT modes."""
+
+    provider_schema: str = "gemini"
+    input_sample_rate_hz: int = 16000
+    output_sample_rate_hz: int = 24000
+
+    _DEFAULT_WS_BASE = (
+        "wss://generativelanguage.googleapis.com/ws/"
+        "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+    )
+
+    def _build_ws_url_and_headers(self) -> tuple[str, dict[str, str]]:
+        if self.config.endpoint:
+            return self.config.endpoint, {}
+        if not self.config.api_key:
+            raise RuntimeError(
+                "voice.realtime.gemini.api_key is required in config.yaml for GeminiLiveBackend"
+            )
+        query = urlencode({"key": self.config.api_key})
+        return f"{self._DEFAULT_WS_BASE}?{query}", {}
+
+    async def _send_session_setup(self) -> None:
+        model_name = (
+            self.config.model
+            if self.config.model.startswith("models/")
+            else f"models/{self.config.model}"
+        )
+        generation_config: dict[str, Any] = {"responseModalities": ["AUDIO"]}
+        if self.config.voice:
+            generation_config["speechConfig"] = {
+                "voiceConfig": {
+                    "prebuiltVoiceConfig": {"voiceName": self.config.voice},
+                }
+            }
+
+        setup_payload: dict[str, Any] = {
+            "model": model_name,
+            "generationConfig": generation_config,
+            "systemInstruction": {"parts": [{"text": self._system_prompt}]},
+            "inputAudioTranscription": {},
+            "outputAudioTranscription": {},
+            "realtimeInputConfig": {
+                "automaticActivityDetection": {
+                    "disabled": self.ptt_enabled,
+                }
+            },
+        }
+        if self._tools:
+            setup_payload["tools"] = [{"functionDeclarations": self._tools}]
+
+        await self._send_json({"setup": setup_payload})
+
+    async def _send_turn_start(self) -> None:
+        await self._send_json({"realtimeInput": {"activityStart": {}}})
+
+    async def _send_audio_chunk(self, pcm_bytes: bytes, sample_rate_hz: int) -> None:
+        if not pcm_bytes:
+            return
+        b64 = base64.b64encode(pcm_bytes).decode("ascii")
+        await self._send_json(
+            {
+                "realtimeInput": {
+                    "audio": {
+                        "mimeType": f"audio/pcm;rate={int(sample_rate_hz)}",
+                        "data": b64,
+                    }
+                }
+            }
+        )
+
+    async def _send_turn_end(self) -> None:
+        await self._send_json({"realtimeInput": {"activityEnd": {}}})
+
+    async def _inject_context_text(self, text: str, *, respond: bool) -> None:
+        await self._send_json(
+            {
+                "clientContent": {
+                    "turns": [{"role": "user", "parts": [{"text": text}]}],
+                    "turnComplete": respond,
+                }
+            }
+        )
+
+    async def _send_cancel(self) -> None:
+        # Gemini Live ends/interrupts model output via new activity or turn reset; no dedicated cancel frame.
+        return None
+
+    async def _handle_server_message(self, msg: dict[str, Any]) -> None:
+        if "error" in msg:
+            raise RuntimeError(f"Gemini Live error: {msg['error']}")
+
+        if "setupComplete" in msg:
+            self._mark_setup_complete()
+
+        if "goAway" in msg:
+            self._mark_resync_needed()
+
+        tool_call = msg.get("toolCall")
+        if isinstance(tool_call, dict):
+            responses: list[dict[str, Any]] = []
+            for call in tool_call.get("functionCalls", []):
+                if not isinstance(call, dict):
+                    continue
+                call_id = str(call.get("id", ""))
+                name = str(call.get("name", ""))
+                raw_args = call.get("args") or {}
+                if isinstance(raw_args, str):
+                    args = json.loads(raw_args) if raw_args.strip() else {}
+                elif isinstance(raw_args, dict):
+                    args = raw_args
+                else:
+                    args = {}
+                result, _elapsed = self._execute_tool(name, args)
+                responses.append(
+                    {
+                        "id": call_id,
+                        "name": name,
+                        "response": {"output": result.to_dict()},
+                    }
+                )
+            if responses:
+                await self._send_json({"toolResponse": {"functionResponses": responses}})
+
+        server_content = msg.get("serverContent")
+        if not isinstance(server_content, dict):
+            return
+
+        if server_content.get("interrupted"):
+            self._handle_barge_in(mark_cancelled=self.ptt_enabled)
+
+        input_tx = server_content.get("inputTranscription")
+        if isinstance(input_tx, dict) and input_tx.get("text"):
+            self._record_input_transcript(str(input_tx["text"]))
+
+        output_tx = server_content.get("outputTranscription")
+        if isinstance(output_tx, dict) and output_tx.get("text"):
+            self._record_output_text(str(output_tx["text"]))
+
+        model_turn = server_content.get("modelTurn")
+        if isinstance(model_turn, dict):
+            for part in model_turn.get("parts", []):
+                if not isinstance(part, dict):
+                    continue
+                if part.get("text"):
+                    self._record_output_text(str(part["text"]))
+                inline = part.get("inlineData")
+                if isinstance(inline, dict) and inline.get("data"):
+                    mime = str(inline.get("mimeType", "")).lower()
+                    if not mime or mime.startswith("audio/"):
+                        pcm = base64.b64decode(str(inline["data"]))
+                        self._record_output_audio(pcm)
+
+        if server_content.get("turnComplete"):
+            self._complete_active_turn()

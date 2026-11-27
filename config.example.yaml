@@ -42,6 +42,26 @@ voice:
     # Audio tail padding kept after PTT release in ms (>= 0)
     tail_pad_ms: 150
 
+  realtime:
+    # Active realtime model:
+    #   gemini: gemini-3.8-live (default), gemini-2.5-flash-native-audio-preview-12-2025, gemini-3.1-flash-live-preview
+    #   openai: gpt-realtime-2.1, gpt-realtime-2.1-mini, gpt-realtime, gpt-realtime-mini
+    model: gemini-3.8-live
+    # Reconnect and resync session before provider duration limits (seconds, > 0)
+    session_max_age_s: 540.0
+    # Optional custom WebSocket URL override (null uses standard provider endpoint)
+    endpoint: null
+    gemini:
+      # Gemini API key
+      api_key: null
+      # Optional Gemini voice name (e.g. Kore, Puck, Aoede; null uses provider default)
+      voice: null
+    openai:
+      # OpenAI API key
+      api_key: null
+      # Optional OpenAI voice name (e.g. alloy, ash, marin; null uses provider default)
+      voice: null
+
   audio:
     # Windows WaveIn input device name substring or exact index, or "default"
     input_device: default
