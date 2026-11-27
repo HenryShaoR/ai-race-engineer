@@ -27,6 +27,7 @@ logger = logging.getLogger("racing.app.agent.voice.realtime")
 
 _SILENCE_MARKERS = frozenset({"", "silent", "silence", "no response", "none"})
 _TAG_RE = re.compile(r"<[^>]+>")
+_OPTIONAL_EVENT_PREFIXES = ("[event:lap_completed]", "[event:position_changed]")
 
 
 def _is_silence_only_text(text: str | None) -> bool:
@@ -38,7 +39,7 @@ def _is_silence_only_text(text: str | None) -> bool:
 
 def _is_silent_optional_turn(turn: Turn) -> bool:
     return (
-        (turn.text_in or "").startswith("[event:lap_completed]")
+        any((turn.text_in or "").startswith(prefix) for prefix in _OPTIONAL_EVENT_PREFIXES)
         and not turn.audio_out
         and not turn.tool_calls
         and _is_silence_only_text(turn.text_out)
@@ -308,7 +309,8 @@ class RealtimeBackend(VoiceBackend):
         self.history.append(turn)
         if silent_optional:
             logger.debug(
-                "Optional lap_completed turn stayed silent (latency=%s)",
+                "Optional %s turn stayed silent (latency=%s)",
+                turn.text_in,
                 turn.latency_ms,
             )
         else:
@@ -675,6 +677,16 @@ class RealtimeBackend(VoiceBackend):
                 "If it is a routine unremarkable lap, stay completely silent and produce NO speech. "
                 "If you do speak, keep it to 1 short radio sentence.] "
                 f"Completed lap: {ev_json}"
+            )
+        if event.type == "position_changed":
+            return (
+                "[OPTIONAL RADIO CALL — speak ONLY if this position change is notable to the driver "
+                "(e.g., taking the lead, podium, points position, gaining or losing multiple places, "
+                "post-pit rejoin position, qualifying pole/cutoff change, or battling a rival "
+                "the driver mentioned). "
+                "If it is routine or unremarkable, stay completely silent and produce NO speech. "
+                "If you do speak, keep it to 1 short radio sentence.] "
+                f"Position change: {ev_json}"
             )
         return (
             f"{header} Race event [{event.type}] (lap={event.lap}, critical={event.critical}): "

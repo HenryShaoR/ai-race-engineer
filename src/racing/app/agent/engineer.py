@@ -92,12 +92,12 @@ class RaceEngineerAgent:
             return
         self._recorded_turn_ids.add(ident)
         if (
-            (turn.text_in or "").startswith("[event:lap_completed]")
+            (turn.text_in or "").startswith(("[event:lap_completed]", "[event:position_changed]"))
             and not turn.audio_out
             and not turn.text_out
             and not turn.tool_calls
         ):
-            logger.debug("Skipping persistence for silent optional lap_completed turn")
+            logger.debug("Skipping persistence for silent optional %s turn", turn.text_in)
             return
         self.completed_turns.append(turn)
 

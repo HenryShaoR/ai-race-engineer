@@ -1156,7 +1156,7 @@ class FullRaceDatabaseTests(unittest.TestCase):
                     assert caps_res.data is not None
                     self.assertEqual(caps_res.data["counts"]["native"], 63)
                     self.assertEqual(len(caps_res.data["available_tools"]), 13)
-                    self.assertEqual(len(caps_res.data["supported_event_types"]), 14)
+                    self.assertEqual(len(caps_res.data["supported_event_types"]), 15)
                     self.assertEqual(caps_res.data["telemetry"]["heartbeat_status"], "stopped")
                     self.assertTrue(caps_res.data["telemetry"]["telemetry_stale"])
 
@@ -1243,7 +1243,7 @@ class FullRaceDatabaseTests(unittest.TestCase):
                     ev_types = harness.call("get_event_types")
                     self.assertTrue(ev_types.available)
                     assert ev_types.data is not None
-                    self.assertEqual(ev_types.data["count"], 14)
+                    self.assertEqual(ev_types.data["count"], 15)
 
                     sub_dmg = harness.call("subscribe", {"event_type": "car_damage"})
                     self.assertTrue(sub_dmg.available)
@@ -1781,6 +1781,45 @@ class ErsToolTests(unittest.TestCase):
                     self.assertFalse(sum_no.data["ers"]["available"])
             finally:
                 conn_no.close()
+
+    def test_position_changed_subscription_presets_and_controls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for stype, expected in (
+                (SessionType.RACE, True),
+                (SessionType.QUALIFYING, True),
+                (SessionType.PRACTICE, False),
+            ):
+                db_path = Path(tmp) / f"pos_{stype.value}.db"
+                conn = connect_db(db_path)
+                try:
+                    apply_migrations(conn)
+                    _seed_synthetic_session(
+                        conn,
+                        session_type=stype,
+                        capabilities={
+                            "session.session_type": Provenance.NATIVE,
+                            "own_car.position": Provenance.NATIVE,
+                        },
+                    )
+                    with LocalHarness.from_db(conn, clock=FakeClock(initial=120.0)) as harness:
+                        ev_types = harness.call("get_event_types", {})
+                        self.assertTrue(ev_types.available)
+                        assert ev_types.data is not None
+                        by_type = {e["event_type"]: e for e in ev_types.data["event_types"]}
+                        self.assertIs(by_type["position_changed"]["subscribed"], expected)
+
+                        if expected:
+                            unsub = harness.call("unsubscribe", {"event_type": "position_changed"})
+                            self.assertTrue(unsub.available)
+                            self.assertIs(unsub.data["subscribed"], False)
+                            sub = harness.call("subscribe", {"event_type": "position_changed"})
+                            self.assertTrue(sub.available)
+                            self.assertIs(sub.data["subscribed"], True)
+                            mute = harness.call("mute_for", {"event_type": "position_changed", "laps": 2})
+                            self.assertTrue(mute.available)
+                            self.assertEqual(mute.data["muted_for_laps"], 2)
+                finally:
+                    conn.close()
 
 
 if __name__ == "__main__":

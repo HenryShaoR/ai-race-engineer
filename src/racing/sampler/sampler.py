@@ -16,6 +16,7 @@ from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.rules.flags import FlagRule
 from racing.sampler.rules.fuel import FuelRule
 from racing.sampler.rules.laps import LapRule
+from racing.sampler.rules.position import PositionRule
 from racing.sampler.sinks.base import Sink, WriteBatch
 from racing.sampler.sinks.current_state import CurrentStateSink
 from racing.sampler.sinks.events import EventSink
@@ -31,7 +32,7 @@ def default_sinks() -> list[Sink]:
         CurrentStateSink(),
         SampleSink(),
         LapSink(),
-        EventSink(rules=[FlagRule(), FuelRule(), LapRule()]),
+        EventSink(rules=[FlagRule(), FuelRule(), LapRule(), PositionRule()]),
     ]
 
 

@@ -514,9 +514,10 @@ class TurnScheduler:
                     item.critical,
                 )
             elif item.kind == TurnKind.PROACTIVE_LLM and item.event is not None:
-                if item.event.type == "lap_completed":
+                if item.event.type in {"lap_completed", "position_changed"}:
                     logger.debug(
-                        "Evaluating optional LLM turn for [lap_completed] (critical=%s)",
+                        "Evaluating optional LLM turn for [%s] (critical=%s)",
+                        item.event.type,
                         item.critical,
                     )
                 else:

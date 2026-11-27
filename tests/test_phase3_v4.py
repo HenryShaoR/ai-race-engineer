@@ -390,6 +390,32 @@ class EventPolicyTests(unittest.TestCase):
         )
         self.assertEqual(policy.decide(lap_next_session).action, EventAction.INJECT_AND_RESPOND)
 
+    def test_position_changed_policy_speaks_normally_and_silences_after_finish(self) -> None:
+        clock = _FakeClock(100.0)
+        policy = EventPolicy(clock=clock)
+
+        pos_ev = _event(
+            "position_changed",
+            lap=4,
+            dedupe_key="pos:5->3:4",
+            payload={"previous_position": 5, "new_position": 3, "delta": 2},
+        )
+        self.assertEqual(policy.decide(pos_ev).action, EventAction.INJECT_AND_RESPOND)
+
+        clock.advance(10.0)
+        fin = _event("race_finished", lap=5, dedupe_key="native:CHQF")
+        self.assertEqual(policy.decide(fin).action, EventAction.INJECT_AND_RESPOND)
+
+        pos_after = _event(
+            "position_changed",
+            lap=5,
+            dedupe_key="pos:3->4:5",
+            payload={"previous_position": 3, "new_position": 4, "delta": -1},
+        )
+        d_after = policy.decide(pos_after)
+        self.assertEqual(d_after.action, EventAction.INJECT_SILENT)
+        self.assertEqual(d_after.reason, "post_finish_silent")
+
     def test_f1_pena_decoder_tags_is_player_without_dropping_ai_penalties(self) -> None:
         details = bytes([0, 41, 4, 255, 5, 9, 0])  # vehicle_index=4
         raw_ai = RawEvent(
@@ -1108,6 +1134,111 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len(persisted), 1)
                     self.assertEqual(persisted[0].turn_kind, "proactive_event")
                     self.assertIn("1:21.5", persisted[0].text_out or "")
+
+                self.assertEqual(len(prompts_sent), 2)
+                self.assertTrue(all("[OPTIONAL RADIO CALL" in p for p in prompts_sent))
+
+    async def test_position_changed_optional_call_silence_filtering(self) -> None:
+        import base64
+
+        clock = _FakeClock(500.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "optional_pos.db"
+            _seed_v4_race_db(db_path, now_s=clock.now)
+
+            prompts_sent: list[str] = []
+            reply_queue: deque[list[dict[str, object]]] = deque(
+                [
+                    [
+                        {
+                            "serverContent": {
+                                "modelTurn": {"parts": [{"text": "<footer> silent </footer>"}]},
+                                "turnComplete": True,
+                            }
+                        }
+                    ],
+                    [
+                        {
+                            "serverContent": {
+                                "outputTranscription": {"text": "P3 now, up two places."},
+                                "modelTurn": {
+                                    "parts": [
+                                        {
+                                            "inlineData": {
+                                                "mimeType": "audio/pcm;rate=24000",
+                                                "data": base64.b64encode(b"\x01\x00" * 40).decode("ascii"),
+                                            }
+                                        }
+                                    ]
+                                },
+                                "turnComplete": True,
+                            }
+                        }
+                    ],
+                ]
+            )
+
+            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                if "setup" in msg:
+                    ws.push_incoming({"setupComplete": {}})
+                elif "clientContent" in msg:
+                    text = msg["clientContent"]["turns"][0]["parts"][0]["text"]
+                    prompts_sent.append(text)
+                    if msg["clientContent"].get("turnComplete") and reply_queue:
+                        for frame in reply_queue.popleft():
+                            ws.push_incoming(frame)
+
+            out_stream = MemoryAudioOutputStream()
+            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+
+            with LocalHarness.from_db(db_path, clock=clock) as harness:
+                backend = GeminiLiveBackend(
+                    RealtimeConfig(
+                        model="gemini-3.8-live",
+                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                    ),
+                    harness,
+                    audio_io,
+                    ptt_enabled=True,
+                    transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                    clock=clock,
+                )
+                agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
+                async with agent:
+                    silent_turn = await agent.on_event(
+                        _event(
+                            "position_changed",
+                            lap=4,
+                            created_at=clock.now,
+                            valid_until=clock.now + 20.0,
+                            dedupe_key="pos:12->11:4",
+                            payload={"previous_position": 12, "new_position": 11, "delta": 1},
+                        ),
+                        respond=True,
+                    )
+                    self.assertIsNotNone(silent_turn)
+                    assert silent_turn is not None
+                    self.assertIsNone(silent_turn.text_out)
+                    self.assertEqual(agent.completed_turns, [])
+                    self.assertEqual(harness.recent_conversation(), [])
+
+                    clock.advance(15.0)
+                    spoken_turn = await agent.on_event(
+                        _event(
+                            "position_changed",
+                            lap=5,
+                            created_at=clock.now,
+                            valid_until=clock.now + 20.0,
+                            dedupe_key="pos:5->3:5",
+                            payload={"previous_position": 5, "new_position": 3, "delta": 2},
+                        ),
+                        respond=True,
+                    )
+                    self.assertIsNotNone(spoken_turn)
+                    assert spoken_turn is not None
+                    self.assertIn("P3", spoken_turn.text_out or "")
+                    self.assertEqual(len(agent.completed_turns), 1)
+                    self.assertEqual(len(harness.recent_conversation()), 1)
 
                 self.assertEqual(len(prompts_sent), 2)
                 self.assertTrue(all("[OPTIONAL RADIO CALL" in p for p in prompts_sent))

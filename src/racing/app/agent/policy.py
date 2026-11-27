@@ -45,6 +45,7 @@ DEFAULT_LLM_RESPOND_TYPES: frozenset[str] = frozenset(
         "weather_change",
         "drs_state_changed",
         "lap_completed",
+        "position_changed",
     }
 )
 
@@ -201,6 +202,18 @@ class EventPolicy:
             ):
                 self._seen_keys[dkey] = now
                 decision = EventDecision(EventAction.INJECT_SILENT, "final_lap_silent")
+                logger.debug(
+                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                    event.type,
+                    event.lap,
+                    event.critical,
+                    decision.action.value,
+                    decision.reason,
+                )
+                return decision
+            if event.type == "position_changed" and self._race_finished_seen:
+                self._seen_keys[dkey] = now
+                decision = EventDecision(EventAction.INJECT_SILENT, "post_finish_silent")
                 logger.debug(
                     "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
                     event.type,

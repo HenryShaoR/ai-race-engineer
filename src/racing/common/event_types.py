@@ -183,6 +183,16 @@ EVENT_CATALOG: dict[str, EventTypeSpec] = {
         required_capabilities=("own_car.current_lap",),
         default_ttl_s=30.0,
     ),
+    "position_changed": EventTypeSpec(
+        event_type="position_changed",
+        description="Player race or qualifying leaderboard position changed.",
+        priority=3,
+        critical=False,
+        mutable=True,
+        default_subscribed=_session_defaults(race=True, qualifying=True, practice=False),
+        required_capabilities=("own_car.position",),
+        default_ttl_s=20.0,
+    ),
 }
 
 
