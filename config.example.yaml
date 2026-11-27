@@ -41,6 +41,16 @@ voice:
     pre_roll_ms: 150
     # Audio tail padding kept after PTT release in ms (>= 0)
     tail_pad_ms: 150
+    # Drop empty/ambient-only PTT clips locally before sending to the voice backend
+    silence_gate_enabled: true
+    # Minimum RMS level (dBFS) required to accept a PTT clip in quiet rooms
+    min_rms_dbfs: -45.0
+    # Margin (dB) above measured idle ambient noise required for active speech frames
+    min_snr_db: 4.5
+    # Upper cap (dBFS) on adaptive noise threshold so loud cockpits still accept speech
+    max_gate_dbfs: -26.0
+    # Minimum total duration (ms) of active speech frames required in held PTT window
+    min_speech_ms: 40
 
   realtime:
     # Active realtime model:

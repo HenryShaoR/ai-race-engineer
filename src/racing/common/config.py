@@ -78,6 +78,11 @@ class PushToTalkConfig:
     max_clip_ms: int = 15000
     pre_roll_ms: int = 150
     tail_pad_ms: int = 150
+    silence_gate_enabled: bool = True
+    min_rms_dbfs: float = -45.0
+    min_snr_db: float = 4.5
+    max_gate_dbfs: float = -26.0
+    min_speech_ms: int = 40
 
     @property
     def is_always_on(self) -> bool:
@@ -253,10 +258,19 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     max_clip_ms = int(ptt_data.get("max_clip_ms", 15000))
     pre_roll_ms = int(ptt_data.get("pre_roll_ms", 150))
     tail_pad_ms = int(ptt_data.get("tail_pad_ms", 150))
-    if min_clip_ms < 0 or pre_roll_ms < 0 or tail_pad_ms < 0:
-        raise ValueError("Push-to-talk durations (min_clip_ms, pre_roll_ms, tail_pad_ms) must be >= 0")
+    silence_gate_enabled = bool(ptt_data.get("silence_gate_enabled", True))
+    min_rms_dbfs = float(ptt_data.get("min_rms_dbfs", -45.0))
+    min_snr_db = float(ptt_data.get("min_snr_db", 4.5))
+    max_gate_dbfs = float(ptt_data.get("max_gate_dbfs", -26.0))
+    min_speech_ms = int(ptt_data.get("min_speech_ms", 40))
+    if min_clip_ms < 0 or pre_roll_ms < 0 or tail_pad_ms < 0 or min_speech_ms < 0:
+        raise ValueError("Push-to-talk durations (min_clip_ms, pre_roll_ms, tail_pad_ms, min_speech_ms) must be >= 0")
     if max_clip_ms < min_clip_ms:
         raise ValueError("push_to_talk.max_clip_ms must be >= min_clip_ms")
+    if min_snr_db < 0.0:
+        raise ValueError("push_to_talk.min_snr_db must be >= 0.0")
+    if not (min_rms_dbfs <= max_gate_dbfs <= 0.0):
+        raise ValueError("push_to_talk must satisfy min_rms_dbfs <= max_gate_dbfs <= 0.0")
 
     sample_rate_hz = int(audio_data.get("sample_rate_hz", 16000))
     channels = int(audio_data.get("channels", 1))
@@ -310,6 +324,11 @@ def load_config(path: Path | str | None = None) -> AppConfig:
                 max_clip_ms=max_clip_ms,
                 pre_roll_ms=pre_roll_ms,
                 tail_pad_ms=tail_pad_ms,
+                silence_gate_enabled=silence_gate_enabled,
+                min_rms_dbfs=min_rms_dbfs,
+                min_snr_db=min_snr_db,
+                max_gate_dbfs=max_gate_dbfs,
+                min_speech_ms=min_speech_ms,
             ),
             realtime=RealtimeConfig(
                 model=rt_model,

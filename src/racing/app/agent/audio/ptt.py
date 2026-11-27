@@ -5,10 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 import logging
+import math
 from pathlib import Path
 import threading
 import time
 from typing import Callable
+
+import numpy as np
 
 from racing.app.agent.audio.io import (
     AudioFormat,
@@ -32,6 +35,44 @@ from racing.common.config import PushToTalkConfig, update_ptt_config
 
 _VALID_BIND_TARGETS = frozenset({"keyboard", "wheel", "any"})
 logger = logging.getLogger("racing.app.agent.ptt")
+
+
+def _pcm_dbfs(pcm_bytes: bytes) -> float:
+    """Compute RMS level in dBFS for 16-bit signed PCM audio."""
+    usable = len(pcm_bytes) - (len(pcm_bytes) % 2)
+    if usable <= 0:
+        return -120.0
+    samples = np.frombuffer(pcm_bytes[:usable], dtype="<i2").astype(np.float32)
+    rms = float(np.sqrt(np.mean(samples * samples))) / 32768.0
+    if rms <= 1e-6:
+        return -120.0
+    return 20.0 * math.log10(rms)
+
+
+def _measure_active_speech(
+    pcm_bytes: bytes,
+    fmt: AudioFormat,
+    threshold_dbfs: float,
+    *,
+    frame_ms: int = 20,
+) -> tuple[float, float]:
+    """Return (active_ms_above_threshold, peak_frame_dbfs) across fixed-size frames."""
+    frame_bytes = max(fmt.frame_bytes, fmt.ms_to_bytes(frame_ms))
+    usable = len(pcm_bytes) - (len(pcm_bytes) % fmt.frame_bytes)
+    if usable <= 0 or fmt.bytes_per_second <= 0:
+        return 0.0, -120.0
+
+    active_bytes = 0
+    peak_dbfs = -120.0
+    for offset in range(0, usable, frame_bytes):
+        piece = pcm_bytes[offset : min(usable, offset + frame_bytes)]
+        dbfs = _pcm_dbfs(piece)
+        if dbfs > peak_dbfs:
+            peak_dbfs = dbfs
+        if dbfs >= threshold_dbfs:
+            active_bytes += len(piece)
+    active_ms = (active_bytes / fmt.bytes_per_second) * 1000.0
+    return active_ms, peak_dbfs
 
 
 @dataclass(frozen=True)
@@ -264,9 +305,17 @@ class PushToTalk:
         self._held_ms: float = 0.0
         self._pre_roll_actual_ms: float = 0.0
         self._active_source: str = ""
+        self._ambient_dbfs: float | None = None
+        self._pre_roll_bytes_len: int = 0
+        self._tail_pad_bytes_len: int = 0
 
         self._stop_evt = threading.Event()
         self._thread: threading.Thread | None = None
+
+    @property
+    def ambient_dbfs(self) -> float | None:
+        """Estimated idle ambient microphone noise floor in dBFS."""
+        return self._ambient_dbfs
 
     @property
     def is_always_on(self) -> bool:
@@ -304,6 +353,42 @@ class PushToTalk:
         max_bytes = self.fmt.ms_to_bytes(self.config.max_clip_ms)
         if max_bytes > 0 and len(raw_pcm) > max_bytes:
             raw_pcm = raw_pcm[:max_bytes]
+
+        if self.config.silence_gate_enabled and raw_pcm:
+            frame_bytes = max(self.fmt.frame_bytes, self.fmt.ms_to_bytes(20))
+            inner_len = len(raw_pcm) - self._pre_roll_bytes_len - self._tail_pad_bytes_len
+            if self._tail_pad_bytes_len > 0 and inner_len >= frame_bytes:
+                speech_pcm = raw_pcm[
+                    self._pre_roll_bytes_len : len(raw_pcm) - self._tail_pad_bytes_len
+                ]
+            elif len(raw_pcm) - self._pre_roll_bytes_len >= frame_bytes:
+                speech_pcm = raw_pcm[self._pre_roll_bytes_len :]
+            else:
+                speech_pcm = raw_pcm
+
+            adaptive = (
+                self._ambient_dbfs + self.config.min_snr_db
+                if self._ambient_dbfs is not None
+                else self.config.min_rms_dbfs
+            )
+            threshold_dbfs = min(
+                max(self.config.min_rms_dbfs, adaptive),
+                self.config.max_gate_dbfs,
+            )
+            active_ms, peak_dbfs = _measure_active_speech(speech_pcm, self.fmt, threshold_dbfs)
+            if active_ms < self.config.min_speech_ms:
+                logger.info(
+                    "PTT clip discarded by silence gate (source=%s, held=%.0fms, peak=%.1fdBFS, "
+                    "active=%.0fms < %dms, threshold=%.1fdBFS, ambient=%s)",
+                    self._active_source,
+                    self._held_ms,
+                    peak_dbfs,
+                    active_ms,
+                    self.config.min_speech_ms,
+                    threshold_dbfs,
+                    f"{self._ambient_dbfs:.1f}dBFS" if self._ambient_dbfs is not None else "unset",
+                )
+                return None
 
         duration_ms = (
             round((len(raw_pcm) / self.fmt.bytes_per_second) * 1000.0, 2)
@@ -351,6 +436,8 @@ class PushToTalk:
         if self._state == _PttState.IDLE:
             if pressed:
                 pre_bytes = self._pre_roll.snapshot_and_clear()
+                self._pre_roll_bytes_len = len(pre_bytes)
+                self._tail_pad_bytes_len = 0
                 self._pre_roll_actual_ms = (
                     (len(pre_bytes) / self.fmt.bytes_per_second) * 1000.0
                     if self.fmt.bytes_per_second > 0
@@ -375,6 +462,12 @@ class PushToTalk:
 
             if chunk:
                 self._pre_roll.push(chunk)
+                chunk_dbfs = _pcm_dbfs(chunk)
+                self._ambient_dbfs = (
+                    chunk_dbfs
+                    if self._ambient_dbfs is None
+                    else (0.9 * self._ambient_dbfs + 0.1 * chunk_dbfs)
+                )
             return None
 
         if self._state == _PttState.RECORDING:
@@ -402,6 +495,7 @@ class PushToTalk:
         if self._state == _PttState.TAIL_PADDING:
             if chunk:
                 self._clip_buf.extend(chunk)
+                self._tail_pad_bytes_len += len(chunk)
                 if self._on_audio is not None:
                     self._on_audio(chunk)
             tail_elapsed_ms = max(0.0, (now - self._release_ts) * 1000.0)

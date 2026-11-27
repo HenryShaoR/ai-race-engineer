@@ -105,6 +105,14 @@ def _pcm_ms(fmt: AudioFormat, ms: int, fill_byte: int = 1) -> bytes:
     return bytes([fill_byte]) * fmt.ms_to_bytes(ms)
 
 
+def _tone_dbfs(fmt: AudioFormat, ms: int, dbfs: float, *, freq_hz: float = 440.0) -> bytes:
+    n_samples = max(1, int(round((ms / 1000.0) * fmt.sample_rate_hz)))
+    rms = 10.0 ** (dbfs / 20.0)
+    peak = min(32767.0, rms * (2.0 ** 0.5) * 32768.0)
+    t = np.arange(n_samples, dtype=np.float32) / float(fmt.sample_rate_hz)
+    return (np.sin(2.0 * np.pi * freq_hz * t) * peak).astype("<i2").tobytes()
+
+
 class KeyMappingAndConfigTests(unittest.TestCase):
     def test_key_normalization_aliases_and_round_trip(self) -> None:
         self.assertEqual(normalize_key_name("f9"), "F9")
@@ -468,6 +476,125 @@ class WheelMatchingAndPushToTalkTests(unittest.TestCase):
         assert capped is not None
         self.assertLessEqual(capped.duration_ms, 600.01)
         # Still held -> must not start a second clip
+
+    def test_adaptive_silence_gate_drops_empty_clips_and_respects_upper_bound(self) -> None:
+        fmt = AudioFormat(sample_rate_hz=16000, channels=1, sample_width_bytes=2)
+        kb = FakeKeyboardBackend()
+        stream = FakeAudioInputStream(fmt)
+        clock = FakeClock(initial=10.0)
+        cfg = PushToTalkConfig(
+            source="keyboard",
+            key_binding="F9",
+            min_clip_ms=100,
+            max_clip_ms=2000,
+            pre_roll_ms=40,
+            tail_pad_ms=40,
+            silence_gate_enabled=True,
+            min_rms_dbfs=-45.0,
+            min_snr_db=4.5,
+            max_gate_dbfs=-26.0,
+            min_speech_ms=40,
+        )
+        captured: list[CapturedClip] = []
+        ptt = PushToTalk(
+            cfg,
+            audio_stream=stream,
+            keyboard_backend=kb,
+            on_release=captured.append,
+            clock=clock,
+        )
+
+        # 1. Dead silence clip is dropped
+        kb.press("F9")
+        ptt.step(pcm_chunk=b"\x00" * fmt.ms_to_bytes(60))
+        clock.advance(0.15)
+        ptt.step(pcm_chunk=b"\x00" * fmt.ms_to_bytes(100))
+        kb.release("F9")
+        ptt.step(pcm_chunk=b"")
+        clock.advance(0.05)
+        self.assertIsNone(ptt.step(pcm_chunk=b"\x00" * fmt.ms_to_bytes(40)))
+        self.assertEqual(captured, [])
+
+        # 2. Steady moderate ambient noise (-40 dBFS idle + held) raises adaptive threshold -> dropped
+        for _ in range(12):
+            ptt.step(pcm_chunk=_tone_dbfs(fmt, 20, -40.0))
+        self.assertIsNotNone(ptt.ambient_dbfs)
+        kb.press("F9")
+        ptt.step(pcm_chunk=_tone_dbfs(fmt, 60, -40.0))
+        clock.advance(0.15)
+        ptt.step(pcm_chunk=_tone_dbfs(fmt, 100, -40.0))
+        kb.release("F9")
+        ptt.step(pcm_chunk=b"")
+        clock.advance(0.05)
+        self.assertIsNone(ptt.step(pcm_chunk=_tone_dbfs(fmt, 40, -40.0)))
+        self.assertEqual(captured, [])
+
+        # 3. Real speech (-18 dBFS) well above ambient noise (-40 dBFS) -> accepted
+        kb.press("F9")
+        ptt.step(pcm_chunk=_tone_dbfs(fmt, 60, -18.0))
+        clock.advance(0.15)
+        ptt.step(pcm_chunk=_tone_dbfs(fmt, 100, -18.0))
+        kb.release("F9")
+        ptt.step(pcm_chunk=b"")
+        clock.advance(0.05)
+        clip_ok = ptt.step(pcm_chunk=_tone_dbfs(fmt, 40, -40.0))
+        self.assertIsNotNone(clip_ok)
+        self.assertEqual(len(captured), 1)
+
+        # 4. Very loud cockpit ambient (-20 dBFS): max_gate_dbfs (-26 dBFS) cap preserves voice (-22 dBFS)
+        for _ in range(40):
+            ptt.step(pcm_chunk=_tone_dbfs(fmt, 20, -20.0))
+        assert ptt.ambient_dbfs is not None
+        self.assertGreater(ptt.ambient_dbfs, -26.0)
+        kb.press("F9")
+        ptt.step(pcm_chunk=_tone_dbfs(fmt, 60, -22.0))
+        clock.advance(0.15)
+        ptt.step(pcm_chunk=_tone_dbfs(fmt, 100, -22.0))
+        kb.release("F9")
+        ptt.step(pcm_chunk=b"")
+        clock.advance(0.05)
+        clip_loud = ptt.step(pcm_chunk=_tone_dbfs(fmt, 40, -20.0))
+        self.assertIsNotNone(clip_loud)
+        self.assertEqual(len(captured), 2)
+
+        # 5. Disabling the gate lets dead silence through
+        ptt_off = PushToTalk(
+            PushToTalkConfig(
+                source="keyboard",
+                key_binding="F9",
+                min_clip_ms=100,
+                pre_roll_ms=20,
+                tail_pad_ms=20,
+                silence_gate_enabled=False,
+            ),
+            audio_stream=stream,
+            keyboard_backend=kb,
+            clock=clock,
+        )
+        kb.press("F9")
+        ptt_off.step(pcm_chunk=b"\x00" * fmt.ms_to_bytes(40))
+        clock.advance(0.15)
+        ptt_off.step(pcm_chunk=b"\x00" * fmt.ms_to_bytes(100))
+        kb.release("F9")
+        ptt_off.step(pcm_chunk=b"")
+        clock.advance(0.03)
+        self.assertIsNotNone(ptt_off.step(pcm_chunk=b"\x00" * fmt.ms_to_bytes(20)))
+
+        # 6. Invalid gate config fails validation
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_cfg = Path(tmp) / "bad_gate.yaml"
+            bad_cfg.write_text(
+                "voice:\n  push_to_talk:\n    min_rms_dbfs: -20.0\n    max_gate_dbfs: -30.0\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                load_config(bad_cfg)
+            bad_cfg.write_text(
+                "voice:\n  push_to_talk:\n    min_snr_db: -1.0\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                load_config(bad_cfg)
         clock.advance(0.10)
         self.assertIsNone(ptt.step(pcm_chunk=_pcm_ms(fmt, 100, 33)))
         self.assertFalse(ptt.is_recording)
