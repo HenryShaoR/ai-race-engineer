@@ -298,7 +298,7 @@ class EventPolicyTests(unittest.TestCase):
             clock.advance(15.0)
             dec = policy.decide(_event(ev_type, created_at=clock.now, valid_until=clock.now + 20.0))
             self.assertEqual(dec.action, EventAction.SPEAK_FIXED, msg=ev_type)
-            self.assertTrue(dec.also_inject_context, msg=ev_type)
+            self.assertFalse(dec.also_inject_context, msg=ev_type)
 
         for ev_type in (
             "race_finished",
@@ -489,9 +489,9 @@ class AgentV4EndToEndTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(spoken_texts), 2)
                 self.assertIn("Yellow flag sector 2.", spoken_texts)
                 self.assertTrue(any("penalty_issued" in txt for txt in spoken_texts))
-                # flashback + yellow_flag silent context injected; expired weather_change filtered by EventFeed
+                # flashback silent context injected; yellow_flag fixed callout NOT seeded into LLM context; expired weather_change filtered
                 injected_types = [ev.type for ev in backend.pending_context]
-                self.assertEqual(injected_types, ["yellow_flag", "flashback"])
+                self.assertEqual(injected_types, ["flashback"])
                 self.assertGreater(len(out_stream.all_bytes()), 0)
 
                 # Direct EventPolicy check inside handle_event() also drops stale events cleanly

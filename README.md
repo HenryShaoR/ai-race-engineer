@@ -110,7 +110,7 @@ voice:
     model: gemini-3.8-live  # derives provider (gemini-* or gpt-realtime-*)
     gemini:
       api_key: null
-      voice: null
+      voice: Orus
     openai:
       api_key: null
       voice: null

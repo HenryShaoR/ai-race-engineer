@@ -217,6 +217,8 @@ class RealtimeConfigTests(unittest.TestCase):
         default_cfg = load_config()
         self.assertEqual(default_cfg.voice.realtime.provider, "gemini")
         self.assertEqual(default_cfg.voice.realtime.model, "gemini-3.8-live")
+        self.assertEqual(default_cfg.voice.realtime.voice, "Orus")
+        self.assertEqual(default_cfg.voice.realtime.gemini.voice, "Orus")
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -415,6 +417,13 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
                     )
                     self.assertEqual(setup["generationConfig"]["responseModalities"], ["AUDIO"])
                     self.assertIn("tools", setup)
+                    decls = setup["tools"][0]["functionDeclarations"]
+                    decl_json = json.dumps(decls)
+                    for bad_key in ("additionalProperties", '"default"', '"minimum"', '"maximum"'):
+                        self.assertNotIn(bad_key, decl_json)
+                    for decl in decls:
+                        if "parameters" in decl:
+                            self.assertTrue(decl["parameters"].get("properties"), msg=decl)
 
                     # Driver PTT turn triggers activityStart -> audio -> activityEnd -> toolCall -> audio
                     clip_16k = synthesize_tone_pcm(100, sample_rate_hz=16000)
@@ -562,6 +571,36 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(agent.completed_turns), 1)
                 self.assertEqual(agent.completed_turns[0].text_in, "how are the tyres")
                 self.assertEqual(agent.completed_turns[0].text_out, "Looking good on mediums.")
+
+    async def test_gemini_setup_fails_fast_when_socket_closes_before_setup_complete(self) -> None:
+        now_s = 120.0
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "gemini_close_fail.db"
+            _seed_v2_race_db(db_path, now_s=now_s)
+
+            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                if "setup" in msg:
+                    # Simulate peer closing socket immediately without sending setupComplete
+                    ws.push_incoming(None)
+
+            audio_io = AudioIO(
+                input_stream=_FakeAudioInputStream(),
+                output_stream=MemoryAudioOutputStream(),
+            )
+            with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
+                backend = GeminiLiveBackend(
+                    RealtimeConfig(
+                        model="gemini-3.8-live",
+                        gemini=RealtimeProviderConfig(api_key="gm-key"),
+                    ),
+                    harness,
+                    audio_io,
+                    ptt_enabled=True,
+                    transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                )
+                with self.assertRaises(RuntimeError) as ctx:
+                    await backend.start(harness.list_tools("gemini"), "sys")
+                self.assertIn("before session setup completed", str(ctx.exception))
 
 
 class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):

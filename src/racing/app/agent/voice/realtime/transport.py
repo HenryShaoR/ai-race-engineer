@@ -115,11 +115,21 @@ class AiohttpWebSocketTransport(WebSocketTransport):
                 aiohttp.WSMsgType.CLOSING,
                 aiohttp.WSMsgType.CLOSED,
             ):
+                code = self._ws.close_code
+                reason = msg.extra
+                if code is not None and code not in (1000, 1001):
+                    logger.warning(
+                        "WebSocket closed abnormally by peer (type=%s, close_code=%s, extra=%s)",
+                        msg.type.name,
+                        code,
+                        reason,
+                    )
+                    raise RuntimeError(f"WebSocket closed by peer (code={code}, reason={reason})")
                 logger.info(
                     "WebSocket closed by peer (type=%s, close_code=%s, extra=%s)",
                     msg.type.name,
-                    self._ws.close_code,
-                    msg.extra,
+                    code,
+                    reason,
                 )
                 return None
             if msg.type == aiohttp.WSMsgType.ERROR:

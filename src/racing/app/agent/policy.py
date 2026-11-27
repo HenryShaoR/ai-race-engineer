@@ -176,7 +176,7 @@ class EventPolicy:
 
         if event.type in self.fixed_callout_types:
             base_action = EventAction.SPEAK_FIXED
-            also_inject = True
+            also_inject = False
             reason = "fixed_callout"
         elif event.type in self.llm_respond_types:
             base_action = EventAction.INJECT_AND_RESPOND

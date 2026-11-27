@@ -708,7 +708,28 @@ class RegistryProvidersAndCliTests(unittest.TestCase):
                     rt_defs = harness.list_tools("openai_realtime")
                     self.assertTrue(all(d["type"] == "function" and "name" in d for d in rt_defs))
                     gemini_defs = harness.list_tools("gemini")
-                    self.assertTrue(all("name" in d and "parameters" in d for d in gemini_defs))
+                    self.assertTrue(all("name" in d and "description" in d for d in gemini_defs))
+                    forbidden_gemini = {"additionalProperties", "default", "minimum", "maximum", "$schema"}
+
+                    def _walk_schema(obj: object) -> list[str]:
+                        found: list[str] = []
+                        if isinstance(obj, dict):
+                            for k, v in obj.items():
+                                if k in forbidden_gemini:
+                                    found.append(k)
+                                found.extend(_walk_schema(v))
+                        elif isinstance(obj, list):
+                            for item in obj:
+                                found.extend(_walk_schema(item))
+                        return found
+
+                    self.assertEqual(_walk_schema(gemini_defs), [])
+                    for d in gemini_defs:
+                        if "parameters" in d:
+                            self.assertTrue(d["parameters"].get("properties"), msg=d)
+                    no_arg_defs = {d["name"]: d for d in gemini_defs}
+                    self.assertNotIn("parameters", no_arg_defs["get_race_summary"])
+                    self.assertIn("parameters", no_arg_defs["get_recent_events"])
                     anthropic_defs = harness.list_tools("anthropic")
                     self.assertTrue(all("name" in d and "input_schema" in d for d in anthropic_defs))
                     with self.assertRaises(ValueError):

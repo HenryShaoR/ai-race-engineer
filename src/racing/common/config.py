@@ -9,6 +9,7 @@ from typing import Any
 
 CONFIG_PATH = Path("config.yaml")
 DEFAULT_REALTIME_MODEL = "gemini-3.8-live"
+DEFAULT_GEMINI_VOICE = "Orus"
 VALID_REALTIME_MODELS_BY_PROVIDER: dict[str, frozenset[str]] = {
     "gemini": frozenset(
         {
@@ -111,7 +112,9 @@ class RealtimeConfig:
     model: str = DEFAULT_REALTIME_MODEL
     session_max_age_s: float = 540.0
     endpoint: str | None = None
-    gemini: RealtimeProviderConfig = field(default_factory=RealtimeProviderConfig)
+    gemini: RealtimeProviderConfig = field(
+        default_factory=lambda: RealtimeProviderConfig(voice=DEFAULT_GEMINI_VOICE)
+    )
     openai: RealtimeProviderConfig = field(default_factory=RealtimeProviderConfig)
 
     @property
@@ -314,7 +317,7 @@ def load_config(path: Path | str | None = None) -> AppConfig:
                 endpoint=rt_endpoint,
                 gemini=RealtimeProviderConfig(
                     api_key=_optional_str(gemini_data.get("api_key")),
-                    voice=_optional_str(gemini_data.get("voice")),
+                    voice=_optional_str(gemini_data.get("voice")) or DEFAULT_GEMINI_VOICE,
                 ),
                 openai=RealtimeProviderConfig(
                     api_key=_optional_str(openai_data.get("api_key")),

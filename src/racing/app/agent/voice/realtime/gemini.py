@@ -3,14 +3,71 @@
 from __future__ import annotations
 
 import base64
+from copy import deepcopy
 import json
 import logging
-from typing import Any
+from typing import Any, Mapping
 from urllib.parse import urlencode
 
 from racing.app.agent.voice.realtime.base import RealtimeBackend
 
 logger = logging.getLogger("racing.app.agent.voice.gemini")
+
+_GEMINI_ALLOWED_SCHEMA_KEYS = frozenset(
+    {"type", "format", "description", "nullable", "enum", "properties", "required", "items"}
+)
+
+
+def _sanitize_gemini_schema(node: Mapping[str, Any]) -> dict[str, Any]:
+    cleaned: dict[str, Any] = {}
+    for key in _GEMINI_ALLOWED_SCHEMA_KEYS:
+        if key not in node:
+            continue
+        val = node[key]
+        if key == "type" and isinstance(val, str):
+            cleaned[key] = val.upper()
+        elif key == "properties" and isinstance(val, Mapping):
+            sub_props = {
+                str(prop_name): _sanitize_gemini_schema(prop_schema)
+                for prop_name, prop_schema in val.items()
+                if isinstance(prop_schema, Mapping)
+            }
+            if sub_props:
+                cleaned[key] = sub_props
+        elif key == "items" and isinstance(val, Mapping):
+            cleaned[key] = _sanitize_gemini_schema(val)
+        elif key == "required" and isinstance(val, list):
+            req = [str(item) for item in val]
+            if req:
+                cleaned[key] = req
+        else:
+            cleaned[key] = deepcopy(val)
+
+    hints: list[str] = []
+    if "default" in node:
+        hints.append(f"default: {node['default']}")
+    if "minimum" in node:
+        hints.append(f"min: {node['minimum']}")
+    if "maximum" in node:
+        hints.append(f"max: {node['maximum']}")
+    if hints:
+        desc = str(cleaned.get("description", "")).strip()
+        hint_text = "(" + ", ".join(hints) + ")"
+        cleaned["description"] = f"{desc} {hint_text}".strip()
+    return cleaned
+
+
+def _sanitize_gemini_function_declarations(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    sanitized_tools: list[dict[str, Any]] = []
+    for raw in tools:
+        decl = deepcopy(raw)
+        params = decl.pop("parameters", None)
+        if isinstance(params, Mapping):
+            cleaned = _sanitize_gemini_schema(params)
+            if cleaned.get("properties"):
+                decl["parameters"] = cleaned
+        sanitized_tools.append(decl)
+    return sanitized_tools
 
 
 class GeminiLiveBackend(RealtimeBackend):
@@ -62,7 +119,9 @@ class GeminiLiveBackend(RealtimeBackend):
             },
         }
         if self._tools:
-            setup_payload["tools"] = [{"functionDeclarations": self._tools}]
+            setup_payload["tools"] = [
+                {"functionDeclarations": _sanitize_gemini_function_declarations(self._tools)}
+            ]
 
         logger.debug(
             "Sending Gemini setup (model=%s, ptt=%s, voice=%s, tools=%d)",

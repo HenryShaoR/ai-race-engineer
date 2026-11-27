@@ -95,6 +95,7 @@ class RealtimeBackend(VoiceBackend):
         self._recv_task: asyncio.Task[None] | None = None
         self._setup_evt: asyncio.Event | None = None
         self._setup_error: BaseException | None = None
+        self._setup_completed: bool = False
         self._session_started_at: float = 0.0
         self._resync_needed: bool = False
         self._resync_count: int = 0
@@ -172,8 +173,11 @@ class RealtimeBackend(VoiceBackend):
         await self._transport.send_json(payload)
 
     def _mark_setup_complete(self, error: BaseException | None = None) -> None:
-        if error is not None and self._setup_error is None:
-            self._setup_error = error
+        if error is not None:
+            if self._setup_error is None:
+                self._setup_error = error
+        else:
+            self._setup_completed = True
         if self._setup_evt is not None:
             self._setup_evt.set()
 
@@ -292,7 +296,12 @@ class RealtimeBackend(VoiceBackend):
                 acc.future.set_exception(exc)
         finally:
             logger.debug("Realtime receive loop exited")
-            self._mark_setup_complete()
+            if not self._setup_completed and self._setup_error is None:
+                self._mark_setup_complete(
+                    error=RuntimeError("Realtime WebSocket closed before session setup completed")
+                )
+            elif self._setup_evt is not None and not self._setup_evt.is_set():
+                self._setup_evt.set()
             acc = self._active_turn
             self._active_turn = None
             if acc is not None:
@@ -327,6 +336,7 @@ class RealtimeBackend(VoiceBackend):
         )
         transport = self._transport_factory()
         self._setup_error = None
+        self._setup_completed = False
         self._setup_evt = asyncio.Event()
         await transport.connect(url, headers=headers)
         self._transport = transport
@@ -458,8 +468,9 @@ class RealtimeBackend(VoiceBackend):
         text = f"Race event [{event.type}] (lap={event.lap}, critical={event.critical}): {json.dumps(event.payload)}"
         if not respond:
             await self._maybe_resync()
+            silent_text = f"[Silent background update — do not announce or respond to this] {text}"
             logger.debug("Injecting silent event context [%s]", event.type)
-            await self._inject_context_text(text, respond=False)
+            await self._inject_context_text(silent_text, respond=False)
             return None
 
         async with self._turn_lock:

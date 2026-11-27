@@ -54,8 +54,8 @@ voice:
     gemini:
       # Gemini API key
       api_key: null
-      # Optional Gemini voice name (e.g. Kore, Puck, Aoede; null uses provider default)
-      voice: null
+      # Gemini voice name (e.g. Orus, Kore, Puck, Aoede; default: Orus)
+      voice: Orus
     openai:
       # OpenAI API key
       api_key: null
