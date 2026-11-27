@@ -10,6 +10,7 @@ import sys
 import time
 
 from racing.app.agent.audio.io import AudioFormat, Win32WaveInStream, list_input_devices, save_wav
+from racing.app.agent.audio.player import list_output_devices
 from racing.app.agent.audio.keyboard import KeyboardBackend, Win32KeyboardBackend
 from racing.app.agent.audio.ptt import CapturedClip, PushToTalk, bind_push_to_talk_key
 from racing.app.agent.audio.wheel import WheelBackend, Win32WheelBackend
@@ -63,8 +64,18 @@ def main(
         wb = wheel_backend or Win32WheelBackend()
         wheels = [asdict(d) for d in wb.list_devices()]
         audio_inputs = [asdict(d) for d in list_input_devices()]
+        audio_outputs = [asdict(d) for d in list_output_devices()]
         if args.json:
-            print(json.dumps({"wheels": wheels, "audio_inputs": audio_inputs}, indent=2))
+            print(
+                json.dumps(
+                    {
+                        "wheels": wheels,
+                        "audio_inputs": audio_inputs,
+                        "audio_outputs": audio_outputs,
+                    },
+                    indent=2,
+                )
+            )
             return 0
         print(f"Racing wheels / controllers ({len(wheels)}):")
         for w in wheels:
@@ -74,6 +85,9 @@ def main(
             )
         print(f"Audio input devices ({len(audio_inputs)}):")
         for a in audio_inputs:
+            print(f"  [{a['index']}] {a['name']} (channels={a['channels']})")
+        print(f"Audio output devices ({len(audio_outputs)}):")
+        for a in audio_outputs:
             print(f"  [{a['index']}] {a['name']} (channels={a['channels']})")
         return 0
 

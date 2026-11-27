@@ -11,9 +11,14 @@ from pathlib import Path
 import sys
 import threading
 import time
+from typing import TYPE_CHECKING
 import wave
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from racing.app.agent.audio.player import AudioFrame, AudioOutputStream, AudioPlayer
+    from racing.common.config import AudioConfig
 
 
 @dataclass(frozen=True)
@@ -383,3 +388,122 @@ class Win32WaveInStream(AudioInputStream):
         self._buffers.clear()
         with self._lock:
             self._queue.clear()
+
+
+class AudioIO:
+    """Single audio owner combining mic capture, output playback, flush, and resampling."""
+
+    def __init__(
+        self,
+        config: AudioConfig | None = None,
+        *,
+        input_stream: AudioInputStream | None = None,
+        output_stream: AudioOutputStream | None = None,
+        player: AudioPlayer | None = None,
+    ) -> None:
+        sample_rate_hz = config.sample_rate_hz if config is not None else 16000
+        channels = config.channels if config is not None else 1
+        default_fmt = AudioFormat(sample_rate_hz=sample_rate_hz, channels=channels)
+
+        self._input_device = config.input_device if config is not None else "default"
+        self._output_device = config.output_device if config is not None else "default"
+        self._input_stream = input_stream
+        self._input_format = input_stream.fmt if input_stream is not None else default_fmt
+
+        if player is not None:
+            self._player: AudioPlayer | None = player
+            self._output_stream: AudioOutputStream | None = output_stream
+            self._output_format = player.fmt
+        elif output_stream is not None:
+            from racing.app.agent.audio.player import AudioPlayer
+
+            self._output_stream = output_stream
+            self._player = AudioPlayer(output_stream)
+            self._output_format = output_stream.fmt
+        else:
+            self._output_stream = None
+            self._player = None
+            self._output_format = default_fmt
+
+    @property
+    def input_format(self) -> AudioFormat:
+        """Return capture PCM format."""
+        return self._input_format
+
+    @property
+    def output_format(self) -> AudioFormat:
+        """Return playback PCM format."""
+        return self._output_format
+
+    @property
+    def input_stream(self) -> AudioInputStream:
+        """Return capture stream, creating Win32WaveInStream on demand."""
+        if self._input_stream is None:
+            self._input_stream = Win32WaveInStream(
+                self._input_format,
+                device=self._input_device,
+            )
+        return self._input_stream
+
+    @property
+    def player(self) -> AudioPlayer:
+        """Return AudioPlayer, creating it with Win32WaveOutStream on demand."""
+        if self._player is None:
+            from racing.app.agent.audio.player import AudioPlayer
+
+            self._player = AudioPlayer(
+                self._output_stream,
+                fmt=self._output_format,
+                device=self._output_device,
+            )
+        return self._player
+
+    def start(self) -> None:
+        """Start capture and playback streams."""
+        self.input_stream.start()
+        self.player.start()
+
+    def capture(self) -> bytes:
+        """Drain newly captured PCM bytes without blocking."""
+        return self.input_stream.read_available()
+
+    def play(self, frame: AudioFrame) -> None:
+        """Play an AudioFrame (resampling if its sample rate differs)."""
+        self.player.play(frame)
+
+    def play_clip(self, clip: bytes | AudioFrame, *, sample_rate_hz: int | None = None) -> None:
+        """Play a fixed callout clip or alert tone."""
+        self.player.play_clip(clip, sample_rate_hz=sample_rate_hz)
+
+    def flush_output(self) -> None:
+        """Immediately flush active output playback for barge-in cancellation."""
+        if self._player is not None:
+            self._player.flush()
+        elif self._output_stream is not None:
+            self._output_stream.flush()
+
+    def stop(self) -> None:
+        """Stop both input and output audio streams cleanly."""
+        if self._input_stream is not None:
+            self._input_stream.stop()
+        if self._player is not None:
+            self._player.stop()
+        elif self._output_stream is not None:
+            self._output_stream.stop()
+
+    @property
+    def is_playing(self) -> bool:
+        """Return True while audio output is actively playing."""
+        return self._player.is_playing if self._player is not None else False
+
+    @staticmethod
+    def resample(pcm: bytes, src_rate_hz: int, dst_rate_hz: int) -> bytes:
+        """Resample 16-bit mono PCM between sample rates."""
+        return resample_pcm16_mono(pcm, src_rate_hz, dst_rate_hz)
+
+    def __enter__(self) -> AudioIO:
+        self.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.stop()
