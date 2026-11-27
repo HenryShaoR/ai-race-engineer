@@ -22,6 +22,7 @@ from racing.app.agent.voice.realtime.transport import (
 from racing.app.harness import Harness
 from racing.common.canonical import EventRecord, ToolResult
 from racing.common.config import RealtimeConfig
+from racing.common.laps import lap_completed_highlights
 
 logger = logging.getLogger("racing.app.agent.voice.realtime")
 
@@ -822,23 +823,63 @@ class RealtimeBackend(VoiceBackend):
                 f"{context_line} Event: {ev_json}"
             )
         if event.type == "lap_completed":
+            highlights = lap_completed_highlights(event.payload)
+            lap_num = event.payload.get("lap_number", event.lap)
+            lap_time = event.payload.get("lap_time") or "unknown time"
+            delta_prev = event.payload.get("delta_to_prev_ms")
+            delta_text = (
+                f" Delta to previous lap: {float(delta_prev) / 1000.0:+.3f}s."
+                if delta_prev is not None
+                else ""
+            )
+            highlight_text = ", ".join(highlights) if highlights else "completed"
             return (
-                "[OPTIONAL RADIO CALL — speak ONLY if this completed lap is notable to the driver "
-                "(e.g., new personal best, position gained or lost, invalidated lap, notable pace "
-                "gain or drop vs previous/best lap, or matches something the driver asked you to watch). "
-                "If it is a routine unremarkable lap, stay completely silent and produce NO speech. "
-                "If you do speak, keep it to 1 short radio sentence.] "
-                f"Completed lap: {ev_json}"
+                f"{header} Lap {lap_num} completed in {lap_time}: {highlight_text}.{delta_text} "
+                f"Tell the driver in ONE short sentence. Event: {ev_json}"
             )
         if event.type == "position_changed":
+            prev_pos = event.payload.get("previous_position")
+            new_pos = event.payload.get("new_position")
+            delta = int(event.payload.get("delta") or 0)
+            if delta > 0:
+                change = f"GAINED {delta} place{'s' if delta != 1 else ''}"
+            elif delta < 0:
+                abs_d = abs(delta)
+                change = f"LOST {abs_d} place{'s' if abs_d != 1 else ''}"
+            else:
+                change = "changed position"
+            after_pit_stop = bool(event.payload.get("after_pit_stop"))
+            neighbour_parts: list[str] = []
+            ahead = event.payload.get("car_ahead")
+            if isinstance(ahead, dict) and ahead.get("driver_name"):
+                gap_s = ahead.get("gap_s")
+                gap_str = (
+                    f" (+{float(gap_s):.1f}s)"
+                    if isinstance(gap_s, (int, float)) and 0 < float(gap_s) < 30
+                    else ""
+                )
+                neighbour_parts.append(
+                    f"Car ahead: P{ahead.get('position')} {ahead['driver_name']}{gap_str}."
+                )
+            behind = event.payload.get("car_behind")
+            if isinstance(behind, dict) and behind.get("driver_name"):
+                gap_s = behind.get("gap_s")
+                gap_str = (
+                    f" (-{float(gap_s):.1f}s)"
+                    if isinstance(gap_s, (int, float)) and 0 < float(gap_s) < 30
+                    else ""
+                )
+                neighbour_parts.append(
+                    f"Car behind: P{behind.get('position')} {behind['driver_name']}{gap_str}."
+                )
+            neighbours = " ".join(neighbour_parts)
+            pit_suffix = " after the pit stop" if after_pit_stop else ""
+            neighbour_section = f"{neighbours} " if neighbours else ""
             return (
-                "[OPTIONAL RADIO CALL — speak ONLY if this position change is notable to the driver "
-                "(e.g., taking the lead, podium, points position, gaining or losing multiple places, "
-                "post-pit rejoin position, qualifying pole/cutoff change, or battling a rival "
-                "the driver mentioned). "
-                "If it is routine or unremarkable, stay completely silent and produce NO speech. "
-                "If you do speak, keep it to 1 short radio sentence.] "
-                f"Position change: {ev_json}"
+                f"{header} Position update (lap={event.lap}): the driver {change}: "
+                f"P{prev_pos} \u2192 P{new_pos}{pit_suffix}. {neighbour_section}"
+                "Confirm the new position and how many places were gained or lost in ONE short sentence. "
+                f"Never say there was no position change. Event: {ev_json}"
             )
         return (
             f"{header} Race event [{event.type}] (lap={event.lap}, critical={event.critical}): "

@@ -94,3 +94,15 @@ def build_lap_entry(
         }
 
     return entry
+
+
+def lap_completed_highlights(payload: dict[str, Any] | Any) -> list[str]:
+    """Return notable highlights for a completed lap payload (empty list if routine)."""
+    if not isinstance(payload, dict):
+        return []
+    highlights: list[str] = []
+    if payload.get("is_valid") is False:
+        highlights.append("lap invalidated")
+    if payload.get("is_personal_best") is True and payload.get("delta_to_prev_ms") is not None:
+        highlights.append("new personal best")
+    return highlights

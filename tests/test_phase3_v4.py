@@ -346,20 +346,47 @@ class EventPolicyTests(unittest.TestCase):
         clock = _FakeClock(100.0)
         policy = EventPolicy(clock=clock)
 
-        normal_lap = _event(
+        pb_lap = _event(
             "lap_completed",
             lap=2,
             dedupe_key="lap_completed:2",
-            payload={"lap_number": 2, "lap_time_ms": 83500},
+            payload={
+                "lap_number": 2,
+                "lap_time_ms": 83500,
+                "is_personal_best": True,
+                "delta_to_prev_ms": -600,
+            },
         )
-        d_normal = policy.decide(normal_lap)
-        self.assertEqual(d_normal.action, EventAction.INJECT_AND_RESPOND)
+        d_pb = policy.decide(pb_lap)
+        self.assertEqual(d_pb.action, EventAction.INJECT_AND_RESPOND)
+
+        clock.advance(10.0)
+        routine_lap = _event(
+            "lap_completed",
+            lap=2,
+            dedupe_key="lap_completed:2_routine",
+            payload={
+                "lap_number": 2,
+                "lap_time_ms": 84100,
+                "is_personal_best": False,
+                "delta_to_prev_ms": 600,
+            },
+        )
+        d_routine = policy.decide(routine_lap)
+        self.assertEqual(d_routine.action, EventAction.INJECT_SILENT)
+        self.assertEqual(d_routine.reason, "routine_lap")
 
         final_flag_lap = _event(
             "lap_completed",
             lap=3,
             dedupe_key="lap_completed:3",
-            payload={"lap_number": 3, "lap_time_ms": 82100, "is_final_lap": True},
+            payload={
+                "lap_number": 3,
+                "lap_time_ms": 82100,
+                "is_personal_best": True,
+                "delta_to_prev_ms": -1400,
+                "is_final_lap": True,
+            },
         )
         d_final = policy.decide(final_flag_lap)
         self.assertEqual(d_final.action, EventAction.INJECT_SILENT)
@@ -374,7 +401,7 @@ class EventPolicyTests(unittest.TestCase):
             "lap_completed",
             lap=4,
             dedupe_key="lap_completed:4",
-            payload={"lap_number": 4, "lap_time_ms": 82900},
+            payload={"lap_number": 4, "lap_time_ms": 82900, "is_valid": False},
         )
         d_after = policy.decide(lap_after_chqf)
         self.assertEqual(d_after.action, EventAction.INJECT_SILENT)
@@ -386,7 +413,7 @@ class EventPolicyTests(unittest.TestCase):
             "lap_completed",
             lap=1,
             dedupe_key="lap_completed:1",
-            payload={"lap_number": 1, "lap_time_ms": 85000},
+            payload={"lap_number": 1, "lap_time_ms": 85000, "is_valid": False},
         )
         self.assertEqual(policy.decide(lap_next_session).action, EventAction.INJECT_AND_RESPOND)
 
@@ -1115,57 +1142,43 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("how are tyres", text)
                 self.assertIn("Tyres look good.", text)
 
-    async def test_lap_completed_optional_call_silence_filtering(self) -> None:
+    async def test_lap_completed_python_filtering_and_proactive_prompt(self) -> None:
         import base64
 
         clock = _FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "optional_lap.db"
+            db_path = Path(tmp) / "proactive_lap.db"
             _seed_v4_race_db(db_path, now_s=clock.now)
 
-            prompts_sent: list[str] = []
-            reply_queue: deque[list[dict[str, object]]] = deque(
-                [
-                    # Turn 1: routine lap -> Gemini emits silent footer, no audio
-                    [
-                        {
-                            "serverContent": {
-                                "modelTurn": {"parts": [{"text": "<footer> silent </footer>"}]},
-                                "turnComplete": True,
-                            }
-                        }
-                    ],
-                    # Turn 2: notable PB lap -> Gemini speaks with audio + text
-                    [
-                        {
-                            "serverContent": {
-                                "outputTranscription": {"text": "New personal best, 1:21.5, P2."},
-                                "modelTurn": {
-                                    "parts": [
-                                        {
-                                            "inlineData": {
-                                                "mimeType": "audio/pcm;rate=24000",
-                                                "data": base64.b64encode(b"\x01\x00" * 40).decode("ascii"),
-                                            }
-                                        }
-                                    ]
-                                },
-                                "turnComplete": True,
-                            }
-                        }
-                    ],
-                ]
-            )
+            client_msgs: list[tuple[bool, str]] = []
 
             def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
                 if "setup" in msg:
                     ws.push_incoming({"setupComplete": {}})
                 elif "clientContent" in msg:
-                    text = msg["clientContent"]["turns"][0]["parts"][0]["text"]
-                    prompts_sent.append(text)
-                    if msg["clientContent"].get("turnComplete") and reply_queue:
-                        for frame in reply_queue.popleft():
-                            ws.push_incoming(frame)
+                    cc = msg["clientContent"]
+                    text = cc["turns"][0]["parts"][0]["text"]
+                    turn_complete = bool(cc.get("turnComplete"))
+                    client_msgs.append((turn_complete, text))
+                    if turn_complete:
+                        ws.push_incoming(
+                            {
+                                "serverContent": {
+                                    "outputTranscription": {"text": "New personal best, 1:21.5."},
+                                    "modelTurn": {
+                                        "parts": [
+                                            {
+                                                "inlineData": {
+                                                    "mimeType": "audio/pcm;rate=24000",
+                                                    "data": base64.b64encode(b"\x01\x00" * 40).decode("ascii"),
+                                                }
+                                            }
+                                        ]
+                                    },
+                                    "turnComplete": True,
+                                }
+                            }
+                        )
 
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
@@ -1184,88 +1197,60 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                 )
                 agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
                 async with agent:
-                    silent_turn = await agent.on_event(
+                    # 1. Routine lap -> INJECT_SILENT (no turnComplete=true clientContent)
+                    d_routine = await agent.handle_event(
                         _event(
                             "lap_completed",
                             lap=5,
                             created_at=clock.now,
                             valid_until=clock.now + 30.0,
                             dedupe_key="lap_completed:5",
-                            payload={"lap_number": 5, "lap_time_ms": 84100, "is_personal_best": False},
-                        ),
-                        respond=True,
+                            payload={
+                                "lap_number": 5,
+                                "lap_time_ms": 84100,
+                                "lap_time": "1:24.100",
+                                "is_personal_best": False,
+                                "delta_to_prev_ms": 300,
+                            },
+                        )
                     )
-                    self.assertIsNotNone(silent_turn)
-                    assert silent_turn is not None
-                    self.assertIsNone(silent_turn.text_out)
-                    self.assertIsNone(silent_turn.audio_out)
-                    self.assertEqual(agent.completed_turns, [])
-                    self.assertEqual(harness.recent_conversation(), [])
+                    self.assertEqual(d_routine.action, EventAction.INJECT_SILENT)
+                    self.assertFalse(any(tc for tc, _ in client_msgs))
 
+                    # 2. Personal best lap -> turnComplete=true with [PROACTIVE RADIO CALL and "personal best"
                     clock.advance(80.0)
-                    spoken_turn = await agent.on_event(
+                    d_pb = await agent.handle_event(
                         _event(
                             "lap_completed",
                             lap=6,
                             created_at=clock.now,
                             valid_until=clock.now + 30.0,
                             dedupe_key="lap_completed:6",
-                            payload={"lap_number": 6, "lap_time_ms": 81500, "is_personal_best": True},
-                        ),
-                        respond=True,
+                            payload={
+                                "lap_number": 6,
+                                "lap_time_ms": 81500,
+                                "lap_time": "1:21.500",
+                                "is_personal_best": True,
+                                "delta_to_prev_ms": -2600,
+                            },
+                        )
                     )
-                    self.assertIsNotNone(spoken_turn)
-                    assert spoken_turn is not None
-                    self.assertIn("1:21.5", spoken_turn.text_out or "")
-                    self.assertIsNotNone(spoken_turn.audio_out)
-                    self.assertEqual(len(agent.completed_turns), 1)
-                    persisted = harness.recent_conversation()
-                    self.assertEqual(len(persisted), 1)
-                    self.assertEqual(persisted[0].turn_kind, "proactive_event")
-                    self.assertIn("1:21.5", persisted[0].text_out or "")
+                    self.assertEqual(d_pb.action, EventAction.INJECT_AND_RESPOND)
+                    await asyncio.sleep(0.05)
+                    spoken_prompts = [t for tc, t in client_msgs if tc]
+                    self.assertEqual(len(spoken_prompts), 1)
+                    self.assertIn("[PROACTIVE RADIO CALL", spoken_prompts[0])
+                    self.assertIn("personal best", spoken_prompts[0])
 
-                self.assertEqual(len(prompts_sent), 2)
-                self.assertTrue(all("[OPTIONAL RADIO CALL" in p for p in prompts_sent))
-
-    async def test_position_changed_optional_call_silence_filtering(self) -> None:
+    async def test_position_changed_proactive_prompt_states_places_gained_without_optional_framing(self) -> None:
         import base64
 
         clock = _FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "optional_pos.db"
+            db_path = Path(tmp) / "proactive_pos.db"
             _seed_v4_race_db(db_path, now_s=clock.now)
 
             prompts_sent: list[str] = []
-            reply_queue: deque[list[dict[str, object]]] = deque(
-                [
-                    [
-                        {
-                            "serverContent": {
-                                "modelTurn": {"parts": [{"text": "<footer> silent </footer>"}]},
-                                "turnComplete": True,
-                            }
-                        }
-                    ],
-                    [
-                        {
-                            "serverContent": {
-                                "outputTranscription": {"text": "P3 now, up two places."},
-                                "modelTurn": {
-                                    "parts": [
-                                        {
-                                            "inlineData": {
-                                                "mimeType": "audio/pcm;rate=24000",
-                                                "data": base64.b64encode(b"\x01\x00" * 40).decode("ascii"),
-                                            }
-                                        }
-                                    ]
-                                },
-                                "turnComplete": True,
-                            }
-                        }
-                    ],
-                ]
-            )
 
             def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
                 if "setup" in msg:
@@ -1273,9 +1258,25 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                 elif "clientContent" in msg:
                     text = msg["clientContent"]["turns"][0]["parts"][0]["text"]
                     prompts_sent.append(text)
-                    if msg["clientContent"].get("turnComplete") and reply_queue:
-                        for frame in reply_queue.popleft():
-                            ws.push_incoming(frame)
+                    if msg["clientContent"].get("turnComplete"):
+                        ws.push_incoming(
+                            {
+                                "serverContent": {
+                                    "outputTranscription": {"text": "P13 now, gained two places."},
+                                    "modelTurn": {
+                                        "parts": [
+                                            {
+                                                "inlineData": {
+                                                    "mimeType": "audio/pcm;rate=24000",
+                                                    "data": base64.b64encode(b"\x01\x00" * 40).decode("ascii"),
+                                                }
+                                            }
+                                        ]
+                                    },
+                                    "turnComplete": True,
+                                }
+                            }
+                        )
 
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
@@ -1294,43 +1295,35 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                 )
                 agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
                 async with agent:
-                    silent_turn = await agent.on_event(
+                    turn = await agent.on_event(
                         _event(
                             "position_changed",
-                            lap=4,
+                            lap=1,
                             created_at=clock.now,
                             valid_until=clock.now + 20.0,
-                            dedupe_key="pos:12->11:4",
-                            payload={"previous_position": 12, "new_position": 11, "delta": 1},
+                            dedupe_key="pos:15->13:1",
+                            payload={
+                                "previous_position": 15,
+                                "new_position": 13,
+                                "delta": 2,
+                                "car_ahead": {"driver_name": "LAWSON", "position": 12, "gap_s": 0.234},
+                                "car_behind": {"driver_name": "HADJAR", "position": 14, "gap_s": 65.436},
+                            },
                         ),
                         respond=True,
                     )
-                    self.assertIsNotNone(silent_turn)
-                    assert silent_turn is not None
-                    self.assertIsNone(silent_turn.text_out)
-                    self.assertEqual(agent.completed_turns, [])
-                    self.assertEqual(harness.recent_conversation(), [])
+                    self.assertIsNotNone(turn)
+                    assert turn is not None
+                    self.assertIn("P13", turn.text_out or "")
 
-                    clock.advance(15.0)
-                    spoken_turn = await agent.on_event(
-                        _event(
-                            "position_changed",
-                            lap=5,
-                            created_at=clock.now,
-                            valid_until=clock.now + 20.0,
-                            dedupe_key="pos:5->3:5",
-                            payload={"previous_position": 5, "new_position": 3, "delta": 2},
-                        ),
-                        respond=True,
-                    )
-                    self.assertIsNotNone(spoken_turn)
-                    assert spoken_turn is not None
-                    self.assertIn("P3", spoken_turn.text_out or "")
-                    self.assertEqual(len(agent.completed_turns), 1)
-                    self.assertEqual(len(harness.recent_conversation()), 1)
-
-                self.assertEqual(len(prompts_sent), 2)
-                self.assertTrue(all("[OPTIONAL RADIO CALL" in p for p in prompts_sent))
+                self.assertEqual(len(prompts_sent), 1)
+                self.assertIn("[PROACTIVE RADIO CALL", prompts_sent[0])
+                self.assertIn("GAINED 2 places", prompts_sent[0])
+                self.assertIn("P15 \u2192 P13", prompts_sent[0])
+                self.assertIn("LAWSON (+0.2s)", prompts_sent[0])
+                self.assertIn("Car behind: P14 HADJAR.", prompts_sent[0])
+                self.assertNotIn("HADJAR (-", prompts_sent[0])
+                self.assertNotIn("[OPTIONAL RADIO CALL", prompts_sent[0])
 
     async def test_ptt_release_and_repress_before_ai_speaks_drops_stale_audio_and_tool_call(self) -> None:
         import base64

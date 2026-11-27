@@ -13,6 +13,7 @@ from typing import Callable, Collection
 from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES
 from racing.common.canonical import EventRecord
 from racing.common.event_types import is_mandatory
+from racing.common.laps import lap_completed_highlights
 
 logger = logging.getLogger("racing.app.agent.policy")
 
@@ -205,6 +206,18 @@ class EventPolicy:
             ):
                 self._seen_keys[dkey] = now
                 decision = EventDecision(EventAction.INJECT_SILENT, "final_lap_silent")
+                logger.debug(
+                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                    event.type,
+                    event.lap,
+                    event.critical,
+                    decision.action.value,
+                    decision.reason,
+                )
+                return decision
+            if event.type == "lap_completed" and not lap_completed_highlights(event.payload):
+                self._seen_keys[dkey] = now
+                decision = EventDecision(EventAction.INJECT_SILENT, "routine_lap")
                 logger.debug(
                     "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
                     event.type,
