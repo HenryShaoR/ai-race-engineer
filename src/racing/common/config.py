@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Any
 
 
-_VALID_PTT_SOURCES = frozenset({"keyboard", "wheel", "both"})
+_VALID_PTT_SOURCES = frozenset({"keyboard", "wheel", "both", "none"})
+_VALID_VOICE_STRATEGIES = frozenset({"realtime", "turn_based"})
 
 
 @dataclass
@@ -40,6 +41,11 @@ class PushToTalkConfig:
     max_clip_ms: int = 15000
     pre_roll_ms: int = 150
     tail_pad_ms: int = 150
+
+    @property
+    def is_always_on(self) -> bool:
+        """Return True when PTT gating is disabled (always-on mic for realtime strategy)."""
+        return self.source == "none"
 
 
 @dataclass
@@ -134,10 +140,21 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     udp_port = int(sampler_data.get("udp_port", 20777))
     log_level = str(data.get("log_level", "INFO")).upper()
 
-    ptt_source = str(ptt_data.get("source", "both")).lower()
+    voice_strategy = str(voice_data.get("strategy", "realtime")).strip().lower()
+    if voice_strategy not in _VALID_VOICE_STRATEGIES:
+        raise ValueError(
+            f"Invalid voice.strategy '{voice_strategy}'; expected one of {sorted(_VALID_VOICE_STRATEGIES)}"
+        )
+
+    raw_ptt_source = ptt_data.get("source", "both")
+    ptt_source = "none" if raw_ptt_source is None else str(raw_ptt_source).strip().lower()
     if ptt_source not in _VALID_PTT_SOURCES:
         raise ValueError(
             f"Invalid push_to_talk.source '{ptt_source}'; expected one of {sorted(_VALID_PTT_SOURCES)}"
+        )
+    if ptt_source == "none" and voice_strategy != "realtime":
+        raise ValueError(
+            "voice.push_to_talk.source='none' (always-on) is only supported when voice.strategy is 'realtime'"
         )
     key_binding = str(ptt_data.get("key_binding", "F9"))
     wheel_device = _optional_str(ptt_data.get("wheel_device"))
@@ -167,7 +184,7 @@ def load_config(path: Path | str | None = None) -> AppConfig:
             udp_port=udp_port,
         ),
         voice=VoiceConfig(
-            strategy=str(voice_data.get("strategy", "realtime")),
+            strategy=voice_strategy,
             push_to_talk=PushToTalkConfig(
                 source=ptt_source,
                 key_binding=key_binding,
@@ -205,7 +222,8 @@ def update_ptt_config(
         raise ValueError(
             f"Unsupported config format '{path.suffix}'; only YAML (.yaml/.yml) is supported"
         )
-    if source is not None and source.lower() not in _VALID_PTT_SOURCES:
+    normalized_source = source.strip().lower() if source is not None else None
+    if normalized_source is not None and normalized_source not in _VALID_PTT_SOURCES:
         raise ValueError(
             f"Invalid push_to_talk.source '{source}'; expected one of {sorted(_VALID_PTT_SOURCES)}"
         )
@@ -215,13 +233,18 @@ def update_ptt_config(
     if not isinstance(voice, dict):
         voice = {}
         data["voice"] = voice
+    existing_strategy = str(voice.get("strategy", "realtime")).strip().lower()
+    if normalized_source == "none" and existing_strategy != "realtime":
+        raise ValueError(
+            "voice.push_to_talk.source='none' (always-on) is only supported when voice.strategy is 'realtime'"
+        )
     ptt = voice.setdefault("push_to_talk", {})
     if not isinstance(ptt, dict):
         ptt = {}
         voice["push_to_talk"] = ptt
 
-    if source is not None:
-        ptt["source"] = source.lower()
+    if normalized_source is not None:
+        ptt["source"] = normalized_source
     elif "source" not in ptt:
         ptt["source"] = "both"
 

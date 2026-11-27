@@ -187,6 +187,44 @@ class KeyMappingAndConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_config(bad)
 
+            bad.write_text("voice:\n  strategy: magic\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_config(bad)
+
+            # source='none' (always-on) rejected for non-realtime strategy
+            bad.write_text(
+                "voice:\n  strategy: turn_based\n  push_to_talk:\n    source: none\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                load_config(bad)
+            with self.assertRaises(ValueError):
+                update_ptt_config(bad, source="none")
+
+    def test_always_on_source_none_for_realtime_strategy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            rt_cfg = Path(tmp) / "realtime.yaml"
+            rt_cfg.write_text(
+                "voice:\n  strategy: realtime\n  push_to_talk:\n    source: none\n",
+                encoding="utf-8",
+            )
+            loaded = load_config(rt_cfg)
+            self.assertEqual(loaded.voice.strategy, "realtime")
+            self.assertEqual(loaded.voice.push_to_talk.source, "none")
+            self.assertTrue(loaded.voice.push_to_talk.is_always_on)
+
+            # YAML `null` also normalizes to 'none'
+            rt_cfg.write_text(
+                "voice:\n  strategy: realtime\n  push_to_talk:\n    source: null\n",
+                encoding="utf-8",
+            )
+            loaded_null = load_config(rt_cfg)
+            self.assertEqual(loaded_null.voice.push_to_talk.source, "none")
+            self.assertTrue(loaded_null.voice.push_to_talk.is_always_on)
+
+            update_ptt_config(rt_cfg, source="none")
+            self.assertEqual(load_config(rt_cfg).voice.push_to_talk.source, "none")
+
 
 class BindHelperTests(unittest.TestCase):
     def test_capture_ignores_baseline_held_key_and_binds_fresh_keyboard_press(self) -> None:
@@ -399,6 +437,8 @@ class WheelMatchingAndPushToTalkTests(unittest.TestCase):
         self.assertEqual(released, [])
 
         # Normal press with pre-roll (100ms) + held (250ms) + tail pad (100ms) = 450ms
+        streamed: list[bytes] = []
+        ptt._on_audio = streamed.append
         ptt.step(pcm_chunk=_pcm_ms(fmt, 100, 21))
         kb.press("F9")
         ptt.step(pcm_chunk=_pcm_ms(fmt, 50, 22))
@@ -408,6 +448,7 @@ class WheelMatchingAndPushToTalkTests(unittest.TestCase):
         ptt.step(pcm_chunk=b"")
         clock.advance(0.10)
         clip = ptt.step(pcm_chunk=_pcm_ms(fmt, 100, 24))
+        ptt._on_audio = None
         self.assertIsNotNone(clip)
         assert clip is not None
         self.assertAlmostEqual(clip.pre_roll_ms, 100.0, places=1)
@@ -415,6 +456,7 @@ class WheelMatchingAndPushToTalkTests(unittest.TestCase):
         self.assertAlmostEqual(clip.duration_ms, 450.0, places=1)
         self.assertTrue(clip.pcm_bytes.startswith(_pcm_ms(fmt, 100, 21)))
         self.assertTrue(clip.pcm_bytes.endswith(_pcm_ms(fmt, 100, 24)))
+        self.assertEqual(b"".join(streamed), clip.pcm_bytes)
 
         # Long hold exceeding max_clip_ms (600ms) caps cleanly and doesn't re-trigger while held
         kb.press("F9")
@@ -430,6 +472,65 @@ class WheelMatchingAndPushToTalkTests(unittest.TestCase):
         self.assertFalse(ptt.is_recording)
         kb.release("F9")
         ptt.step(pcm_chunk=b"")
+
+    def test_always_on_source_none_streams_without_triggers_or_clip_cap(self) -> None:
+        class FailingKeyboardBackend(KeyboardBackend):
+            def is_key_down(self, vk: int) -> bool:
+                raise AssertionError("Keyboard trigger must not be polled when source='none'")
+
+            def pressed_vks(self) -> set[int]:
+                raise AssertionError("Keyboard backend must not be polled when source='none'")
+
+        class FailingWheelBackend(WheelBackend):
+            def list_devices(self) -> list[WheelDeviceInfo]:
+                raise AssertionError("Wheel backend must not be polled when source='none'")
+
+            def pressed_buttons(self, device_index: int) -> set[int]:
+                raise AssertionError("Wheel backend must not be polled when source='none'")
+
+        fmt = AudioFormat(sample_rate_hz=16000, channels=1, sample_width_bytes=2)
+        stream = FakeAudioInputStream(fmt)
+        clock = FakeClock(initial=0.0)
+        cfg = PushToTalkConfig(
+            source="none",
+            wheel_device="some-guid",
+            wheel_button=1,
+            max_clip_ms=200,
+        )
+        chunks: list[bytes] = []
+        presses: list[str] = []
+        clips: list[CapturedClip] = []
+        ptt = PushToTalk(
+            cfg,
+            audio_stream=stream,
+            keyboard_backend=FailingKeyboardBackend(),
+            wheel_backend=FailingWheelBackend(),
+            on_press=presses.append,
+            on_release=clips.append,
+            on_audio=chunks.append,
+            clock=clock,
+        )
+
+        self.assertTrue(ptt.is_always_on)
+        self.assertTrue(ptt.is_recording)
+
+        c1 = _pcm_ms(fmt, 150, 1)
+        c2 = _pcm_ms(fmt, 150, 2)
+        c3 = _pcm_ms(fmt, 100, 3)
+        self.assertIsNone(ptt.step(pcm_chunk=c1))
+        clock.advance(0.15)
+        self.assertIsNone(ptt.step(pcm_chunk=c2))
+        clock.advance(0.15)
+        self.assertIsNone(ptt.step(pcm_chunk=c3))
+
+        self.assertEqual(b"".join(chunks), c1 + c2 + c3)
+        self.assertEqual(presses, [])
+        self.assertEqual(clips, [])
+        self.assertEqual(ptt.pre_roll_buffer.buffered_bytes, 0)
+
+        ptt.stop()
+        self.assertFalse(ptt.is_recording)
+        self.assertTrue(stream.stopped)
 
     def test_pcm_resample_and_save_wav(self) -> None:
         t = np.arange(1600, dtype=np.float32) / 16000.0

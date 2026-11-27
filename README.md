@@ -94,7 +94,7 @@ sampler:
 voice:
   strategy: realtime
   push_to_talk:
-    source: both
+    source: both  # keyboard | wheel | both | none (always-on, realtime strategy only)
     key_binding: F9
 ```
 

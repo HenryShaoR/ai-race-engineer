@@ -119,6 +119,48 @@ def main(
         fmt = AudioFormat(sample_rate_hz=audio_cfg.sample_rate_hz, channels=audio_cfg.channels)
         stream = Win32WaveInStream(fmt, device=audio_cfg.input_device)
 
+        if ptt_cfg.is_always_on:
+            always_on_buf = bytearray()
+            total_bytes = 0
+
+            def on_audio(chunk: bytes) -> None:
+                nonlocal total_bytes
+                total_bytes += len(chunk)
+                if args.save_wav is not None:
+                    always_on_buf.extend(chunk)
+
+            print(
+                f"Always-on audio capture active (source=none, strategy={cfg.voice.strategy}). "
+                "Press Ctrl+C to stop.",
+                flush=True,
+            )
+            ptt = PushToTalk(
+                ptt_cfg,
+                audio_stream=stream,
+                keyboard_backend=keyboard_backend,
+                wheel_backend=wheel_backend,
+                on_audio=on_audio,
+            )
+            start = time.monotonic()
+            try:
+                with ptt:
+                    while True:
+                        if args.duration > 0 and (time.monotonic() - start) >= args.duration:
+                            break
+                        time.sleep(0.05)
+            except KeyboardInterrupt:
+                pass
+            duration_ms = (
+                (total_bytes / fmt.bytes_per_second) * 1000.0
+                if fmt.bytes_per_second > 0
+                else 0.0
+            )
+            print(f"[Always-on] Captured {duration_ms:.0f}ms (bytes={total_bytes})", flush=True)
+            if args.save_wav is not None and always_on_buf:
+                saved = save_wav(args.save_wav, bytes(always_on_buf), fmt)
+                print(f"[Always-on] Saved WAV to {saved}", flush=True)
+            return 0
+
         def on_press(src: str) -> None:
             print(f"[PTT] Pressed ({src}) - recording...", flush=True)
 

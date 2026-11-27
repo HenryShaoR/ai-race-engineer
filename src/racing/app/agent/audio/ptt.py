@@ -198,10 +198,11 @@ class _PttState(str, Enum):
     RECORDING = "recording"
     TAIL_PADDING = "tail_padding"
     WAIT_RELEASE = "wait_release"
+    ALWAYS_ON = "always_on"
 
 
 class PushToTalk:
-    """Monitors keyboard/wheel PTT triggers and records bounded PCM clips with pre-roll & tail pad."""
+    """Monitors keyboard/wheel PTT triggers (or always-on capture) and emits PCM audio."""
 
     def __init__(
         self,
@@ -213,6 +214,7 @@ class PushToTalk:
         wheel_backend: WheelBackend | None = None,
         on_press: Callable[[str], None] | None = None,
         on_release: Callable[[CapturedClip], None] | None = None,
+        on_audio: Callable[[bytes], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
         poll_interval_s: float = 0.01,
     ) -> None:
@@ -221,6 +223,7 @@ class PushToTalk:
         self._poll_interval_s = float(poll_interval_s)
         self._on_press = on_press
         self._on_release = on_release
+        self._on_audio = on_audio
 
         if audio_stream is not None:
             self._audio_stream: AudioInputStream = audio_stream
@@ -250,7 +253,7 @@ class PushToTalk:
             )
 
         self._pre_roll = PreRollRingBuffer(self.fmt, config.pre_roll_ms)
-        self._state = _PttState.IDLE
+        self._state = _PttState.ALWAYS_ON if self.is_always_on else _PttState.IDLE
         self._clip_buf = bytearray()
         self._press_ts: float = 0.0
         self._release_ts: float = 0.0
@@ -262,13 +265,18 @@ class PushToTalk:
         self._thread: threading.Thread | None = None
 
     @property
+    def is_always_on(self) -> bool:
+        """Return True when running without PTT gating (continuous always-on capture)."""
+        return self.config.source == "none"
+
+    @property
     def pre_roll_buffer(self) -> PreRollRingBuffer:
         """Expose local pre-roll ring buffer for diagnostics/testing."""
         return self._pre_roll
 
     @property
     def is_recording(self) -> bool:
-        return self._state in {_PttState.RECORDING, _PttState.TAIL_PADDING}
+        return self._state in {_PttState.RECORDING, _PttState.TAIL_PADDING, _PttState.ALWAYS_ON}
 
     def _poll_trigger(self, now: float) -> tuple[bool, str]:
         if self._wheel_trigger is not None and self._wheel_trigger.is_pressed(now):
@@ -314,6 +322,13 @@ class PushToTalk:
         """Advance one PTT polling/capture step; returns CapturedClip when a clip completes."""
         now = self._clock() if now_s is None else float(now_s)
         chunk = self._audio_stream.read_available() if pcm_chunk is None else pcm_chunk
+
+        if self.is_always_on:
+            self._state = _PttState.ALWAYS_ON
+            if chunk and self._on_audio is not None:
+                self._on_audio(chunk)
+            return None
+
         pressed, trig_src = self._poll_trigger(now)
 
         if self._state == _PttState.IDLE:
@@ -327,6 +342,8 @@ class PushToTalk:
                 self._clip_buf = bytearray(pre_bytes)
                 if chunk:
                     self._clip_buf.extend(chunk)
+                if self._on_audio is not None and self._clip_buf:
+                    self._on_audio(bytes(self._clip_buf))
                 self._press_ts = now
                 self._active_source = trig_src
                 self._state = _PttState.RECORDING
@@ -341,6 +358,8 @@ class PushToTalk:
         if self._state == _PttState.RECORDING:
             if chunk:
                 self._clip_buf.extend(chunk)
+                if self._on_audio is not None:
+                    self._on_audio(chunk)
             held_ms = max(0.0, (now - self._press_ts) * 1000.0)
             if held_ms + 1e-6 >= self.config.max_clip_ms:
                 self._held_ms = float(self.config.max_clip_ms)
@@ -359,6 +378,8 @@ class PushToTalk:
         if self._state == _PttState.TAIL_PADDING:
             if chunk:
                 self._clip_buf.extend(chunk)
+                if self._on_audio is not None:
+                    self._on_audio(chunk)
             tail_elapsed_ms = max(0.0, (now - self._release_ts) * 1000.0)
             if tail_elapsed_ms + 1e-6 >= self.config.tail_pad_ms:
                 self._state = _PttState.WAIT_RELEASE if pressed else _PttState.IDLE
@@ -375,6 +396,7 @@ class PushToTalk:
         """Start the underlying audio stream and background PTT polling thread."""
         if self._thread is not None:
             return
+        self._state = _PttState.ALWAYS_ON if self.is_always_on else _PttState.IDLE
         self._audio_stream.start()
         self._stop_evt.clear()
         self._thread = threading.Thread(target=self._run_loop, name="ptt-loop", daemon=True)
