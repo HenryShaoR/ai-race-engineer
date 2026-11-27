@@ -93,6 +93,7 @@ class AudioConfig:
     sample_rate_hz: int = 16000
     channels: int = 1
     duck_game_audio: bool = False
+    callouts_dir: Path = Path("assets/callouts")
 
 
 @dataclass
@@ -326,6 +327,7 @@ def load_config(path: Path | str | None = None) -> AppConfig:
                 sample_rate_hz=sample_rate_hz,
                 channels=channels,
                 duck_game_audio=bool(audio_data.get("duck_game_audio", False)),
+                callouts_dir=Path(audio_data.get("callouts_dir", "assets/callouts")),
             ),
         ),
         log_level=log_level,

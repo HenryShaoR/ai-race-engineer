@@ -1,5 +1,14 @@
 """Audio capture, global keyboard/wheel triggers, PushToTalk, and bind helper."""
 
+from racing.app.agent.audio.callouts import (
+    CalloutLibrary,
+    DEFAULT_CALLOUT_PHRASES,
+    FIXED_CALLOUT_EVENT_TYPES,
+    STANDARD_CALLOUT_FILES,
+    load_wav_frame,
+    synthesize_alert_tone,
+    synthesize_callout_fallback,
+)
 from racing.app.agent.audio.io import (
     AudioDeviceInfo,
     AudioFormat,
@@ -53,12 +62,16 @@ __all__ = [
     "AudioOutputStream",
     "AudioPlayer",
     "BindResult",
+    "CalloutLibrary",
     "CapturedClip",
+    "DEFAULT_CALLOUT_PHRASES",
+    "FIXED_CALLOUT_EVENT_TYPES",
     "KeyboardBackend",
     "KeyboardTrigger",
     "MemoryAudioOutputStream",
     "PreRollRingBuffer",
     "PushToTalk",
+    "STANDARD_CALLOUT_FILES",
     "WheelBackend",
     "WheelButtonPress",
     "WheelDeviceInfo",
@@ -73,9 +86,12 @@ __all__ = [
     "list_input_devices",
     "list_output_devices",
     "list_supported_keys",
+    "load_wav_frame",
     "match_wheel_device",
     "normalize_key_name",
     "resample_pcm16_mono",
     "save_wav",
+    "synthesize_alert_tone",
+    "synthesize_callout_fallback",
     "vk_to_key_name",
 ]

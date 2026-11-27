@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+import time
+from typing import Any, Callable
 
+from racing.app.agent.audio.callouts import CalloutLibrary
 from racing.app.agent.audio.io import AudioIO
+from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.audio.ptt import CapturedClip, PushToTalk
 from racing.app.agent.prompt import build_system_prompt
+from racing.app.agent.scheduler import TurnScheduler
 from racing.app.agent.voice.base import Turn, VoiceBackend
 from racing.app.harness import Harness
 from racing.common.canonical import EventRecord
 
 
 class RaceEngineerAgent:
-    """Coordinates push-to-talk clips, harness events, audio I/O, and the VoiceBackend."""
+    """Coordinates push-to-talk clips, harness events, audio I/O, TurnScheduler, and VoiceBackend."""
 
     def __init__(
         self,
@@ -23,19 +27,34 @@ class RaceEngineerAgent:
         backend: VoiceBackend,
         audio_io: AudioIO,
         ptt: PushToTalk | None = None,
+        callouts: CalloutLibrary | None = None,
+        scheduler: TurnScheduler | None = None,
         system_prompt: str | None = None,
+        clock: Callable[[], float] | None = None,
     ) -> None:
         self.harness = harness
         self.backend = backend
         self.audio_io = audio_io
         self.ptt = ptt
+        self.callouts = callouts or CalloutLibrary()
         self.system_prompt = system_prompt or build_system_prompt()
         self.completed_turns: list[Turn] = []
         self._started = False
         self._stop_requested = False
-        self._turn_lock = asyncio.Lock()
-        self._active_turn_task: asyncio.Task[Turn] | None = None
         self._recorded_turn_ids: set[int] = set()
+        resolved_clock: Callable[[], float] = clock or getattr(harness, "_clock", None) or time.time
+        if scheduler is not None:
+            self.scheduler = scheduler
+            if self.scheduler._on_turn_complete is None:
+                self.scheduler._on_turn_complete = self._record_turn
+        else:
+            self.scheduler = TurnScheduler(
+                backend=backend,
+                audio_io=audio_io,
+                callouts=self.callouts,
+                clock=resolved_clock,
+                on_turn_complete=self._record_turn,
+            )
 
     @property
     def is_started(self) -> bool:
@@ -49,7 +68,7 @@ class RaceEngineerAgent:
             self.completed_turns.append(turn)
 
     async def start(self) -> None:
-        """Open AudioIO and initialize VoiceBackend with capability-filtered harness tools."""
+        """Open AudioIO and initialize VoiceBackend and TurnScheduler."""
         if self._started:
             return
         self._stop_requested = False
@@ -57,6 +76,7 @@ class RaceEngineerAgent:
         self.backend.set_turn_callback(self._record_turn)
         tools = self.harness.list_tools(provider=self.backend.provider_schema)
         await self.backend.start(tools, self.system_prompt)
+        await self.scheduler.start()
         self._started = True
 
     async def on_audio_chunk(self, pcm_chunk: bytes, *, sample_rate_hz: int = 16000) -> None:
@@ -66,57 +86,47 @@ class RaceEngineerAgent:
         await self.backend.stream_audio(pcm_chunk, sample_rate_hz=sample_rate_hz)
 
     async def on_driver_clip(self, audio: bytes) -> Turn:
-        """Run one driver push-to-talk turn through the active VoiceBackend."""
+        """Schedule and await one driver push-to-talk turn through TurnScheduler."""
         if not self._started:
             await self.start()
-        if self._active_turn_task is not None and not self._active_turn_task.done():
-            await self.cancel_current()
-        async with self._turn_lock:
-            task = asyncio.create_task(self.backend.driver_turn(audio))
-            self._active_turn_task = task
-            try:
-                turn = await task
-            except asyncio.CancelledError:
-                await self.backend.cancel()
-                raise
-            finally:
-                if self._active_turn_task is task:
-                    self._active_turn_task = None
+        fut = await self.scheduler.submit_driver_turn(audio)
+        turn = await fut
+        if turn is None:
+            return Turn(audio_in=bytes(audio), cancelled=True)
         self._record_turn(turn)
         return turn
 
-    async def on_event(self, event: EventRecord, *, respond: bool = False) -> Turn | None:
-        """Forward a telemetry event to the VoiceBackend silently or with a spoken response."""
+    async def on_fixed_callout(
+        self,
+        event: EventRecord,
+        *,
+        clip: AudioFrame | None = None,
+    ) -> Turn | None:
+        """Schedule a fixed-audio event callout through TurnScheduler."""
         if not self._started:
             await self.start()
-        async with self._turn_lock:
-            turn = await self.backend.event_turn(event, respond=respond)
-        if turn is not None:
-            self._record_turn(turn)
-        return turn
+        fut = await self.scheduler.submit_fixed_callout(event, clip=clip)
+        return await fut
+
+    async def on_event(self, event: EventRecord, *, respond: bool = False) -> Turn | None:
+        """Forward a telemetry event silently or schedule a proactive LLM response turn."""
+        if not self._started:
+            await self.start()
+        if not respond:
+            return await self.backend.event_turn(event, respond=False)
+        fut = await self.scheduler.submit_proactive_turn(event)
+        return await fut
 
     async def cancel_current(self) -> None:
-        """Cancel any in-flight backend response and flush queued audio output."""
-        await self.backend.cancel()
-        self.audio_io.flush_output()
+        """Cancel any in-flight backend/callout speech and flush queued audio output."""
+        await self.scheduler.cancel_current()
 
     async def stop(self) -> None:
-        """Stop the agent loop, PTT listener, backend session, and audio streams."""
+        """Stop the agent loop, PTT listener, scheduler, backend session, and audio streams."""
         self._stop_requested = True
         if self.ptt is not None:
             self.ptt.stop()
-        await self.cancel_current()
-        task = self._active_turn_task
-        if task is not None and not task.done():
-            try:
-                await asyncio.wait_for(asyncio.shield(task), timeout=0.1)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
-                if not task.done():
-                    task.cancel()
-                    try:
-                        await task
-                    except asyncio.CancelledError:
-                        pass
+        await self.scheduler.stop()
         if self._started:
             await self.backend.stop()
         self.audio_io.stop()
@@ -179,7 +189,7 @@ class RaceEngineerAgent:
 
                 if barge_in_event.is_set():
                     barge_in_event.clear()
-                    await self.cancel_current()
+                    await self.scheduler.on_ptt_press()
 
                 while not audio_queue.empty():
                     chunk = audio_queue.get_nowait()
@@ -188,7 +198,17 @@ class RaceEngineerAgent:
 
                 while not clip_queue.empty():
                     clip_bytes = clip_queue.get_nowait()
+                    if self.scheduler.ptt_held:
+                        await self.scheduler.on_ptt_release()
                     await self.on_driver_clip(clip_bytes)
+
+                if (
+                    self.ptt is not None
+                    and not self.ptt.is_always_on
+                    and self.scheduler.ptt_held
+                    and not self.ptt.is_recording
+                ):
+                    await self.scheduler.on_ptt_release()
 
                 if deadline is not None and loop.time() >= deadline:
                     break

@@ -12,7 +12,7 @@ import time
 from typing import Any, Callable
 
 from racing.app.agent import RaceEngineerAgent
-from racing.app.agent.audio import AudioIO, MemoryAudioOutputStream, PushToTalk
+from racing.app.agent.audio import AudioIO, CalloutLibrary, MemoryAudioOutputStream, PushToTalk
 from racing.app.agent.voice import FakeVoiceBackend, VoiceBackend, build_realtime_backend
 from racing.app.harness import LocalHarness
 from racing.app.harness.repositories.sqlite import SqliteRaceRepository
@@ -322,6 +322,7 @@ def _run_agent_command(cfg: Any, args: argparse.Namespace, harness: LocalHarness
         backend=backend,
         audio_io=audio_io,
         ptt=ptt,
+        callouts=CalloutLibrary(cfg.voice.audio.callouts_dir),
     )
     duration_s = args.duration if args.duration > 0 else None
 

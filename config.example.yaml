@@ -73,3 +73,5 @@ voice:
     channels: 1
     # Whether to duck game audio during engineer speech: true | false
     duck_game_audio: false
+    # Directory containing pre-recorded WAV fixed event callouts and alert_tone.wav
+    callouts_dir: assets/callouts
