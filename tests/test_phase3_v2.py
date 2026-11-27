@@ -701,6 +701,54 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(resync_msgs)
                     self.assertIn("Silverstone", json.dumps(resync_msgs[0]))
 
+    async def test_gemini_always_on_quiet_streaming_allows_proactive_resync(self) -> None:
+        now_s = 120.0
+        clock = _FakeClock(50.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "gemini_quiet_resync.db"
+            _seed_v2_race_db(db_path, now_s=now_s)
+
+            transports: list[_FakeWebSocketTransport] = []
+
+            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                if "setup" in msg:
+                    ws.push_incoming({"setupComplete": {}})
+
+            def _make_transport() -> _FakeWebSocketTransport:
+                ws = _FakeWebSocketTransport(on_send=_on_send)
+                transports.append(ws)
+                return ws
+
+            audio_io = AudioIO(
+                input_stream=_FakeAudioInputStream(),
+                output_stream=MemoryAudioOutputStream(),
+            )
+            with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
+                backend = GeminiLiveBackend(
+                    RealtimeConfig(
+                        model="gemini-3.8-live",
+                        session_max_age_s=60.0,
+                        gemini=RealtimeProviderConfig(api_key="gm-key", voice="Orus"),
+                    ),
+                    harness,
+                    audio_io,
+                    ptt_enabled=False,
+                    transport_factory=_make_transport,
+                    clock=clock,
+                )
+                await backend.start(harness.list_tools("gemini"), "sys")
+                try:
+                    await backend.stream_audio(synthesize_tone_pcm(40, sample_rate_hz=16000))
+                    self.assertIsNone(backend._active_turn)
+
+                    clock.advance(65.0)
+                    self.assertTrue(await backend.maybe_resync())
+                    self.assertEqual(backend.resync_count, 1)
+                    self.assertEqual(len(transports), 2)
+                    self.assertEqual(backend.history, [])
+                finally:
+                    await backend.stop()
+
 
 class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_openai_ptt_mode_tools_resampling_cancel_and_resync(self) -> None:

@@ -502,8 +502,6 @@ class RealtimeBackend(VoiceBackend):
         if not self._started:
             raise RuntimeError("RealtimeBackend must be started before streaming audio")
         await self._maybe_resync()
-        if self._active_turn is None:
-            self._ensure_active_turn(is_explicit=False)
         resampled = self._prepare_input_pcm(pcm_chunk, sample_rate_hz)
         await self._send_audio_chunk(resampled, self.input_sample_rate_hz)
 
