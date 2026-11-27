@@ -541,12 +541,98 @@ class RealtimeBackend(VoiceBackend):
 
             return await turn_future
 
+    def _compact_race_finish_summary(self) -> dict[str, Any] | None:
+        res = self._harness.call("get_race_summary", {})
+        if not res.available or not isinstance(res.data, dict):
+            return None
+        sess = res.data.get("session") or {}
+        gaps = res.data.get("position_and_gaps") or {}
+        strategy = res.data.get("strategy") or {}
+        tyres = res.data.get("tyres") or {}
+        raw = {
+            "track": sess.get("track"),
+            "session_type": sess.get("session_type"),
+            "finishing_position": gaps.get("position"),
+            "current_lap": sess.get("current_lap"),
+            "total_laps": sess.get("total_laps"),
+            "gap_to_leader_s": gaps.get("gap_to_leader_s"),
+            "gap_ahead_s": gaps.get("gap_ahead_s"),
+            "gap_behind_s": gaps.get("gap_behind_s"),
+            "best_lap_time_ms": sess.get("best_lap_time_ms"),
+            "pit_stops": strategy.get("pit_stops"),
+            "tyre_compound": tyres.get("compound") if tyres.get("available") else None,
+        }
+        return {k: v for k, v in raw.items() if v is not None}
+
+    def _compact_tyre_summary(self) -> dict[str, Any] | None:
+        res = self._harness.call("get_tyre_status", {})
+        if not res.available or not isinstance(res.data, dict):
+            return None
+        raw = {
+            "compound": res.data.get("compound"),
+            "age_laps": res.data.get("age_laps"),
+            "wear_summary": res.data.get("wear_summary"),
+        }
+        return {k: v for k, v in raw.items() if v is not None}
+
+    def _format_proactive_event_prompt(self, event: EventRecord) -> str:
+        header = (
+            "[PROACTIVE RADIO CALL — speak immediately to the driver over team radio "
+            "in 1-2 short radio sentences]"
+        )
+        ev_json = json.dumps(event.payload, separators=(",", ":"))
+        if event.type == "race_finished":
+            summary = self._compact_race_finish_summary()
+            summary_line = (
+                f" Summary: {json.dumps(summary, separators=(',', ':'))}"
+                if summary
+                else ""
+            )
+            return (
+                f"{header} Chequered flag! The race/session has finished (lap={event.lap}). "
+                "Announce the finish and finishing position, tailoring your tone to the result "
+                "(celebrate a win or podium, commend solid points, or encourage after a tough finish)."
+                f"{summary_line} Event: {ev_json}"
+            )
+        if event.type == "penalty_issued":
+            return (
+                f"{header} Penalty or warning issued on lap {event.lap}: {ev_json}. "
+                "Inform the driver clearly and concisely."
+            )
+        if event.type == "drs_state_changed":
+            enabled = event.payload.get("enabled")
+            state = "enabled" if enabled is True else ("disabled" if enabled is False else "changed")
+            return (
+                f"{header} Race control update (lap={event.lap}): DRS / overtake status {state}. "
+                f"Inform the driver briefly. Event: {ev_json}"
+            )
+        if event.type == "tyre_wear_warning":
+            tyre_summary = self._compact_tyre_summary()
+            tyre_line = (
+                f" Tyres: {json.dumps(tyre_summary, separators=(',', ':'))}"
+                if tyre_summary
+                else ""
+            )
+            return (
+                f"{header} Tyre wear warning (lap={event.lap}): {ev_json}.{tyre_line} "
+                "Warn the driver concisely with key wear details."
+            )
+        if event.type == "weather_change":
+            return (
+                f"{header} Weather or track conditions changed (lap={event.lap}): {ev_json}. "
+                "Give a concise radio update on the weather direction."
+            )
+        return (
+            f"{header} Race event [{event.type}] (lap={event.lap}, critical={event.critical}): "
+            f"{ev_json}"
+        )
+
     async def event_turn(self, event: EventRecord, *, respond: bool) -> Turn | None:
         """Inject a telemetry event silently or prompt the model to announce it."""
         if not self._started:
             raise RuntimeError("RealtimeBackend must be started before event_turn")
-        text = f"Race event [{event.type}] (lap={event.lap}, critical={event.critical}): {json.dumps(event.payload)}"
         if not respond:
+            text = f"Race event [{event.type}] (lap={event.lap}, critical={event.critical}): {json.dumps(event.payload)}"
             await self._maybe_resync()
             silent_text = f"[Silent background update — do not announce or respond to this] {text}"
             logger.debug("Injecting silent event context [%s]", event.type)
@@ -555,6 +641,7 @@ class RealtimeBackend(VoiceBackend):
 
         async with self._turn_lock:
             await self._maybe_resync()
+            prompt_text = self._format_proactive_event_prompt(event)
             logger.debug("Starting proactive event_turn [%s]", event.type)
             loop = asyncio.get_running_loop()
             turn_future: asyncio.Future[Turn] = loop.create_future()
@@ -564,7 +651,7 @@ class RealtimeBackend(VoiceBackend):
                 future=turn_future,
             )
             self._active_turn.text_in_parts.append(f"[event:{event.type}]")
-            await self._inject_context_text(text, respond=True)
+            await self._inject_context_text(prompt_text, respond=True)
             return await turn_future
 
     async def cancel(self) -> None:

@@ -39,6 +39,7 @@ from racing.common.canonical import EventRecord, Provenance
 from racing.common.config import PushToTalkConfig, RealtimeConfig, RealtimeProviderConfig
 from racing.common.db import apply_migrations, connect_db
 from racing.devtools.inspect_db import inspect_database
+from racing.sampler.buffers.base import RawEvent
 from racing.sampler.buffers.replay import RecordingWriter
 from racing.sampler.decoders.maps.f1 import F1_25_SPEC
 
@@ -323,6 +324,48 @@ class EventPolicyTests(unittest.TestCase):
             policy.decide(_event("custom_debug_event", created_at=clock.now, valid_until=clock.now + 20.0)).action,
             EventAction.INJECT_SILENT,
         )
+
+    def test_penalty_issued_drops_non_player_and_speaks_player(self) -> None:
+        clock = _FakeClock(100.0)
+        policy = EventPolicy(clock=clock)
+
+        ai_pen = _event("penalty_issued", payload={"vehicle_index": 4, "is_player": False})
+        d_ai = policy.decide(ai_pen)
+        self.assertEqual(d_ai.action, EventAction.DROP)
+        self.assertEqual(d_ai.reason, "non_player_penalty")
+
+        player_pen = _event("penalty_issued", payload={"vehicle_index": 0, "is_player": True, "time_s": 5})
+        self.assertEqual(policy.decide(player_pen).action, EventAction.INJECT_AND_RESPOND)
+
+        # Generic/non-F1 penalties without is_player still announce
+        clock.advance(15.0)
+        generic_pen = _event("penalty_issued", payload={"penalty": "drive_through"})
+        self.assertEqual(policy.decide(generic_pen).action, EventAction.INJECT_AND_RESPOND)
+
+    def test_f1_pena_decoder_tags_is_player_without_dropping_ai_penalties(self) -> None:
+        details = bytes([0, 41, 4, 255, 5, 9, 0])  # vehicle_index=4
+        raw_ai = RawEvent(
+            channel="f1.event",
+            data=F1_25_SPEC.pack_event_packet("PENA", details=details, player_car_index=0),
+            timestamp_s=10.0,
+            seq=1,
+        )
+        ev_ai = F1_25_SPEC.decode_event(raw_ai)
+        self.assertIsNotNone(ev_ai)
+        assert ev_ai is not None
+        self.assertEqual(ev_ai.payload["vehicle_index"], 4)
+        self.assertIs(ev_ai.payload["is_player"], False)
+
+        raw_player = RawEvent(
+            channel="f1.event",
+            data=F1_25_SPEC.pack_event_packet("PENA", details=details, player_car_index=4),
+            timestamp_s=11.0,
+            seq=2,
+        )
+        ev_player = F1_25_SPEC.decode_event(raw_player)
+        self.assertIsNotNone(ev_player)
+        assert ev_player is not None
+        self.assertIs(ev_player.payload["is_player"], True)
 
     def test_expired_and_duplicate_events_dropped(self) -> None:
         clock = _FakeClock(100.0)

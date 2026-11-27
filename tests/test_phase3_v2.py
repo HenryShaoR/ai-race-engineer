@@ -749,6 +749,90 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
                 finally:
                     await backend.stop()
 
+    async def test_gemini_proactive_race_finished_uses_speak_prompt_with_inline_summary(self) -> None:
+        now_s = 120.0
+        clock = _FakeClock(50.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "gemini_finish_prompt.db"
+            _seed_v2_race_db(db_path, now_s=now_s)
+
+            transports: list[_FakeWebSocketTransport] = []
+            pcm_out_24k = synthesize_tone_pcm(40, sample_rate_hz=24000)
+
+            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                if "setup" in msg:
+                    ws.push_incoming({"setupComplete": {}})
+                elif "clientContent" in msg:
+                    cc = msg["clientContent"]
+                    assert isinstance(cc, dict)
+                    if cc.get("turnComplete"):
+                        clock.advance(0.02)
+                        ws.push_incoming(
+                            {
+                                "serverContent": {
+                                    "modelTurn": {
+                                        "parts": [
+                                            {"text": "Chequered flag, P2! Great podium drive."},
+                                            {
+                                                "inlineData": {
+                                                    "mimeType": "audio/pcm;rate=24000",
+                                                    "data": base64.b64encode(pcm_out_24k).decode("ascii"),
+                                                }
+                                            },
+                                        ]
+                                    },
+                                    "turnComplete": True,
+                                }
+                            }
+                        )
+
+            def _make_transport() -> _FakeWebSocketTransport:
+                ws = _FakeWebSocketTransport(on_send=_on_send)
+                transports.append(ws)
+                return ws
+
+            audio_io = AudioIO(
+                input_stream=_FakeAudioInputStream(),
+                output_stream=MemoryAudioOutputStream(),
+            )
+            with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
+                backend = GeminiLiveBackend(
+                    RealtimeConfig(
+                        model="gemini-3.8-live",
+                        gemini=RealtimeProviderConfig(api_key="gm-key", voice="Orus"),
+                    ),
+                    harness,
+                    audio_io,
+                    ptt_enabled=True,
+                    transport_factory=_make_transport,
+                    clock=clock,
+                )
+                async with RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock) as agent:
+                    finish_ev = EventRecord(
+                        id=1,
+                        session_id=1,
+                        type="race_finished",
+                        priority=1,
+                        lap=52,
+                        created_at=now_s,
+                        valid_until=now_s + 60.0,
+                        payload={"native_code": "CHQF"},
+                        critical=True,
+                    )
+                    turn = await agent.on_event(finish_ev, respond=True)
+                    self.assertIsNotNone(turn)
+                    assert turn is not None
+                    self.assertIn("P2", turn.text_out or "")
+
+                    cc_msgs = [m["clientContent"] for m in transports[0].sent if "clientContent" in m]
+                    self.assertTrue(cc_msgs)
+                    self.assertTrue(cc_msgs[-1]["turnComplete"])
+                    sent_prompt = cc_msgs[-1]["turns"][0]["parts"][0]["text"]
+                    self.assertIn("[PROACTIVE RADIO CALL", sent_prompt)
+                    self.assertIn("Chequered flag!", sent_prompt)
+                    self.assertIn('"finishing_position":2', sent_prompt)
+                    self.assertIn("Silverstone", sent_prompt)
+
 
 class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_openai_ptt_mode_tools_resampling_cancel_and_resync(self) -> None:

@@ -179,6 +179,21 @@ class EventPolicy:
             also_inject = False
             reason = "fixed_callout"
         elif event.type in self.llm_respond_types:
+            if (
+                event.type == "penalty_issued"
+                and event.payload.get("is_player") is False
+            ):
+                self._seen_keys[dkey] = now
+                decision = EventDecision(EventAction.DROP, "non_player_penalty")
+                logger.debug(
+                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                    event.type,
+                    event.lap,
+                    event.critical,
+                    decision.action.value,
+                    decision.reason,
+                )
+                return decision
             base_action = EventAction.INJECT_AND_RESPOND
             also_inject = False
             reason = "llm_proactive"

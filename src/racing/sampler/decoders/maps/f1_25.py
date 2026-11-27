@@ -355,13 +355,17 @@ class F125Spec:
         """Decode an F1 PacketEventData (packetId=3) payload into a NativeEvent."""
         if len(raw_event.data) < F1_HEADER_STRUCT.size + 4:
             return None
+        header = parse_f1_header(raw_event.data)
         offset = F1_HEADER_STRUCT.size
         code = raw_event.data[offset : offset + 4].decode("ascii", errors="replace")
         details = raw_event.data[offset + 4 :]
+        payload = self._decode_event_details(code, details)
+        if code == "PENA" and "vehicle_index" in payload:
+            payload["is_player"] = int(payload["vehicle_index"]) == int(header.player_car_index)
         return NativeEvent(
             code=code,
             timestamp_s=raw_event.timestamp_s,
-            payload=self._decode_event_details(code, details),
+            payload=payload,
         )
 
     def _flags_and_standings_override(
