@@ -371,6 +371,8 @@ class ReplayBackedHarnessTests(unittest.TestCase):
                     self.assertIn("yellow_flag", ev_types)
                     self.assertIn("green_flag", ev_types)
                     self.assertIn("low_fuel", ev_types)
+                    self.assertIn("pit_entry", ev_types)
+                    self.assertIn("pit_exit", ev_types)
                     self.assertIn("race_finished", ev_types)
 
                     summary = harness.call("get_race_summary")
@@ -1160,7 +1162,7 @@ class FullRaceDatabaseTests(unittest.TestCase):
                     assert caps_res.data is not None
                     self.assertEqual(caps_res.data["counts"]["native"], 64)
                     self.assertEqual(len(caps_res.data["available_tools"]), 14)
-                    self.assertEqual(len(caps_res.data["supported_event_types"]), 15)
+                    self.assertEqual(len(caps_res.data["supported_event_types"]), 17)
                     self.assertEqual(caps_res.data["telemetry"]["heartbeat_status"], "stopped")
                     self.assertTrue(caps_res.data["telemetry"]["telemetry_stale"])
 
@@ -1247,7 +1249,7 @@ class FullRaceDatabaseTests(unittest.TestCase):
                     ev_types = harness.call("get_event_types")
                     self.assertTrue(ev_types.available)
                     assert ev_types.data is not None
-                    self.assertEqual(ev_types.data["count"], 15)
+                    self.assertEqual(ev_types.data["count"], 17)
 
                     sub_dmg = harness.call("subscribe", {"event_type": "car_damage"})
                     self.assertTrue(sub_dmg.available)
@@ -1822,6 +1824,48 @@ class ErsToolTests(unittest.TestCase):
                             mute = harness.call("mute_for", {"event_type": "position_changed", "laps": 2})
                             self.assertTrue(mute.available)
                             self.assertEqual(mute.data["muted_for_laps"], 2)
+                finally:
+                    conn.close()
+
+    def test_pit_event_subscription_presets_and_active_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for stype, expected in (
+                (SessionType.RACE, True),
+                (SessionType.QUALIFYING, False),
+                (SessionType.PRACTICE, False),
+            ):
+                db_path = Path(tmp) / f"pit_{stype.value}.db"
+                conn = connect_db(db_path)
+                try:
+                    apply_migrations(conn)
+                    _seed_synthetic_session(
+                        conn,
+                        session_type=stype,
+                        capabilities={
+                            "session.session_type": Provenance.NATIVE,
+                            "own_car.in_pits": Provenance.NATIVE,
+                        },
+                        own_car=OwnCarState(current_lap=5, position=6, in_pits=True),
+                    )
+                    with LocalHarness.from_db(conn, clock=FakeClock(initial=120.0)) as harness:
+                        ev_types = harness.call("get_event_types", {})
+                        self.assertTrue(ev_types.available)
+                        assert ev_types.data is not None
+                        by_type = {e["event_type"]: e for e in ev_types.data["event_types"]}
+                        for ev_name in ("pit_entry", "pit_exit"):
+                            self.assertTrue(by_type[ev_name]["supported"])
+                            self.assertIs(by_type[ev_name]["subscribed"], expected)
+                            sub = harness.call("subscribe", {"event_type": ev_name})
+                            self.assertTrue(sub.available)
+                            self.assertIs(sub.data["subscribed"], True)
+                            self.assertIs(sub.data["currently_active"], True)
+                            self.assertIn("pit lane", sub.data["active_state"])
+                            mute = harness.call("mute_for", {"event_type": ev_name, "laps": 2})
+                            self.assertTrue(mute.available)
+                            self.assertEqual(mute.data["muted_for_laps"], 2)
+                            unsub = harness.call("unsubscribe", {"event_type": ev_name})
+                            self.assertTrue(unsub.available)
+                            self.assertIs(unsub.data["subscribed"], False)
                 finally:
                     conn.close()
 

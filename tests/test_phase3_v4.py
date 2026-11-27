@@ -416,6 +416,95 @@ class EventPolicyTests(unittest.TestCase):
         self.assertEqual(d_after.action, EventAction.INJECT_SILENT)
         self.assertEqual(d_after.reason, "post_finish_silent")
 
+    def test_pit_events_policy_and_post_pit_position_dedup(self) -> None:
+        clock = _FakeClock(100.0)
+        policy = EventPolicy(clock=clock)
+
+        # pit_entry speaks proactively
+        pit_in = _event(
+            "pit_entry",
+            lap=10,
+            created_at=clock.now,
+            valid_until=clock.now + 25.0,
+            dedupe_key="pit_entry:1:10",
+            payload={"lap": 10, "position": 4},
+        )
+        self.assertEqual(policy.decide(pit_in).action, EventAction.INJECT_AND_RESPOND)
+
+        # pit_exit speaks proactively too (20s later)
+        clock.advance(20.0)
+        pit_out = _event(
+            "pit_exit",
+            lap=11,
+            created_at=clock.now,
+            valid_until=clock.now + 30.0,
+            dedupe_key="pit_exit:1:11",
+            payload={"lap": 11, "position": 8},
+        )
+        self.assertEqual(policy.decide(pit_out).action, EventAction.INJECT_AND_RESPOND)
+
+        # after_pit_stop=True position_changed within 10s of pit_exit is suppressed cleanly to INJECT_SILENT
+        clock.advance(2.0)
+        pos_after_pit = _event(
+            "position_changed",
+            lap=11,
+            created_at=clock.now,
+            valid_until=clock.now + 20.0,
+            dedupe_key="pos:4->8:11",
+            payload={"previous_position": 4, "new_position": 8, "delta": -4, "after_pit_stop": True},
+        )
+        d_suppressed = policy.decide(pos_after_pit)
+        self.assertEqual(d_suppressed.action, EventAction.INJECT_SILENT)
+        self.assertEqual(d_suppressed.reason, "covered_by_pit_exit")
+
+        # Normal non-pit position change still speaks
+        clock.advance(1.0)
+        pos_normal = _event(
+            "position_changed",
+            lap=11,
+            created_at=clock.now,
+            valid_until=clock.now + 20.0,
+            dedupe_key="pos:8->7:11",
+            payload={"previous_position": 8, "new_position": 7, "delta": 1, "after_pit_stop": False},
+        )
+        self.assertEqual(policy.decide(pos_normal).action, EventAction.INJECT_AND_RESPOND)
+
+        # after_pit_stop=True without a prior recent pit_exit (e.g., pit_exit unsubscribed/reset) still speaks
+        policy.reset()
+        clock.advance(15.0)
+        pos_pit_unsub = _event(
+            "position_changed",
+            lap=15,
+            created_at=clock.now,
+            valid_until=clock.now + 20.0,
+            dedupe_key="pos:7->10:15",
+            payload={"previous_position": 7, "new_position": 10, "delta": -3, "after_pit_stop": True},
+        )
+        self.assertEqual(policy.decide(pos_pit_unsub).action, EventAction.INJECT_AND_RESPOND)
+
+        # After race_finished, pit_entry and pit_exit become INJECT_SILENT
+        clock.advance(10.0)
+        fin = _event(
+            "race_finished",
+            lap=20,
+            created_at=clock.now,
+            valid_until=clock.now + 60.0,
+            dedupe_key="native:CHQF",
+        )
+        self.assertEqual(policy.decide(fin).action, EventAction.INJECT_AND_RESPOND)
+
+        pit_post = _event(
+            "pit_exit",
+            lap=20,
+            created_at=clock.now,
+            valid_until=clock.now + 30.0,
+            dedupe_key="pit_exit:2:20",
+            payload={"lap": 20},
+        )
+        d_post = policy.decide(pit_post)
+        self.assertEqual(d_post.action, EventAction.INJECT_SILENT)
+        self.assertEqual(d_post.reason, "post_finish_silent")
+
     def test_f1_pena_decoder_tags_is_player_without_dropping_ai_penalties(self) -> None:
         details = bytes([0, 41, 4, 255, 5, 9, 0])  # vehicle_index=4
         raw_ai = RawEvent(
@@ -1543,6 +1632,179 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                         self.assertNotIn("overtake_available", ers_res.data)
                         self.assertNotIn("overtake_active", ers_res.data)
                         self.assertNotIn("harvest_limit_per_lap_mj", ers_res.data)
+            finally:
+                conn.close()
+
+    async def test_pit_entry_and_exit_proactive_prompt_includes_tyres_position_strategy(self) -> None:
+        from racing.common.canonical import (
+            DriverStanding,
+            FuelState,
+            OwnCarState,
+            Provenance,
+            SessionState,
+            SessionType,
+            StandingsState,
+            TyreCorner,
+            TyresState,
+        )
+
+        clock = _FakeClock(700.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "pit_prompts.db"
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+            try:
+                caps = json.dumps(
+                    {
+                        "session.session_type": Provenance.NATIVE.value,
+                        "own_car.current_lap": Provenance.NATIVE.value,
+                        "own_car.position": Provenance.NATIVE.value,
+                        "own_car.in_pits": Provenance.NATIVE.value,
+                        "tyres.compound": Provenance.NATIVE.value,
+                        "tyres.fl.wear_pct": Provenance.NATIVE.value,
+                        "fuel.fuel_in_tank_kg": Provenance.NATIVE.value,
+                        "fuel.fuel_remaining_laps": Provenance.NATIVE.value,
+                        "standings.entries": Provenance.NATIVE.value,
+                    }
+                )
+                sess_state = SessionState(
+                    game_id="f1_25",
+                    session_uid="pit-prompt-1",
+                    session_type=SessionType.RACE,
+                    track_name="Silverstone",
+                    total_laps=20,
+                    track_length_m=5891.0,
+                )
+                own_state = OwnCarState(
+                    position=8,
+                    current_lap=11,
+                    in_pits=False,
+                    wing_damage_fl_pct=0.0,
+                    wing_damage_fr_pct=0.0,
+                )
+                tyre_state = TyresState(
+                    compound="hard",
+                    visual_compound="hard",
+                    age_laps=0,
+                    fl=TyreCorner(wear_pct=0.5),
+                    fr=TyreCorner(wear_pct=0.4),
+                    rl=TyreCorner(wear_pct=0.2),
+                    rr=TyreCorner(wear_pct=0.2),
+                )
+                fuel_state = FuelState(fuel_in_tank_kg=18.0, fuel_remaining_laps=10.2)
+                standings = StandingsState(
+                    player_car_index=0,
+                    entries=[
+                        DriverStanding(
+                            car_index=1,
+                            driver_name="Hamilton",
+                            position=7,
+                            current_lap=11,
+                            gap_to_car_ahead_s=1.5,
+                            gap_to_leader_s=12.0,
+                        ),
+                        DriverStanding(
+                            car_index=0,
+                            driver_name="Player",
+                            position=8,
+                            current_lap=11,
+                            gap_to_car_ahead_s=2.1,
+                            gap_to_leader_s=14.1,
+                            pit_stops=1,
+                        ),
+                        DriverStanding(
+                            car_index=2,
+                            driver_name="Norris",
+                            position=9,
+                            current_lap=11,
+                            gap_to_car_ahead_s=1.4,
+                            gap_to_leader_s=15.5,
+                        ),
+                    ],
+                )
+                with conn:
+                    conn.execute(
+                        "INSERT INTO sessions (session_uid, game_id, track, session_type, started_at, capabilities) "
+                        "VALUES ('pit-prompt-1', 'f1_25', 'Silverstone', 'race', 650.0, ?)",
+                        (caps,),
+                    )
+                    conn.execute(
+                        "INSERT OR REPLACE INTO heartbeat (id, updated_at, game_id, status) "
+                        "VALUES (1, 699.0, 'f1_25', 'running')"
+                    )
+                    for dom, obj in (
+                        ("session", sess_state),
+                        ("own_car", own_state),
+                        ("tyres", tyre_state),
+                        ("fuel", fuel_state),
+                        ("standings", standings),
+                    ):
+                        conn.execute(
+                            "INSERT INTO current_state (session_id, domain, payload, updated_at, seq) "
+                            "VALUES (1, ?, ?, 699.0, 1)",
+                            (dom, json.dumps(obj.to_dict())),
+                        )
+
+                with LocalHarness.from_db(conn, clock=clock) as h:
+                    out_stream = MemoryAudioOutputStream()
+                    audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+
+                    def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                        if "setup" in msg:
+                            ws.push_incoming({"setupComplete": {}})
+
+                    backend = GeminiLiveBackend(
+                        RealtimeConfig(
+                            model="gemini-3.8-live",
+                            gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                        ),
+                        h,
+                        audio_io,
+                        ptt_enabled=True,
+                        transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                        clock=clock,
+                    )
+                    entry_prompt = backend._format_proactive_event_prompt(
+                        _event(
+                            "pit_entry",
+                            lap=10,
+                            created_at=clock.now,
+                            valid_until=clock.now + 25.0,
+                            payload={"lap": 10, "position": 5, "laps_remaining": 10},
+                        )
+                    )
+                    self.assertIn("[PROACTIVE RADIO CALL", entry_prompt)
+                    self.assertIn("entered the pit lane", entry_prompt)
+                    self.assertIn('"laps_remaining":9', entry_prompt)
+                    self.assertIn('"Hamilton"', entry_prompt)
+                    self.assertIn('"pit_stops":1', entry_prompt)
+
+                    exit_prompt = backend._format_proactive_event_prompt(
+                        _event(
+                            "pit_exit",
+                            lap=11,
+                            created_at=clock.now,
+                            valid_until=clock.now + 30.0,
+                            payload={
+                                "lap": 11,
+                                "position": 8,
+                                "position_before_pit": 5,
+                                "position_delta": -3,
+                                "previous_compound": "medium",
+                                "tyre_changed": True,
+                                "tyres": {"compound": "hard", "age_laps": 0},
+                            },
+                        )
+                    )
+                    self.assertIn("[PROACTIVE RADIO CALL", exit_prompt)
+                    self.assertIn("exited the pit lane", exit_prompt)
+                    self.assertIn("fitted tyres", exit_prompt)
+                    self.assertIn("rejoin position", exit_prompt)
+                    self.assertIn("remaining race strategy", exit_prompt)
+                    self.assertIn('"compound":"hard"', exit_prompt)
+                    self.assertIn('"Hamilton"', exit_prompt)
+                    self.assertIn('"Norris"', exit_prompt)
+                    self.assertIn('"fuel_remaining_laps":10.2', exit_prompt)
             finally:
                 conn.close()
 

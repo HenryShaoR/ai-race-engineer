@@ -622,6 +622,90 @@ class RealtimeBackend(VoiceBackend):
         }
         return {k: v for k, v in raw.items() if v is not None}
 
+    def _compact_pit_context(self) -> dict[str, Any] | None:
+        res = self._harness.call("get_race_summary", {})
+        if not res.available or not isinstance(res.data, dict):
+            return None
+        sess = res.data.get("session") or {}
+        gaps = res.data.get("position_and_gaps") or {}
+        tyres = res.data.get("tyres") or {}
+        fuel = res.data.get("fuel") or {}
+        strategy = res.data.get("strategy") or {}
+        conditions = res.data.get("conditions") or {}
+
+        curr_lap = sess.get("current_lap")
+        total_laps = sess.get("total_laps")
+        laps_remaining = (
+            max(0, int(total_laps) - int(curr_lap))
+            if (
+                isinstance(curr_lap, int)
+                and isinstance(total_laps, int)
+                and total_laps > 0
+            )
+            else None
+        )
+        session_section = {
+            k: v
+            for k, v in {
+                "current_lap": curr_lap,
+                "total_laps": total_laps,
+                "laps_remaining": laps_remaining,
+            }.items()
+            if v is not None
+        }
+        position_section = {
+            k: v
+            for k, v in {
+                "position": gaps.get("position"),
+                "gap_to_leader_s": gaps.get("gap_to_leader_s"),
+                "car_ahead": gaps.get("car_ahead"),
+                "gap_ahead_s": gaps.get("gap_ahead_s"),
+                "car_behind": gaps.get("car_behind"),
+                "gap_behind_s": gaps.get("gap_behind_s"),
+            }.items()
+            if v is not None
+        }
+        tyres_section = (
+            {
+                k: v
+                for k, v in {
+                    "compound": tyres.get("compound"),
+                    "age_laps": tyres.get("age_laps"),
+                    "wear_summary": tyres.get("wear_summary"),
+                }.items()
+                if v is not None
+            }
+            if tyres.get("available")
+            else {}
+        )
+        strategy_section = {
+            k: v
+            for k, v in {
+                "pit_stops": strategy.get("pit_stops"),
+                "estimated_tyre_laps_to_cliff": strategy.get("estimated_tyre_laps_to_cliff"),
+                "pit_needed_for_fuel": strategy.get("pit_needed_for_fuel"),
+                "fuel_remaining_laps": fuel.get("fuel_remaining_laps") if fuel.get("available") else None,
+                "fuel_margin_laps": fuel.get("margin_laps") if fuel.get("available") else None,
+                "wing_damage_fl_pct": strategy.get("wing_damage_fl_pct"),
+                "wing_damage_fr_pct": strategy.get("wing_damage_fr_pct"),
+                "safety_car": conditions.get("safety_car"),
+                "weather_condition": conditions.get("weather_condition"),
+                "rain_pct": conditions.get("rain_pct"),
+            }.items()
+            if v is not None
+        }
+        context = {
+            k: v
+            for k, v in {
+                "session": session_section,
+                "position": position_section,
+                "tyres": tyres_section,
+                "strategy": strategy_section,
+            }.items()
+            if v
+        }
+        return context or None
+
     def _format_proactive_event_prompt(self, event: EventRecord) -> str:
         header = (
             "[PROACTIVE RADIO CALL — speak immediately to the driver over team radio "
@@ -685,6 +769,33 @@ class RealtimeBackend(VoiceBackend):
             return (
                 f"{header} Weather or track conditions changed (lap={event.lap}): {ev_json}. "
                 "Give a concise radio update on the weather direction."
+            )
+        if event.type == "pit_entry":
+            pit_ctx = self._compact_pit_context()
+            context_line = (
+                f" Context: {json.dumps(pit_ctx, separators=(',', ':'))}"
+                if pit_ctx
+                else ""
+            )
+            return (
+                f"{header} Player entered the pit lane (lap={event.lap}). "
+                "Acknowledge pit entry concisely and note relevant current tyres, position, "
+                "or remaining strategy context (e.g. laps remaining, damage, or fuel/tyre plan)."
+                f"{context_line} Event: {ev_json}"
+            )
+        if event.type == "pit_exit":
+            pit_ctx = self._compact_pit_context()
+            context_line = (
+                f" Context: {json.dumps(pit_ctx, separators=(',', ':'))}"
+                if pit_ctx
+                else ""
+            )
+            return (
+                f"{header} Player exited the pit lane (lap={event.lap}). "
+                "Update the driver concisely on: (1) fitted tyres (compound and fresh/age), "
+                "(2) rejoin position and cars ahead/behind, and (3) remaining race strategy "
+                "(laps remaining, pit stops done, tyre/fuel outlook to the finish)."
+                f"{context_line} Event: {ev_json}"
             )
         if event.type == "lap_completed":
             return (

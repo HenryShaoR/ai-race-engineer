@@ -226,6 +226,10 @@ class SubscriptionService:
             own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
             if own_snap is not None and own_snap.state is not None and own_snap.state.drs_allowed is True:
                 return True, "DRS is currently enabled"
+        elif event_type in ("pit_entry", "pit_exit"):
+            own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
+            if own_snap is not None and own_snap.state is not None and own_snap.state.in_pits is True:
+                return True, "Car is currently in the pit lane"
         elif event_type == "telemetry_lost":
             hb = self._race_repo.heartbeat()
             if hb is None or hb.status != "running":

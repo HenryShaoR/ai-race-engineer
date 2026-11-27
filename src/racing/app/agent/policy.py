@@ -46,6 +46,8 @@ DEFAULT_LLM_RESPOND_TYPES: frozenset[str] = frozenset(
         "drs_state_changed",
         "lap_completed",
         "position_changed",
+        "pit_entry",
+        "pit_exit",
     }
 )
 
@@ -95,6 +97,7 @@ class EventPolicy:
         self.dropped_duplicate: int = 0
         self.dropped_throttled: int = 0
         self._race_finished_seen: bool = False
+        self._last_pit_exit_ts: float | None = None
 
     @staticmethod
     def _dedupe_key_for(event: EventRecord) -> str:
@@ -211,9 +214,38 @@ class EventPolicy:
                     decision.reason,
                 )
                 return decision
+            if event.type in ("pit_entry", "pit_exit") and self._race_finished_seen:
+                self._seen_keys[dkey] = now
+                decision = EventDecision(EventAction.INJECT_SILENT, "post_finish_silent")
+                logger.debug(
+                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                    event.type,
+                    event.lap,
+                    event.critical,
+                    decision.action.value,
+                    decision.reason,
+                )
+                return decision
             if event.type == "position_changed" and self._race_finished_seen:
                 self._seen_keys[dkey] = now
                 decision = EventDecision(EventAction.INJECT_SILENT, "post_finish_silent")
+                logger.debug(
+                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                    event.type,
+                    event.lap,
+                    event.critical,
+                    decision.action.value,
+                    decision.reason,
+                )
+                return decision
+            if (
+                event.type == "position_changed"
+                and event.payload.get("after_pit_stop") is True
+                and self._last_pit_exit_ts is not None
+                and (now - self._last_pit_exit_ts) <= 10.0
+            ):
+                self._seen_keys[dkey] = now
+                decision = EventDecision(EventAction.INJECT_SILENT, "covered_by_pit_exit")
                 logger.debug(
                     "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
                     event.type,
@@ -280,6 +312,8 @@ class EventPolicy:
         self._clear_paired_hazards(event.type)
         if event.type == "race_finished":
             self._race_finished_seen = True
+        if event.type == "pit_exit":
+            self._last_pit_exit_ts = now
         decision = EventDecision(base_action, reason, also_inject_context=also_inject)
         logger.debug(
             "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s, also_inject=%s)",
@@ -302,3 +336,4 @@ class EventPolicy:
         self.dropped_duplicate = 0
         self.dropped_throttled = 0
         self._race_finished_seen = False
+        self._last_pit_exit_ts = None

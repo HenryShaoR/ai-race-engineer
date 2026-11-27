@@ -193,6 +193,26 @@ EVENT_CATALOG: dict[str, EventTypeSpec] = {
         required_capabilities=("own_car.position",),
         default_ttl_s=20.0,
     ),
+    "pit_entry": EventTypeSpec(
+        event_type="pit_entry",
+        description="Player entered the pit lane.",
+        priority=2,
+        critical=False,
+        mutable=True,
+        default_subscribed=_session_defaults(race=True, qualifying=False, practice=False),
+        required_capabilities=("own_car.in_pits",),
+        default_ttl_s=25.0,
+    ),
+    "pit_exit": EventTypeSpec(
+        event_type="pit_exit",
+        description="Player exited the pit lane with updated tyres, position, and strategy context.",
+        priority=2,
+        critical=False,
+        mutable=True,
+        default_subscribed=_session_defaults(race=True, qualifying=False, practice=False),
+        required_capabilities=("own_car.in_pits",),
+        default_ttl_s=30.0,
+    ),
 }
 
 
