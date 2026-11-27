@@ -256,9 +256,15 @@ class DatabaseTests(unittest.TestCase):
                 self.assertEqual(str(mode).lower(), "wal")
 
                 first_run = apply_migrations(conn)
-                self.assertEqual(first_run, [1, 2, 3])
+                self.assertEqual(first_run, [1, 2, 3, 4])
                 second_run = apply_migrations(conn)
                 self.assertEqual(second_run, [])
+
+                lap_cols = {
+                    row["name"]
+                    for row in conn.execute("PRAGMA table_info(laps)").fetchall()
+                }
+                self.assertTrue({"position_start", "position_end"}.issubset(lap_cols))
 
                 tables = {
                     row["name"]

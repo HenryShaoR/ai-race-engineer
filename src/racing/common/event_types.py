@@ -173,6 +173,16 @@ EVENT_CATALOG: dict[str, EventTypeSpec] = {
         required_capabilities=(),
         default_ttl_s=15.0,
     ),
+    "lap_completed": EventTypeSpec(
+        event_type="lap_completed",
+        description="Player completed a lap with lap time, optional sectors, and position change.",
+        priority=3,
+        critical=False,
+        mutable=True,
+        default_subscribed=_session_defaults(race=True, qualifying=True, practice=True),
+        required_capabilities=("own_car.current_lap",),
+        default_ttl_s=30.0,
+    ),
 }
 
 

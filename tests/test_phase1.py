@@ -18,12 +18,15 @@ from racing.common.canonical import (
     CanonicalFrame,
     FlagsState,
     FlagType,
+    FuelState,
     NativeEvent,
     OwnCarState,
     Provenance,
+    RewindInfo,
     SafetyCarStatus,
     SessionState,
     SessionType,
+    TyresState,
 )
 from racing.common.db import apply_migrations, connect_db
 from racing.devtools.inspect_db import inspect_database, main as inspect_db_cli
@@ -43,6 +46,7 @@ from racing.sampler.main import main as sampler_cli
 from racing.sampler.registry import default_registry
 from racing.sampler.rules.flags import FlagRule
 from racing.sampler.rules.fuel import FuelRule
+from racing.sampler.rules.laps import LapRule
 from racing.sampler.sampler import Sampler
 from racing.sampler.sinks.base import Sink, WriteBatch
 from racing.sampler.sinks.current_state import CurrentStateSink
@@ -1545,6 +1549,133 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 self.assertEqual(fb_events[0]["lap"], 2)
             finally:
                 buf2.close()
+                conn.close()
+
+    def test_lap_positions_and_lap_completed_rule_with_rewind_and_final_lap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "lap_rule.db"
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+            try:
+                with conn:
+                    sid = conn.execute(
+                        "INSERT INTO sessions (session_uid, game_id, track, session_type, started_at, capabilities) "
+                        "VALUES ('lap-rule-1', 'f1_25', 'Spa', 'race', 0.0, '{}')"
+                    ).lastrowid
+
+                tracker = ContextTracker()
+                tracker.session_id = sid
+                lap_sink = LapSink()
+                event_sink = EventSink(rules=[LapRule()])
+                sess = SessionState(game_id="f1_25", session_uid="lap-rule-1", total_laps=3)
+
+                def _step(
+                    ts: float,
+                    gt: float,
+                    *,
+                    lap: int,
+                    pos: int,
+                    fuel_kg: float,
+                    last_ms: int | None,
+                    s1: int | None = None,
+                    s2: int | None = None,
+                    invalid: bool = False,
+                    compound: str = "soft",
+                    chequered: bool = False,
+                    rewind_to: float | None = None,
+                ) -> None:
+                    frame = CanonicalFrame(
+                        timestamp_s=ts,
+                        game_time_s=gt,
+                        session=sess,
+                        own_car=OwnCarState(
+                            current_lap=lap,
+                            position=pos,
+                            last_lap_time_ms=last_ms,
+                            sector1_time_ms=s1,
+                            sector2_time_ms=s2,
+                            current_lap_invalid=invalid,
+                        ),
+                        fuel=FuelState(fuel_in_tank_kg=fuel_kg),
+                        tyres=TyresState(compound=compound),
+                        flags=FlagsState(flag=FlagType.CHEQUERED) if chequered else None,
+                        native_events=[NativeEvent(code="CHQF", timestamp_s=ts)] if chequered else [],
+                        rewind=(
+                            RewindInfo(from_game_time_s=gt, to_game_time_s=rewind_to)
+                            if rewind_to is not None
+                            else None
+                        ),
+                    )
+                    ctx = tracker.update(frame)
+                    ctx.session_id = sid
+                    batch = WriteBatch()
+                    lap_sink.on_frame(frame, ctx, batch)
+                    event_sink.on_frame(frame, ctx, batch)
+                    batch.commit(conn)
+
+                # Lap 1: starts P10, ends S2 with sectors, crosses line to Lap 2 in P8 (1:25.000)
+                _step(1.0, 10.0, lap=1, pos=10, fuel_kg=20.0, last_ms=0)
+                _step(2.0, 60.0, lap=1, pos=9, fuel_kg=19.0, last_ms=0, s1=28000, s2=30000)
+                _step(3.0, 85.0, lap=2, pos=8, fuel_kg=18.4, last_ms=85000)
+
+                # Lap 2: incomplete faster PB (82.000) but invalid; we will rewind it away
+                _step(4.0, 140.0, lap=2, pos=7, fuel_kg=17.3, last_ms=85000, s1=27000, s2=29000, invalid=True)
+                _step(5.0, 167.0, lap=3, pos=6, fuel_kg=16.8, last_ms=82000)
+
+                # Rewind back into Lap 2 before finishing Lap 2 (gt=130.0)
+                _step(6.0, 130.0, lap=2, pos=8, fuel_kg=17.5, last_ms=85000, s1=27500, s2=29500, rewind_to=130.0)
+                # Re-complete Lap 2 cleanly without sectors (tests sector omission when game omits sectors) in P6, 1:23.500 (new PB!)
+                tracker._lap_s1_ms = None
+                tracker._lap_s2_ms = None
+                _step(7.0, 168.5, lap=3, pos=6, fuel_kg=16.7, last_ms=83500)
+
+                # Final Lap 3: completes on chequered flag in P5 (59.500)
+                _step(8.0, 210.0, lap=3, pos=5, fuel_kg=15.5, last_ms=83500, s1=19000, s2=20000, chequered=True)
+                _step(9.0, 228.0, lap=3, pos=5, fuel_kg=15.0, last_ms=59500)
+
+                rows = conn.execute(
+                    "SELECT lap_number, lap_time_ms, position_start, position_end, sector1_ms "
+                    "FROM laps WHERE session_id = ? ORDER BY lap_number",
+                    (sid,),
+                ).fetchall()
+                self.assertEqual(len(rows), 3)
+                self.assertEqual((rows[0]["lap_number"], rows[0]["position_start"], rows[0]["position_end"]), (1, 10, 8))
+                self.assertEqual((rows[1]["lap_number"], rows[1]["lap_time_ms"], rows[1]["position_start"], rows[1]["position_end"]), (2, 83500, 8, 6))
+                self.assertIsNone(rows[1]["sector1_ms"])
+                self.assertEqual((rows[2]["lap_number"], rows[2]["lap_time_ms"], rows[2]["position_start"], rows[2]["position_end"]), (3, 59500, 6, 5))
+
+                ev_rows = conn.execute(
+                    "SELECT lap, payload FROM events WHERE session_id = ? AND type = 'lap_completed' ORDER BY id",
+                    (sid,),
+                ).fetchall()
+                self.assertEqual([r["lap"] for r in ev_rows], [1, 2, 3])
+
+                p1 = json.loads(ev_rows[0]["payload"])
+                self.assertEqual(p1["lap_time"], "1:25.000")
+                self.assertEqual(p1["position_start"], 10)
+                self.assertEqual(p1["position_end"], 8)
+                self.assertEqual(p1["position_delta"], 2)
+                self.assertAlmostEqual(p1["fuel_used_kg"], 1.6, places=3)
+                self.assertTrue(p1["is_personal_best"])
+                self.assertEqual(p1["delta_to_best_ms"], 0)
+                self.assertIsNone(p1["delta_to_prev_ms"])
+                self.assertEqual(p1["sectors"]["sector3_ms"], 27000)
+                self.assertNotIn("is_final_lap", p1)
+
+                p2 = json.loads(ev_rows[1]["payload"])
+                self.assertEqual(p2["lap_time"], "1:23.500")
+                self.assertTrue(p2["is_personal_best"])
+                self.assertEqual(p2["delta_to_best_ms"], 0)
+                self.assertEqual(p2["delta_to_prev_ms"], -1500)
+                self.assertNotIn("sectors", p2)
+
+                p3 = json.loads(ev_rows[2]["payload"])
+                self.assertEqual(p3["lap_time"], "59.500")
+                self.assertTrue(p3["is_personal_best"])
+                self.assertEqual(p3["delta_to_prev_ms"], -24000)
+                self.assertEqual(p3["position_delta"], 1)
+                self.assertIs(p3["is_final_lap"], True)
+            finally:
                 conn.close()
 
 

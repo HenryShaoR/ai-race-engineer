@@ -8,6 +8,7 @@ from racing.app.harness.services import (
     EventQueryService,
     FuelService,
     GapService,
+    LapService,
     RaceSummaryService,
     TyreService,
 )
@@ -16,6 +17,7 @@ from racing.app.harness.tools.capabilities import CapabilitiesTool
 from racing.app.harness.tools.events import RecentEventsTool
 from racing.app.harness.tools.fuel import FuelTool
 from racing.app.harness.tools.gap import GapTool
+from racing.app.harness.tools.laps import LapTimesTool
 from racing.app.harness.tools.leaderboard import LeaderboardTool
 from racing.app.harness.tools.subscriptions import (
     GetEventTypesTool,
@@ -34,6 +36,7 @@ def build_default_tools(
     tyre_service: TyreService,
     fuel_service: FuelService,
     gap_service: GapService,
+    lap_service: LapService,
     event_query_service: EventQueryService,
     summary_service: RaceSummaryService,
     subscription_service: SubscriptionService,
@@ -45,6 +48,7 @@ def build_default_tools(
         FuelTool(fuel_service),
         LeaderboardTool(gap_service),
         GapTool(gap_service),
+        LapTimesTool(lap_service),
         CapabilitiesTool(capability_service, registry),
         RecentEventsTool(event_query_service),
         GetEventTypesTool(subscription_service),
@@ -60,6 +64,7 @@ def build_default_registry(
     tyre_service: TyreService,
     fuel_service: FuelService,
     gap_service: GapService,
+    lap_service: LapService,
     event_query_service: EventQueryService,
     summary_service: RaceSummaryService,
     subscription_service: SubscriptionService,
@@ -72,6 +77,7 @@ def build_default_registry(
         tyre_service=tyre_service,
         fuel_service=fuel_service,
         gap_service=gap_service,
+        lap_service=lap_service,
         event_query_service=event_query_service,
         summary_service=summary_service,
         subscription_service=subscription_service,
@@ -85,6 +91,7 @@ __all__ = [
     "FuelTool",
     "GapTool",
     "GetEventTypesTool",
+    "LapTimesTool",
     "LeaderboardTool",
     "MuteForTool",
     "RaceSummaryTool",

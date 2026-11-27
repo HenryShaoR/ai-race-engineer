@@ -700,6 +700,7 @@ class RegistryProvidersAndCliTests(unittest.TestCase):
                     capabilities={
                         "session.session_type": Provenance.NATIVE,
                         "fuel.fuel_in_tank_kg": Provenance.NATIVE,
+                        "own_car.current_lap": Provenance.NATIVE,
                     },
                 )
                 with LocalHarness.from_db(conn) as harness:
@@ -730,6 +731,8 @@ class RegistryProvidersAndCliTests(unittest.TestCase):
                     no_arg_defs = {d["name"]: d for d in gemini_defs}
                     self.assertNotIn("parameters", no_arg_defs["get_race_summary"])
                     self.assertIn("parameters", no_arg_defs["get_recent_events"])
+                    self.assertIn("parameters", no_arg_defs["get_lap_times"])
+                    self.assertIn("last_n", no_arg_defs["get_lap_times"]["parameters"]["properties"])
                     anthropic_defs = harness.list_tools("anthropic")
                     self.assertTrue(all("name" in d and "input_schema" in d for d in anthropic_defs))
                     with self.assertRaises(ValueError):
@@ -1144,14 +1147,14 @@ class FullRaceDatabaseTests(unittest.TestCase):
             try:
                 clock = FakeClock(initial=620.0)
                 with LocalHarness.from_db(conn, clock=clock, initial_cursor=0) as harness:
-                    self.assertEqual(len(harness.list_tools("canonical")), 11)
+                    self.assertEqual(len(harness.list_tools("canonical")), 12)
 
                     caps_res = harness.call("get_capabilities")
                     self.assertTrue(caps_res.available)
                     assert caps_res.data is not None
                     self.assertEqual(caps_res.data["counts"]["native"], 57)
-                    self.assertEqual(len(caps_res.data["available_tools"]), 11)
-                    self.assertEqual(len(caps_res.data["supported_event_types"]), 13)
+                    self.assertEqual(len(caps_res.data["available_tools"]), 12)
+                    self.assertEqual(len(caps_res.data["supported_event_types"]), 14)
                     self.assertEqual(caps_res.data["telemetry"]["heartbeat_status"], "stopped")
                     self.assertTrue(caps_res.data["telemetry"]["telemetry_stale"])
 
@@ -1238,7 +1241,7 @@ class FullRaceDatabaseTests(unittest.TestCase):
                     ev_types = harness.call("get_event_types")
                     self.assertTrue(ev_types.available)
                     assert ev_types.data is not None
-                    self.assertEqual(ev_types.data["count"], 13)
+                    self.assertEqual(ev_types.data["count"], 14)
 
                     sub_dmg = harness.call("subscribe", {"event_type": "car_damage"})
                     self.assertTrue(sub_dmg.available)
@@ -1417,7 +1420,7 @@ class IncrementalSessionSimulationTests(unittest.TestCase):
                 ) as harness:
                     # Stage 0 (pre-session, t=5.0s): empty DB
                     sim.set_clock(5.0)
-                    self.assertEqual(len(harness.list_tools()), 11)
+                    self.assertEqual(len(harness.list_tools()), 12)
                     pre_sum = harness.call("get_race_summary")
                     self.assertFalse(pre_sum.available)
                     self.assertIn("No active telemetry session", pre_sum.reason or "")
@@ -1559,6 +1562,97 @@ class IncrementalSessionSimulationTests(unittest.TestCase):
             self.assertIn("telemetry_lost", stages["telemetry_stall"]["polled_events"])
             self.assertIn("race_finished", stages["race_finish"]["polled_events"])
             self.assertTrue(out_db.exists())
+
+
+class LapTimesToolTests(unittest.TestCase):
+    def test_get_lap_times_all_last_n_sectors_and_positions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "lap_tool.db"
+            conn = connect_db(db_path)
+            try:
+                apply_migrations(conn)
+                _seed_synthetic_session(
+                    conn,
+                    capabilities={
+                        "session.session_type": Provenance.NATIVE,
+                        "own_car.current_lap": Provenance.NATIVE,
+                    },
+                )
+                with LocalHarness.from_db(conn, clock=FakeClock(initial=120.0)) as harness:
+                    # 0 laps yet -> available=True with empty list
+                    empty_res = harness.call("get_lap_times", {})
+                    self.assertTrue(empty_res.available)
+                    assert empty_res.data is not None
+                    self.assertEqual(empty_res.data["completed_laps"], 0)
+                    self.assertEqual(empty_res.data["valid_laps"], 0)
+                    self.assertIsNone(empty_res.data["best_lap_time_ms"])
+                    self.assertEqual(empty_res.data["laps"], [])
+
+                    with conn:
+                        conn.executemany(
+                            """
+                            INSERT INTO laps (
+                                session_id, lap_number, driver_car_index, lap_time_ms,
+                                sector1_ms, sector2_ms, sector3_ms, compound,
+                                fuel_start_kg, fuel_end_kg, is_valid, recorded_at,
+                                completed_game_time_s, position_start, position_end
+                            ) VALUES (1, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            [
+                                (1, 78432, 26000, 27000, 25432, "soft", 30.0, 28.4, 1, 80.0, 78.4, 12, 10),
+                                (2, 76100, 25100, 26000, 25000, "soft", 28.4, 26.8, 0, 156.0, 154.5, 10, 9),
+                                (3, 77900, None, None, None, "medium", 26.8, 25.2, 1, 234.0, 232.4, 9, 9),
+                                (4, 58432, 19000, 20000, 19432, "medium", 25.2, 23.7, 1, 293.0, 291.0, 9, 7),
+                            ],
+                        )
+
+                    all_res = harness.call("get_lap_times", {})
+                    self.assertTrue(all_res.available)
+                    assert all_res.data is not None
+                    self.assertEqual(all_res.data["completed_laps"], 4)
+                    self.assertEqual(all_res.data["valid_laps"], 3)
+                    self.assertEqual(all_res.data["best_lap_number"], 4)
+                    self.assertEqual(all_res.data["best_lap_time_ms"], 58432)
+                    self.assertEqual(all_res.data["best_lap_time"], "58.432")
+                    laps = all_res.data["laps"]
+                    self.assertEqual([l["lap_number"] for l in laps], [1, 2, 3, 4])
+
+                    self.assertEqual(laps[0]["lap_time"], "1:18.432")
+                    self.assertEqual(laps[0]["position_delta"], 2)
+                    self.assertAlmostEqual(laps[0]["fuel_used_kg"], 1.6, places=3)
+                    self.assertFalse(laps[0]["is_personal_best"])
+                    self.assertEqual(laps[0]["delta_to_best_ms"], 78432 - 58432)
+                    self.assertIn("sectors", laps[0])
+                    self.assertEqual(laps[0]["sectors"]["sector1"], "26.000")
+
+                    # Invalid lap 2 stays faster in raw ms but is NOT session personal best
+                    self.assertFalse(laps[1]["is_valid"])
+                    self.assertFalse(laps[1]["is_personal_best"])
+
+                    # Lap 3 has no sectors -> omits "sectors" key cleanly
+                    self.assertNotIn("sectors", laps[2])
+                    self.assertEqual(laps[2]["position_delta"], 0)
+                    self.assertEqual(laps[2]["delta_to_prev_ms"], 77900 - 76100)
+
+                    # Lap 4 is PB
+                    self.assertTrue(laps[3]["is_personal_best"])
+                    self.assertEqual(laps[3]["delta_to_best_ms"], 0)
+                    self.assertEqual(laps[3]["delta_to_prev_ms"], 58432 - 77900)
+
+                    # last_n slices output while preserving session-wide PB & deltas
+                    tail_res = harness.call("get_lap_times", {"last_n": 2})
+                    self.assertTrue(tail_res.available)
+                    assert tail_res.data is not None
+                    self.assertEqual(tail_res.data["completed_laps"], 4)
+                    self.assertEqual([l["lap_number"] for l in tail_res.data["laps"]], [3, 4])
+                    self.assertEqual(tail_res.data["laps"][0]["delta_to_prev_ms"], 77900 - 76100)
+
+                    # Invalid last_n arguments -> unavailable
+                    for bad in (0, -1, True, "2"):
+                        bad_res = harness.call("get_lap_times", {"last_n": bad})
+                        self.assertFalse(bad_res.available)
+            finally:
+                conn.close()
 
 
 if __name__ == "__main__":

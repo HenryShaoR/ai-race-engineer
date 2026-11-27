@@ -91,6 +91,14 @@ class RaceEngineerAgent:
         if ident in self._recorded_turn_ids:
             return
         self._recorded_turn_ids.add(ident)
+        if (
+            (turn.text_in or "").startswith("[event:lap_completed]")
+            and not turn.audio_out
+            and not turn.text_out
+            and not turn.tool_calls
+        ):
+            logger.debug("Skipping persistence for silent optional lap_completed turn")
+            return
         self.completed_turns.append(turn)
 
         turn_kind, provider, model = self._classify_turn(turn)

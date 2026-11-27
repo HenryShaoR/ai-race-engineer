@@ -342,6 +342,54 @@ class EventPolicyTests(unittest.TestCase):
         generic_pen = _event("penalty_issued", payload={"penalty": "drive_through"})
         self.assertEqual(policy.decide(generic_pen).action, EventAction.INJECT_AND_RESPOND)
 
+    def test_lap_completed_policy_speaks_normally_and_silences_final_lap(self) -> None:
+        clock = _FakeClock(100.0)
+        policy = EventPolicy(clock=clock)
+
+        normal_lap = _event(
+            "lap_completed",
+            lap=2,
+            dedupe_key="lap_completed:2",
+            payload={"lap_number": 2, "lap_time_ms": 83500},
+        )
+        d_normal = policy.decide(normal_lap)
+        self.assertEqual(d_normal.action, EventAction.INJECT_AND_RESPOND)
+
+        final_flag_lap = _event(
+            "lap_completed",
+            lap=3,
+            dedupe_key="lap_completed:3",
+            payload={"lap_number": 3, "lap_time_ms": 82100, "is_final_lap": True},
+        )
+        d_final = policy.decide(final_flag_lap)
+        self.assertEqual(d_final.action, EventAction.INJECT_SILENT)
+        self.assertEqual(d_final.reason, "final_lap_silent")
+
+        # After race_finished has been seen, even a lap_completed without is_final_lap stays silent
+        clock.advance(10.0)
+        fin = _event("race_finished", lap=4, dedupe_key="native:CHQF")
+        self.assertEqual(policy.decide(fin).action, EventAction.INJECT_AND_RESPOND)
+
+        lap_after_chqf = _event(
+            "lap_completed",
+            lap=4,
+            dedupe_key="lap_completed:4",
+            payload={"lap_number": 4, "lap_time_ms": 82900},
+        )
+        d_after = policy.decide(lap_after_chqf)
+        self.assertEqual(d_after.action, EventAction.INJECT_SILENT)
+        self.assertEqual(d_after.reason, "final_lap_silent")
+
+        policy.reset()
+        clock.advance(10.0)
+        lap_next_session = _event(
+            "lap_completed",
+            lap=1,
+            dedupe_key="lap_completed:1",
+            payload={"lap_number": 1, "lap_time_ms": 85000},
+        )
+        self.assertEqual(policy.decide(lap_next_session).action, EventAction.INJECT_AND_RESPOND)
+
     def test_f1_pena_decoder_tags_is_player_without_dropping_ai_penalties(self) -> None:
         details = bytes([0, 41, 4, 255, 5, 9, 0])  # vehicle_index=4
         raw_ai = RawEvent(
@@ -951,6 +999,118 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("recent_conversation", text)
                 self.assertIn("how are tyres", text)
                 self.assertIn("Tyres look good.", text)
+
+    async def test_lap_completed_optional_call_silence_filtering(self) -> None:
+        import base64
+
+        clock = _FakeClock(500.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "optional_lap.db"
+            _seed_v4_race_db(db_path, now_s=clock.now)
+
+            prompts_sent: list[str] = []
+            reply_queue: deque[list[dict[str, object]]] = deque(
+                [
+                    # Turn 1: routine lap -> Gemini emits silent footer, no audio
+                    [
+                        {
+                            "serverContent": {
+                                "modelTurn": {"parts": [{"text": "<footer> silent </footer>"}]},
+                                "turnComplete": True,
+                            }
+                        }
+                    ],
+                    # Turn 2: notable PB lap -> Gemini speaks with audio + text
+                    [
+                        {
+                            "serverContent": {
+                                "outputTranscription": {"text": "New personal best, 1:21.5, P2."},
+                                "modelTurn": {
+                                    "parts": [
+                                        {
+                                            "inlineData": {
+                                                "mimeType": "audio/pcm;rate=24000",
+                                                "data": base64.b64encode(b"\x01\x00" * 40).decode("ascii"),
+                                            }
+                                        }
+                                    ]
+                                },
+                                "turnComplete": True,
+                            }
+                        }
+                    ],
+                ]
+            )
+
+            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                if "setup" in msg:
+                    ws.push_incoming({"setupComplete": {}})
+                elif "clientContent" in msg:
+                    text = msg["clientContent"]["turns"][0]["parts"][0]["text"]
+                    prompts_sent.append(text)
+                    if msg["clientContent"].get("turnComplete") and reply_queue:
+                        for frame in reply_queue.popleft():
+                            ws.push_incoming(frame)
+
+            out_stream = MemoryAudioOutputStream()
+            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+
+            with LocalHarness.from_db(db_path, clock=clock) as harness:
+                backend = GeminiLiveBackend(
+                    RealtimeConfig(
+                        model="gemini-3.8-live",
+                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                    ),
+                    harness,
+                    audio_io,
+                    ptt_enabled=True,
+                    transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                    clock=clock,
+                )
+                agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
+                async with agent:
+                    silent_turn = await agent.on_event(
+                        _event(
+                            "lap_completed",
+                            lap=5,
+                            created_at=clock.now,
+                            valid_until=clock.now + 30.0,
+                            dedupe_key="lap_completed:5",
+                            payload={"lap_number": 5, "lap_time_ms": 84100, "is_personal_best": False},
+                        ),
+                        respond=True,
+                    )
+                    self.assertIsNotNone(silent_turn)
+                    assert silent_turn is not None
+                    self.assertIsNone(silent_turn.text_out)
+                    self.assertIsNone(silent_turn.audio_out)
+                    self.assertEqual(agent.completed_turns, [])
+                    self.assertEqual(harness.recent_conversation(), [])
+
+                    clock.advance(80.0)
+                    spoken_turn = await agent.on_event(
+                        _event(
+                            "lap_completed",
+                            lap=6,
+                            created_at=clock.now,
+                            valid_until=clock.now + 30.0,
+                            dedupe_key="lap_completed:6",
+                            payload={"lap_number": 6, "lap_time_ms": 81500, "is_personal_best": True},
+                        ),
+                        respond=True,
+                    )
+                    self.assertIsNotNone(spoken_turn)
+                    assert spoken_turn is not None
+                    self.assertIn("1:21.5", spoken_turn.text_out or "")
+                    self.assertIsNotNone(spoken_turn.audio_out)
+                    self.assertEqual(len(agent.completed_turns), 1)
+                    persisted = harness.recent_conversation()
+                    self.assertEqual(len(persisted), 1)
+                    self.assertEqual(persisted[0].turn_kind, "proactive_event")
+                    self.assertIn("1:21.5", persisted[0].text_out or "")
+
+                self.assertEqual(len(prompts_sent), 2)
+                self.assertTrue(all("[OPTIONAL RADIO CALL" in p for p in prompts_sent))
 
 
 if __name__ == "__main__":

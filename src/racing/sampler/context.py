@@ -22,6 +22,8 @@ class FrameContext:
     pit_entry: bool = False
     pit_exit: bool = False
     lap_fuel_start_kg: float | None = None
+    lap_position_start: int | None = None
+    is_final_lap: bool = False
     last_sector1_ms: int | None = None
     last_sector2_ms: int | None = None
     rewound: bool = False
@@ -36,6 +38,7 @@ class ContextTracker:
         self._prev_frame: CanonicalFrame | None = None
         self._last_session_uid: str | None = None
         self._lap_fuel_start_kg: float | None = None
+        self._lap_position_start: int | None = None
         self._lap_s1_ms: int | None = None
         self._lap_s2_ms: int | None = None
         self._chequered_seen: bool = False
@@ -49,6 +52,7 @@ class ContextTracker:
         if session_changed:
             self._last_session_uid = curr_uid
             self._lap_fuel_start_kg = None
+            self._lap_position_start = None
             self._lap_s1_ms = None
             self._lap_s2_ms = None
             self._chequered_seen = False
@@ -62,6 +66,7 @@ class ContextTracker:
         if rewound:
             self._prev_frame = None
             self._lap_fuel_start_kg = None
+            self._lap_position_start = None
             self._lap_s1_ms = None
             self._lap_s2_ms = None
             self._chequered_seen = False
@@ -85,6 +90,10 @@ class ContextTracker:
         curr_fuel = frame.fuel.fuel_in_tank_kg if frame.fuel is not None else None
         if self._lap_fuel_start_kg is None and curr_fuel is not None:
             self._lap_fuel_start_kg = curr_fuel
+
+        curr_pos = curr_car.position if curr_car is not None else None
+        if self._lap_position_start is None and curr_pos is not None:
+            self._lap_position_start = curr_pos
 
         lap_incremented = (
             prev_lap is not None
@@ -120,6 +129,21 @@ class ContextTracker:
         lap_changed = lap_incremented or final_lap_finished
         completed_lap = (prev_lap if lap_incremented else curr_lap) if lap_changed else None
         completed_fuel_start = self._lap_fuel_start_kg if lap_changed else None
+        completed_position_start = self._lap_position_start if lap_changed else None
+        total_laps = frame.session.total_laps if frame.session is not None else None
+        is_final_lap = bool(
+            lap_changed
+            and (
+                final_lap_finished
+                or self._chequered_seen
+                or (
+                    total_laps is not None
+                    and total_laps > 0
+                    and completed_lap is not None
+                    and completed_lap >= total_laps
+                )
+            )
+        )
         if final_lap_finished and curr_car is not None:
             completed_s1 = (
                 curr_car.sector1_time_ms
@@ -139,6 +163,7 @@ class ContextTracker:
             if completed_lap is not None:
                 self._recorded_laps.add(completed_lap)
             self._lap_fuel_start_kg = curr_fuel
+            self._lap_position_start = curr_pos
             self._lap_s1_ms = None
             self._lap_s2_ms = None
 
@@ -162,6 +187,8 @@ class ContextTracker:
             pit_entry=pit_entry,
             pit_exit=pit_exit,
             lap_fuel_start_kg=completed_fuel_start,
+            lap_position_start=completed_position_start,
+            is_final_lap=is_final_lap,
             last_sector1_ms=completed_s1,
             last_sector2_ms=completed_s2,
             rewound=rewound,

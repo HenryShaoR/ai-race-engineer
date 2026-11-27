@@ -15,6 +15,7 @@ from racing.sampler.context import ContextTracker
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.rules.flags import FlagRule
 from racing.sampler.rules.fuel import FuelRule
+from racing.sampler.rules.laps import LapRule
 from racing.sampler.sinks.base import Sink, WriteBatch
 from racing.sampler.sinks.current_state import CurrentStateSink
 from racing.sampler.sinks.events import EventSink
@@ -30,7 +31,7 @@ def default_sinks() -> list[Sink]:
         CurrentStateSink(),
         SampleSink(),
         LapSink(),
-        EventSink(rules=[FlagRule(), FuelRule()]),
+        EventSink(rules=[FlagRule(), FuelRule(), LapRule()]),
     ]
 
 
@@ -225,12 +226,14 @@ class Sampler:
             INSERT OR IGNORE INTO laps (
                 session_id, lap_number, driver_car_index, lap_time_ms,
                 sector1_ms, sector2_ms, sector3_ms, compound,
-                fuel_start_kg, fuel_end_kg, is_valid, recorded_at
+                fuel_start_kg, fuel_end_kg, is_valid, recorded_at,
+                completed_game_time_s, position_start, position_end
             )
             SELECT
                 ?, lap_number, driver_car_index, lap_time_ms,
                 sector1_ms, sector2_ms, sector3_ms, compound,
-                fuel_start_kg, fuel_end_kg, is_valid, recorded_at
+                fuel_start_kg, fuel_end_kg, is_valid, recorded_at,
+                completed_game_time_s, position_start, position_end
             FROM laps WHERE session_id = ?
             """,
             (target_id, placeholder_id),

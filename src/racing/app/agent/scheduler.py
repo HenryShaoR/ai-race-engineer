@@ -511,11 +511,17 @@ class TurnScheduler:
                     item.critical,
                 )
             elif item.kind == TurnKind.PROACTIVE_LLM and item.event is not None:
-                logger.info(
-                    "Starting proactive LLM turn for [%s] (critical=%s)",
-                    item.event.type,
-                    item.critical,
-                )
+                if item.event.type == "lap_completed":
+                    logger.debug(
+                        "Evaluating optional LLM turn for [lap_completed] (critical=%s)",
+                        item.critical,
+                    )
+                else:
+                    logger.info(
+                        "Starting proactive LLM turn for [%s] (critical=%s)",
+                        item.event.type,
+                        item.critical,
+                    )
             else:
                 logger.debug("Executing scheduled turn (kind=%s, seq=%d)", item.kind.value, item.seq)
 

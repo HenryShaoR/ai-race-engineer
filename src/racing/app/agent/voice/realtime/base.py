@@ -7,6 +7,7 @@ import asyncio
 from dataclasses import dataclass, field
 import json
 import logging
+import re
 import time
 from typing import Any, Callable, Mapping
 
@@ -23,6 +24,25 @@ from racing.common.canonical import EventRecord, ToolResult
 from racing.common.config import RealtimeConfig
 
 logger = logging.getLogger("racing.app.agent.voice.realtime")
+
+_SILENCE_MARKERS = frozenset({"", "silent", "silence", "no response", "none"})
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _is_silence_only_text(text: str | None) -> bool:
+    if text is None:
+        return True
+    stripped = _TAG_RE.sub("", text).strip().strip("[](){}.!?:;\"'").lower()
+    return stripped in _SILENCE_MARKERS
+
+
+def _is_silent_optional_turn(turn: Turn) -> bool:
+    return (
+        (turn.text_in or "").startswith("[event:lap_completed]")
+        and not turn.audio_out
+        and not turn.tool_calls
+        and _is_silence_only_text(turn.text_out)
+    )
 
 
 @dataclass
@@ -268,15 +288,24 @@ class RealtimeBackend(VoiceBackend):
         if acc is None:
             return
         turn = acc.to_turn(self._clock())
+        silent_optional = _is_silent_optional_turn(turn)
+        if silent_optional:
+            turn.text_out = None
         self.history.append(turn)
-        logger.info(
-            "Turn completed (cancelled=%s, tools=%d, latency=%s) | driver=%r | engineer=%r",
-            turn.cancelled,
-            len(turn.tool_calls),
-            turn.latency_ms,
-            turn.text_in,
-            turn.text_out,
-        )
+        if silent_optional:
+            logger.debug(
+                "Optional lap_completed turn stayed silent (latency=%s)",
+                turn.latency_ms,
+            )
+        else:
+            logger.info(
+                "Turn completed (cancelled=%s, tools=%d, latency=%s) | driver=%r | engineer=%r",
+                turn.cancelled,
+                len(turn.tool_calls),
+                turn.latency_ms,
+                turn.text_in,
+                turn.text_out,
+            )
         if acc.future is not None and not acc.future.done():
             acc.future.set_result(turn)
         if not acc.is_explicit and self._on_turn_complete is not None:
@@ -621,6 +650,15 @@ class RealtimeBackend(VoiceBackend):
             return (
                 f"{header} Weather or track conditions changed (lap={event.lap}): {ev_json}. "
                 "Give a concise radio update on the weather direction."
+            )
+        if event.type == "lap_completed":
+            return (
+                "[OPTIONAL RADIO CALL — speak ONLY if this completed lap is notable to the driver "
+                "(e.g., new personal best, position gained or lost, invalidated lap, notable pace "
+                "gain or drop vs previous/best lap, or matches something the driver asked you to watch). "
+                "If it is a routine unremarkable lap, stay completely silent and produce NO speech. "
+                "If you do speak, keep it to 1 short radio sentence.] "
+                f"Completed lap: {ev_json}"
             )
         return (
             f"{header} Race event [{event.type}] (lap={event.lap}, critical={event.critical}): "

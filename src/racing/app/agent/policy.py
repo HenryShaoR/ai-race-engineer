@@ -44,6 +44,7 @@ DEFAULT_LLM_RESPOND_TYPES: frozenset[str] = frozenset(
         "tyre_wear_warning",
         "weather_change",
         "drs_state_changed",
+        "lap_completed",
     }
 )
 
@@ -92,6 +93,7 @@ class EventPolicy:
         self.dropped_expired: int = 0
         self.dropped_duplicate: int = 0
         self.dropped_throttled: int = 0
+        self._race_finished_seen: bool = False
 
     @staticmethod
     def _dedupe_key_for(event: EventRecord) -> str:
@@ -194,6 +196,20 @@ class EventPolicy:
                     decision.reason,
                 )
                 return decision
+            if event.type == "lap_completed" and (
+                self._race_finished_seen or event.payload.get("is_final_lap") is True
+            ):
+                self._seen_keys[dkey] = now
+                decision = EventDecision(EventAction.INJECT_SILENT, "final_lap_silent")
+                logger.debug(
+                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                    event.type,
+                    event.lap,
+                    event.critical,
+                    decision.action.value,
+                    decision.reason,
+                )
+                return decision
             base_action = EventAction.INJECT_AND_RESPOND
             also_inject = False
             reason = "llm_proactive"
@@ -249,6 +265,8 @@ class EventPolicy:
         self._last_spoken_by_type[event.type] = now
         self._recent_spoken.append(now)
         self._clear_paired_hazards(event.type)
+        if event.type == "race_finished":
+            self._race_finished_seen = True
         decision = EventDecision(base_action, reason, also_inject_context=also_inject)
         logger.debug(
             "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s, also_inject=%s)",
@@ -270,3 +288,4 @@ class EventPolicy:
         self.dropped_expired = 0
         self.dropped_duplicate = 0
         self.dropped_throttled = 0
+        self._race_finished_seen = False

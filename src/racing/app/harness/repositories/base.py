@@ -71,6 +71,8 @@ class LapRecord:
     is_valid: bool
     recorded_at: float
     completed_game_time_s: float | None
+    position_start: int | None = None
+    position_end: int | None = None
 
 
 @dataclass(frozen=True)
@@ -131,12 +133,12 @@ class RaceRepository(ABC):
     @abstractmethod
     def laps(
         self,
-        n: int = 10,
+        n: int | None = 10,
         *,
         session_id: int | None = None,
         driver_car_index: int | None = None,
     ) -> list[LapRecord]:
-        """Return up to the latest n completed laps ordered chronologically by lap_number."""
+        """Return completed laps ordered chronologically (up to latest n, or all if n is None)."""
 
     @abstractmethod
     def samples(

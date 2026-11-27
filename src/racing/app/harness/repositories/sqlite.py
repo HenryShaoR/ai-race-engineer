@@ -228,29 +228,31 @@ class SqliteRaceRepository(RaceRepository):
 
     def laps(
         self,
-        n: int = 10,
+        n: int | None = 10,
         *,
         session_id: int | None = None,
         driver_car_index: int | None = None,
     ) -> list[LapRecord]:
         resolved_id = self._resolve_session_id(session_id)
-        if resolved_id is None or n <= 0:
+        if resolved_id is None or (n is not None and n <= 0):
             return []
         where = ["session_id = ?"]
         params: list[Any] = [resolved_id]
         if driver_car_index is not None:
             where.append("driver_car_index = ?")
             params.append(int(driver_car_index))
-        params.append(int(n))
+        order_clause = "ORDER BY lap_number ASC, id ASC" if n is None else "ORDER BY lap_number DESC, id DESC LIMIT ?"
+        if n is not None:
+            params.append(int(n))
         rows = self._conn.execute(
             f"""
             SELECT session_id, lap_number, driver_car_index, lap_time_ms,
                    sector1_ms, sector2_ms, sector3_ms, compound,
-                   fuel_start_kg, fuel_end_kg, is_valid, recorded_at, completed_game_time_s
+                   fuel_start_kg, fuel_end_kg, is_valid, recorded_at, completed_game_time_s,
+                   position_start, position_end
             FROM laps
             WHERE {' AND '.join(where)}
-            ORDER BY lap_number DESC, id DESC
-            LIMIT ?
+            {order_clause}
             """,
             params,
         ).fetchall()
@@ -275,10 +277,17 @@ class SqliteRaceRepository(RaceRepository):
                     if row["completed_game_time_s"] is not None
                     else None
                 ),
+                position_start=(
+                    int(row["position_start"]) if row["position_start"] is not None else None
+                ),
+                position_end=(
+                    int(row["position_end"]) if row["position_end"] is not None else None
+                ),
             )
             for row in rows
         ]
-        records.reverse()
+        if n is not None:
+            records.reverse()
         return records
 
     def samples(
