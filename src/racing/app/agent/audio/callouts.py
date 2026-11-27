@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from pathlib import Path
 from typing import Mapping
 import wave
@@ -11,6 +12,8 @@ import numpy as np
 
 from racing.app.agent.audio.player import AudioFrame
 from racing.common.canonical import EventRecord
+
+logger = logging.getLogger("racing.app.agent.callouts")
 
 FIXED_CALLOUT_EVENT_TYPES: frozenset[str] = frozenset(
     {
@@ -131,8 +134,15 @@ class CalloutLibrary:
             wav_path = self.callouts_dir / "alert_tone.wav"
             if wav_path.exists():
                 self._alert_cache = load_wav_frame(wav_path)
+                logger.debug(
+                    "Loaded alert tone WAV '%s' (%d bytes, %dHz)",
+                    wav_path,
+                    len(self._alert_cache.pcm_bytes),
+                    self._alert_cache.sample_rate_hz,
+                )
                 return self._alert_cache
         self._alert_cache = synthesize_alert_tone(sample_rate_hz=self.sample_rate_hz)
+        logger.debug("Synthesized fallback alert tone (%d bytes)", len(self._alert_cache.pcm_bytes))
         return self._alert_cache
 
     def get_clip(self, event_type: str) -> AudioFrame:
@@ -146,9 +156,20 @@ class CalloutLibrary:
             if wav_path.exists():
                 frame = load_wav_frame(wav_path)
                 self._cache[event_type] = frame
+                logger.debug(
+                    "Loaded callout WAV '%s' (%d bytes, %dHz)",
+                    wav_path,
+                    len(frame.pcm_bytes),
+                    frame.sample_rate_hz,
+                )
                 return frame
         frame = synthesize_callout_fallback(event_type, sample_rate_hz=self.sample_rate_hz)
         self._cache[event_type] = frame
+        logger.debug(
+            "Using synthesized fallback chime for callout '%s' (WAV not found in %s)",
+            event_type,
+            self.callouts_dir,
+        )
         return frame
 
     def describe_event(self, event: EventRecord) -> str:

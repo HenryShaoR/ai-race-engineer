@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 from typing import Any
 from urllib.parse import urlencode
 
 from racing.app.agent.voice.realtime.base import RealtimeBackend
+
+logger = logging.getLogger("racing.app.agent.voice.openai")
 
 
 class OpenAIRealtimeBackend(RealtimeBackend):
@@ -76,22 +79,33 @@ class OpenAIRealtimeBackend(RealtimeBackend):
         if self._tools:
             session_cfg["tools"] = self._tools
 
+        logger.debug(
+            "Sending OpenAI session.update (model=%s, ptt=%s, voice=%s, tools=%d)",
+            self.config.model,
+            self.ptt_enabled,
+            self.config.voice,
+            len(self._tools),
+        )
         await self._send_json({"type": "session.update", "session": session_cfg})
 
     async def _send_turn_start(self) -> None:
+        logger.debug("Sending OpenAI input_audio_buffer.clear")
         await self._send_json({"type": "input_audio_buffer.clear"})
 
     async def _send_audio_chunk(self, pcm_bytes: bytes, sample_rate_hz: int) -> None:
         if not pcm_bytes:
             return
+        logger.debug("Sending OpenAI input_audio_buffer.append (%d bytes)", len(pcm_bytes))
         b64 = base64.b64encode(pcm_bytes).decode("ascii")
         await self._send_json({"type": "input_audio_buffer.append", "audio": b64})
 
     async def _send_turn_end(self) -> None:
+        logger.debug("Sending OpenAI input_audio_buffer.commit + response.create")
         await self._send_json({"type": "input_audio_buffer.commit"})
         await self._send_json({"type": "response.create"})
 
     async def _inject_context_text(self, text: str, *, respond: bool) -> None:
+        logger.debug("Sending OpenAI conversation.item.create (respond=%s, chars=%d)", respond, len(text))
         await self._send_json(
             {
                 "type": "conversation.item.create",
@@ -107,11 +121,14 @@ class OpenAIRealtimeBackend(RealtimeBackend):
 
     async def _send_cancel(self) -> None:
         self._tool_triggered_in_response = False
+        logger.debug("Sending OpenAI response.cancel")
         await self._send_json({"type": "response.cancel"})
 
     async def _handle_server_message(self, msg: dict[str, Any]) -> None:
         msg_type = str(msg.get("type", ""))
+        logger.debug("Received OpenAI message type=%s", msg_type)
         if msg_type == "error":
+            logger.error("OpenAI Realtime error: %s", msg.get("error", msg))
             raise RuntimeError(f"OpenAI Realtime error: {msg.get('error', msg)}")
 
         if msg_type == "session.updated":
@@ -120,6 +137,7 @@ class OpenAIRealtimeBackend(RealtimeBackend):
 
         if msg_type == "input_audio_buffer.speech_started":
             if not self.ptt_enabled:
+                logger.info("OpenAI server VAD detected speech_started (barge-in)")
                 self._handle_barge_in(mark_cancelled=False)
             return
 

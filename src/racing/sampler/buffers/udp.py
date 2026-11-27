@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections import deque
+import logging
 import socket
 import threading
 import time
 from typing import Callable
 
 from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot, TelemetryBuffer
+
+logger = logging.getLogger("racing.sampler.udp")
 
 PacketClassifier = Callable[[bytes], tuple[str, bool]]
 
@@ -45,6 +48,7 @@ class UdpBuffer(TelemetryBuffer):
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._is_open = False
+        self._first_packet_logged = False
 
     @property
     def bound_port(self) -> int:
@@ -57,12 +61,14 @@ class UdpBuffer(TelemetryBuffer):
         if self._is_open:
             return
         self._stop_event.clear()
+        self._first_packet_logged = False
         if self._bind_socket:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind((self.host, self.port))
             sock.settimeout(0.1)
             self._sock = sock
+            logger.info("UDP listener bound on %s:%d", self.host, self.bound_port)
             self._thread = threading.Thread(
                 target=self._listen_loop,
                 name=f"udp-buffer-{self.port}",
@@ -87,6 +93,22 @@ class UdpBuffer(TelemetryBuffer):
                 self._slots[channel] = RawSlot(
                     channel=channel, data=payload, timestamp_s=ts, seq=seq
                 )
+        if not self._first_packet_logged:
+            self._first_packet_logged = True
+            logger.info(
+                "First UDP datagram ingested (channel=%s, is_event=%s, bytes=%d)",
+                channel,
+                is_event,
+                len(payload),
+            )
+        elif logger.isEnabledFor(logging.DEBUG):
+            logger.debug(
+                "UDP datagram seq=%d channel=%s is_event=%s bytes=%d",
+                seq,
+                channel,
+                is_event,
+                len(payload),
+            )
 
     def snapshot(self) -> RawSnapshot:
         with self._lock:
@@ -109,6 +131,8 @@ class UdpBuffer(TelemetryBuffer):
         if self._thread is not None:
             self._thread.join(timeout=1.0)
             self._thread = None
+        if self._is_open:
+            logger.debug("UDP listener closed (packets=%d)", self._seq)
         self._is_open = False
 
     def _listen_loop(self) -> None:
@@ -117,11 +141,13 @@ class UdpBuffer(TelemetryBuffer):
             return
         while not self._stop_event.is_set():
             try:
-                payload, _addr = sock.recvfrom(65535)
+                payload, addr = sock.recvfrom(65535)
             except socket.timeout:
                 continue
             except OSError:
                 break
+            if not self._first_packet_logged:
+                logger.info("Receiving UDP packets from %s:%d (%d bytes)", addr[0], addr[1], len(payload))
             self.ingest_datagram(payload)
 
     def _pop_events_locked(self) -> list[RawEvent]:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+import logging
 from pathlib import Path
 import sqlite3
 import time
@@ -29,6 +30,8 @@ from racing.app.harness.subscriptions import SubscriptionService
 from racing.app.harness.tools import build_default_registry
 from racing.common.canonical import EventRecord, Provenance, ToolResult
 from racing.common.db import apply_migrations, connect_db
+
+logger = logging.getLogger("racing.app.harness")
 
 
 class Harness(ABC):
@@ -181,14 +184,19 @@ class LocalHarness(Harness):
     def list_tools(self, provider: str = "canonical") -> list[dict[str, Any]]:
         session = self._race_repo.active_session()
         if session is None:
-            return self._registry.as_function_defs(provider, capabilities=None)
-        caps = self._capability_service.effective_capabilities(session.id)
-        return self._registry.as_function_defs(provider, capabilities=caps)
+            defs = self._registry.as_function_defs(provider, capabilities=None)
+        else:
+            caps = self._capability_service.effective_capabilities(session.id)
+            defs = self._registry.as_function_defs(provider, capabilities=caps)
+        logger.debug("Harness.list_tools(provider=%s) -> %d tools", provider, len(defs))
+        return defs
 
     def call(self, name: str, args: Mapping[str, Any] | None = None) -> ToolResult:
         tool = self._registry.get(name)
         if tool is None:
-            return ToolResult.unavailable(f"Unknown tool: '{name}'")
+            result = ToolResult.unavailable(f"Unknown tool: '{name}'")
+            logger.debug("Harness.call(%s, args=%s) -> available=%s reason=%s", name, args, result.available, result.reason)
+            return result
 
         session = self._race_repo.active_session()
         if session is not None and tool.required_fields:
@@ -205,16 +213,41 @@ class LocalHarness(Harness):
                     self._stale_threshold_s,
                     latest_telemetry_timestamp(self._race_repo, session),
                 )
-                return ToolResult.unavailable(
+                result = ToolResult.unavailable(
                     f"Tool '{name}' is unavailable for this game/session "
                     f"(missing fields: {', '.join(missing)})",
                     data_age=health["data_age_s"],
                 )
+                logger.debug(
+                    "Harness.call(%s, args=%s) -> available=%s age=%s reason=%s",
+                    name,
+                    args,
+                    result.available,
+                    result.data_age,
+                    result.reason,
+                )
+                return result
 
         try:
-            return tool.execute(dict(args or {}))
+            result = tool.execute(dict(args or {}))
         except (TypeError, ValueError, RuntimeError) as exc:
-            return ToolResult.unavailable(str(exc))
+            result = ToolResult.unavailable(str(exc))
+        logger.debug(
+            "Harness.call(%s, args=%s) -> available=%s age=%s reason=%s",
+            name,
+            args,
+            result.available,
+            result.data_age,
+            result.reason,
+        )
+        return result
 
     def poll_events(self) -> list[EventRecord]:
-        return self._event_feed.poll()
+        events = self._event_feed.poll()
+        if events and logger.isEnabledFor(logging.DEBUG):
+            logger.debug(
+                "Harness.poll_events() -> %d event(s): %s",
+                len(events),
+                [ev.type for ev in events],
+            )
+        return events

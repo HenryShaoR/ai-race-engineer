@@ -6,6 +6,7 @@ from abc import abstractmethod
 import asyncio
 from dataclasses import dataclass, field
 import json
+import logging
 import time
 from typing import Any, Callable, Mapping
 
@@ -20,6 +21,8 @@ from racing.app.agent.voice.realtime.transport import (
 from racing.app.harness import Harness
 from racing.common.canonical import EventRecord, ToolResult
 from racing.common.config import RealtimeConfig
+
+logger = logging.getLogger("racing.app.agent.voice.realtime")
 
 
 @dataclass
@@ -210,6 +213,9 @@ class RealtimeBackend(VoiceBackend):
         acc = self._ensure_active_turn()
         if acc.first_audio_ms is None:
             acc.first_audio_ms = max(0.0, (self._clock() - acc.started_at) * 1000.0)
+            logger.debug("First output audio chunk (%d bytes, first_audio_ms=%.1fms)", len(pcm_bytes), acc.first_audio_ms)
+        else:
+            logger.debug("Output audio chunk (%d bytes)", len(pcm_bytes))
         acc.audio_out_chunks.append(pcm_bytes)
         self._audio_io.play(
             AudioFrame(
@@ -223,6 +229,14 @@ class RealtimeBackend(VoiceBackend):
         t0 = self._clock()
         result = self._harness.call(name, args)
         elapsed_ms = max(0.0, (self._clock() - t0) * 1000.0)
+        logger.info(
+            "Tool call %s(%s) -> available=%s (%.1fms)%s",
+            name,
+            dict(args),
+            result.available,
+            elapsed_ms,
+            "" if result.available else f" reason={result.reason}",
+        )
         acc = self._ensure_active_turn()
         acc.tool_ms += elapsed_ms
         acc.tool_calls.append(
@@ -235,6 +249,7 @@ class RealtimeBackend(VoiceBackend):
         return result, elapsed_ms
 
     def _handle_barge_in(self, *, mark_cancelled: bool = True) -> None:
+        logger.info("Barge-in detected; flushed output audio (mark_cancelled=%s)", mark_cancelled)
         self._audio_io.flush_output()
         if self._active_turn is not None and mark_cancelled:
             self._active_turn.cancelled = True
@@ -246,6 +261,14 @@ class RealtimeBackend(VoiceBackend):
             return
         turn = acc.to_turn(self._clock())
         self.history.append(turn)
+        logger.info(
+            "Turn completed (cancelled=%s, tools=%d, latency=%s) | driver=%r | engineer=%r",
+            turn.cancelled,
+            len(turn.tool_calls),
+            turn.latency_ms,
+            turn.text_in,
+            turn.text_out,
+        )
         if acc.future is not None and not acc.future.done():
             acc.future.set_result(turn)
         if not acc.is_explicit and self._on_turn_complete is not None:
@@ -261,12 +284,14 @@ class RealtimeBackend(VoiceBackend):
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            logger.exception("Realtime receive loop failed")
             self._mark_setup_complete(error=exc)
             acc = self._active_turn
             self._active_turn = None
             if acc is not None and acc.future is not None and not acc.future.done():
                 acc.future.set_exception(exc)
         finally:
+            logger.debug("Realtime receive loop exited")
             self._mark_setup_complete()
             acc = self._active_turn
             self._active_turn = None
@@ -292,6 +317,14 @@ class RealtimeBackend(VoiceBackend):
 
     async def _open_session(self) -> None:
         url, headers = self._build_ws_url_and_headers()
+        logger.info(
+            "Opening realtime session (provider=%s, model=%s, ptt=%s, voice=%s, tools=%d)",
+            self.config.provider,
+            self.config.model,
+            self._ptt_enabled,
+            self.config.voice,
+            len(self._tools),
+        )
         transport = self._transport_factory()
         self._setup_error = None
         self._setup_evt = asyncio.Event()
@@ -305,7 +338,9 @@ class RealtimeBackend(VoiceBackend):
             await asyncio.wait_for(self._setup_evt.wait(), timeout=self._setup_timeout_s)
             if self._setup_error is not None:
                 raise self._setup_error
+            logger.info("Realtime session ready (provider=%s, model=%s)", self.config.provider, self.config.model)
         except Exception:
+            logger.exception("Realtime session setup failed/timed out")
             await self._close_transport()
             raise
 
@@ -328,11 +363,18 @@ class RealtimeBackend(VoiceBackend):
 
     async def resync_session(self) -> None:
         """Close the aging WebSocket session, open a fresh one, and inject compact race context."""
+        logger.info(
+            "Resyncing realtime session (age=%.1fs, go_away=%s, resync_count=%d)",
+            self.session_age_s,
+            self._resync_needed,
+            self._resync_count,
+        )
         await self._close_transport()
         await self._open_session()
         summary = self._build_resync_summary()
         await self._inject_context_text(summary, respond=False)
         self._resync_count += 1
+        logger.info("Realtime session resynced cleanly (#%d)", self._resync_count)
 
     async def _maybe_resync(self) -> None:
         if not self._started or self._active_turn is not None:
@@ -379,6 +421,7 @@ class RealtimeBackend(VoiceBackend):
             raise RuntimeError("RealtimeBackend must be started before driver_turn")
         async with self._turn_lock:
             await self._maybe_resync()
+            logger.debug("Starting driver_turn (%d bytes PCM)", len(audio_clip))
             loop = asyncio.get_running_loop()
             turn_future: asyncio.Future[Turn] = loop.create_future()
             self._active_turn = _TurnAccumulator(
@@ -415,11 +458,13 @@ class RealtimeBackend(VoiceBackend):
         text = f"Race event [{event.type}] (lap={event.lap}, critical={event.critical}): {json.dumps(event.payload)}"
         if not respond:
             await self._maybe_resync()
+            logger.debug("Injecting silent event context [%s]", event.type)
             await self._inject_context_text(text, respond=False)
             return None
 
         async with self._turn_lock:
             await self._maybe_resync()
+            logger.debug("Starting proactive event_turn [%s]", event.type)
             loop = asyncio.get_running_loop()
             turn_future: asyncio.Future[Turn] = loop.create_future()
             self._active_turn = _TurnAccumulator(
@@ -433,6 +478,7 @@ class RealtimeBackend(VoiceBackend):
 
     async def cancel(self) -> None:
         """Flush local audio immediately, tell provider to cancel, and unblock active turn."""
+        logger.debug("RealtimeBackend.cancel() called (active_turn=%s)", self._active_turn is not None)
         self._audio_io.flush_output()
         if self._transport is not None and self._transport.connected:
             try:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+import logging
 from pathlib import Path
 import threading
 import time
@@ -30,6 +31,7 @@ from racing.common import config as _config
 from racing.common.config import PushToTalkConfig, update_ptt_config
 
 _VALID_BIND_TARGETS = frozenset({"keyboard", "wheel", "any"})
+logger = logging.getLogger("racing.app.agent.ptt")
 
 
 @dataclass(frozen=True)
@@ -291,6 +293,12 @@ class PushToTalk:
         raw_pcm = bytes(self._clip_buf)
         self._clip_buf.clear()
         if self._held_ms < self.config.min_clip_ms:
+            logger.info(
+                "PTT clip discarded (source=%s, held=%.0fms < min_clip_ms=%dms)",
+                self._active_source,
+                self._held_ms,
+                self.config.min_clip_ms,
+            )
             return None
 
         max_bytes = self.fmt.ms_to_bytes(self.config.max_clip_ms)
@@ -311,6 +319,13 @@ class PushToTalk:
             pre_roll_ms=round(self._pre_roll_actual_ms, 2),
             tail_pad_ms=round(tail_pad_actual_ms, 2),
             trigger_source=self._active_source,
+        )
+        logger.info(
+            "PTT clip captured (source=%s, held=%.0fms, duration=%.0fms, bytes=%d)",
+            clip.trigger_source,
+            clip.held_ms,
+            clip.duration_ms,
+            len(clip.pcm_bytes),
         )
         if self._on_release is not None:
             self._on_release(clip)
@@ -349,6 +364,11 @@ class PushToTalk:
                 self._press_ts = now
                 self._active_source = trig_src
                 self._state = _PttState.RECORDING
+                logger.info(
+                    "PTT pressed (source=%s, pre_roll=%.0fms)",
+                    trig_src,
+                    self._pre_roll_actual_ms,
+                )
                 if self._on_press is not None:
                     self._on_press(trig_src)
                 return None
@@ -364,6 +384,7 @@ class PushToTalk:
                     self._on_audio(chunk)
             held_ms = max(0.0, (now - self._press_ts) * 1000.0)
             if held_ms + 1e-6 >= self.config.max_clip_ms:
+                logger.warning("PTT reached max_clip_ms (%dms); finalizing clip", self.config.max_clip_ms)
                 self._held_ms = float(self.config.max_clip_ms)
                 clip = self._finalize_clip(tail_pad_actual_ms=0.0)
                 self._state = _PttState.WAIT_RELEASE if pressed else _PttState.IDLE
@@ -374,6 +395,7 @@ class PushToTalk:
                 if self.config.tail_pad_ms <= 0:
                     self._state = _PttState.IDLE
                     return self._finalize_clip(tail_pad_actual_ms=0.0)
+                logger.debug("PTT released; entering tail padding (%dms)", self.config.tail_pad_ms)
                 self._state = _PttState.TAIL_PADDING
             return None
 
@@ -390,6 +412,7 @@ class PushToTalk:
 
         # WAIT_RELEASE
         if not pressed:
+            logger.debug("PTT input released after max_clip_ms; returning to IDLE")
             self._pre_roll.clear()
             self._state = _PttState.IDLE
         return None
@@ -403,6 +426,13 @@ class PushToTalk:
         self._stop_evt.clear()
         self._thread = threading.Thread(target=self._run_loop, name="ptt-loop", daemon=True)
         self._thread.start()
+        logger.info(
+            "PushToTalk started (mode=%s, source=%s, key=%s, wheel_btn=%s)",
+            "always-on" if self.is_always_on else "ptt",
+            self.config.source,
+            self.config.key_binding,
+            self.config.wheel_button,
+        )
 
     def _run_loop(self) -> None:
         while not self._stop_evt.is_set():
@@ -419,6 +449,7 @@ class PushToTalk:
         self._clip_buf.clear()
         self._state = _PttState.IDLE
         self._audio_stream.stop()
+        logger.debug("PushToTalk stopped")
 
     def __enter__(self) -> PushToTalk:
         self.start()

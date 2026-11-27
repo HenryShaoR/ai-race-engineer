@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from typing import Any, Callable
 
@@ -16,6 +17,8 @@ from racing.app.agent.scheduler import TurnScheduler
 from racing.app.agent.voice.base import Turn, VoiceBackend
 from racing.app.harness import Harness
 from racing.common.canonical import EventRecord
+
+logger = logging.getLogger("racing.app.agent.engineer")
 
 
 class RaceEngineerAgent:
@@ -78,9 +81,16 @@ class RaceEngineerAgent:
         self.audio_io.start()
         self.backend.set_turn_callback(self._record_turn)
         tools = self.harness.list_tools(provider=self.backend.provider_schema)
+        logger.info(
+            "Starting RaceEngineerAgent (backend=%s, schema=%s, tools=%d)",
+            type(self.backend).__name__,
+            self.backend.provider_schema,
+            len(tools),
+        )
         await self.backend.start(tools, self.system_prompt)
         await self.scheduler.start()
         self._started = True
+        logger.info("RaceEngineerAgent started cleanly.")
 
     async def on_audio_chunk(self, pcm_chunk: bytes, *, sample_rate_hz: int = 16000) -> None:
         """Forward live microphone PCM chunks to VoiceBackend when PTT gating is disabled."""
@@ -125,6 +135,25 @@ class RaceEngineerAgent:
         if not self._started:
             await self.start()
         decision = self.policy.decide(event)
+        if decision.action == EventAction.DROP:
+            logger.debug(
+                "Event [%s] (lap=%s, critical=%s) -> drop (%s)",
+                event.type,
+                event.lap,
+                event.critical,
+                decision.reason,
+            )
+            return decision
+
+        logger.info(
+            "Event [%s] (lap=%s, critical=%s) -> %s (%s): %s",
+            event.type,
+            event.lap,
+            event.critical,
+            decision.action.value,
+            decision.reason,
+            event.payload,
+        )
         if decision.action == EventAction.SPEAK_FIXED:
             if decision.also_inject_context:
                 await self.backend.event_turn(event, respond=False)
@@ -141,6 +170,13 @@ class RaceEngineerAgent:
 
     async def stop(self) -> None:
         """Stop the agent loop, PTT listener, scheduler, backend session, and audio streams."""
+        logger.info(
+            "Stopping RaceEngineerAgent (completed_turns=%d, dropped_expired=%d, dropped_dup=%d, dropped_throttled=%d)",
+            len(self.completed_turns),
+            self.policy.dropped_expired,
+            self.policy.dropped_duplicate,
+            self.policy.dropped_throttled,
+        )
         self._stop_requested = True
         if self.ptt is not None:
             self.ptt.stop()
@@ -200,6 +236,12 @@ class RaceEngineerAgent:
                 ptt_started_here = True
 
         deadline = (loop.time() + duration_s) if duration_s is not None else None
+        logger.info(
+            "RaceEngineerAgent loop started (poll_interval=%.3fs, duration=%s, ptt=%s)",
+            poll_interval_s,
+            f"{duration_s:.1f}s" if duration_s is not None else "unlimited",
+            "none" if self.ptt is None else ("always-on" if self.ptt.is_always_on else self.ptt.config.source),
+        )
         try:
             while not self._stop_requested:
                 for event in self.harness.poll_events():
@@ -207,17 +249,20 @@ class RaceEngineerAgent:
 
                 if barge_in_event.is_set():
                     barge_in_event.clear()
+                    logger.debug("Agent handling PTT barge-in press")
                     await self.scheduler.on_ptt_press()
 
                 while not audio_queue.empty():
                     chunk = audio_queue.get_nowait()
                     sample_rate = self.ptt.fmt.sample_rate_hz if self.ptt is not None else 16000
+                    logger.debug("Forwarding always-on audio chunk (%d bytes, %dHz)", len(chunk), sample_rate)
                     await self.on_audio_chunk(chunk, sample_rate_hz=sample_rate)
 
                 while not clip_queue.empty():
                     clip_bytes = clip_queue.get_nowait()
                     if self.scheduler.ptt_held:
                         await self.scheduler.on_ptt_release()
+                    logger.debug("Submitting PTT clip (%d bytes) to scheduler", len(clip_bytes))
                     await self.scheduler.submit_driver_turn(clip_bytes)
 
                 if (
@@ -238,6 +283,7 @@ class RaceEngineerAgent:
                     await maybe_resync()
 
                 if deadline is not None and loop.time() >= deadline:
+                    logger.info("RaceEngineerAgent duration_s=%.1fs elapsed; exiting loop.", duration_s)
                     break
                 await asyncio.sleep(poll_interval_s)
         finally:

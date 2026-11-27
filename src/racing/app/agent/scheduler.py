@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import dataclass
 from enum import Enum, IntEnum
 import heapq
+import logging
 import time
 from typing import Callable
 
@@ -14,6 +15,8 @@ from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import Turn, VoiceBackend
 from racing.common.canonical import EventRecord
+
+logger = logging.getLogger("racing.app.agent.scheduler")
 
 
 class CancellationToken:
@@ -207,18 +210,21 @@ class TurnScheduler:
             heapq.heapify(kept)
             self._queue = kept
 
-    def _drop_queued_proactive(self) -> None:
+    def _drop_queued_proactive(self) -> int:
         if not self._queue:
-            return
+            return 0
         kept: list[ScheduledTurn] = []
+        dropped = 0
         for item in self._queue:
             if item.kind == TurnKind.PROACTIVE_LLM:
+                dropped += 1
                 self._resolve_future(item.future, None)
             else:
                 kept.append(item)
         if len(kept) != len(self._queue):
             heapq.heapify(kept)
             self._queue = kept
+        return dropped
 
     def _next_ready_index(self) -> ScheduledTurn | None:
         """Pop highest-priority runnable item respecting ptt_held."""
@@ -239,6 +245,14 @@ class TurnScheduler:
         token = self._active_token
         active = self._active_item
         task = self._active_task
+
+        if active is not None:
+            logger.info(
+                "Cancelling active turn (kind=%s, reason=%s, requeue_callout=%s)",
+                active.kind.value,
+                reason,
+                requeue_callout,
+            )
 
         if (
             requeue_callout
@@ -271,7 +285,8 @@ class TurnScheduler:
         """Preempt active speech, drop queued proactive LLM turns, and re-queue unexpired callouts."""
         self._ensure_started_in_loop()
         self._ptt_held = True
-        self._drop_queued_proactive()
+        dropped = self._drop_queued_proactive()
+        logger.debug("Scheduler on_ptt_press (dropped_proactive=%d, queued=%d)", dropped, len(self._queue))
         await self.cancel_current(reason="ptt_press", requeue_callout=True)
 
     async def on_ptt_release(self) -> None:
@@ -279,6 +294,7 @@ class TurnScheduler:
         self._ensure_started_in_loop()
         self._ptt_held = False
         self._prune_expired_locked(self._clock())
+        logger.debug("Scheduler on_ptt_release (queued=%d)", len(self._queue))
         self._wake_worker()
 
     async def submit(self, item: ScheduledTurn) -> asyncio.Future[Turn | None]:
@@ -291,26 +307,54 @@ class TurnScheduler:
         now = self._clock()
         if item.is_expired(now):
             self.dropped_expired_count += 1
+            logger.info(
+                "Scheduler dropped expired item (kind=%s, event=%s)",
+                item.kind.value,
+                item.event.type if item.event is not None else None,
+            )
             self._resolve_future(item.future, None)
             return item.future
 
         if self._ptt_held:
             if item.kind == TurnKind.PROACTIVE_LLM:
+                logger.debug(
+                    "Dropped proactive LLM item while PTT held (event=%s)",
+                    item.event.type if item.event is not None else None,
+                )
                 self._resolve_future(item.future, None)
                 return item.future
             if item.kind == TurnKind.FIXED_CALLOUT and item.critical:
+                logger.info(
+                    "Playing critical alert tone while PTT held (event=%s)",
+                    item.event.type if item.event is not None else None,
+                )
                 self._audio_io.play_clip(self._callouts.get_alert_tone())
                 self.alert_tone_count += 1
             heapq.heappush(self._queue, item)
+            logger.debug(
+                "Queued item while PTT held (kind=%s, priority=%s, seq=%d, queued=%d)",
+                item.kind.value,
+                item.priority.name,
+                item.seq,
+                len(self._queue),
+            )
             return item.future
 
         if item.kind == TurnKind.DRIVER:
-            self._drop_queued_proactive()
+            dropped = self._drop_queued_proactive()
+            if dropped:
+                logger.debug("Driver turn dropped %d queued proactive turn(s)", dropped)
 
         if self._active_item is not None and _should_preempt(item, self._active_item):
             requeue = (
                 self._active_item.kind == TurnKind.FIXED_CALLOUT
                 and item.kind == TurnKind.DRIVER
+            )
+            logger.info(
+                "Scheduler preempting active %s with incoming %s (requeue=%s)",
+                self._active_item.kind.value,
+                item.kind.value,
+                requeue,
             )
             await self.cancel_current(
                 reason=f"preempted_by_{item.kind.value}",
@@ -318,6 +362,14 @@ class TurnScheduler:
             )
 
         heapq.heappush(self._queue, item)
+        logger.debug(
+            "Scheduler queued %s (priority=%s, seq=%d, event=%s, queued=%d)",
+            item.kind.value,
+            item.priority.name,
+            item.seq,
+            item.event.type if item.event is not None else None,
+            len(self._queue),
+        )
         self._wake_worker()
         return item.future
 
@@ -452,6 +504,21 @@ class TurnScheduler:
                     await self._wakeup.wait()
                     continue
 
+            if item.kind == TurnKind.FIXED_CALLOUT and item.event is not None:
+                logger.info(
+                    "Speaking fixed callout [%s] (critical=%s)",
+                    item.event.type,
+                    item.critical,
+                )
+            elif item.kind == TurnKind.PROACTIVE_LLM and item.event is not None:
+                logger.info(
+                    "Starting proactive LLM turn for [%s] (critical=%s)",
+                    item.event.type,
+                    item.critical,
+                )
+            else:
+                logger.debug("Executing scheduled turn (kind=%s, seq=%d)", item.kind.value, item.seq)
+
             token = CancellationToken()
             self._active_item = item
             self._active_token = token
@@ -470,6 +537,7 @@ class TurnScheduler:
                 result = Turn(cancelled=True)
             except Exception as exc:
                 exc_caught = exc
+                logger.exception("Scheduled turn %s raised an error", item.kind.value)
             finally:
                 should_requeue = self._requeue_active
                 self._requeue_active = False
@@ -480,9 +548,18 @@ class TurnScheduler:
             if should_requeue and item.kind == TurnKind.FIXED_CALLOUT:
                 if item.is_expired(self._clock()):
                     self.dropped_expired_count += 1
+                    logger.info(
+                        "Interrupted callout [%s] expired; not requeuing",
+                        item.event.type if item.event is not None else None,
+                    )
                     self._resolve_future(item.future, None)
                 else:
                     self.requeued_callout_count += 1
+                    logger.info(
+                        "Requeued interrupted callout [%s] (requeue_count=%d)",
+                        item.event.type if item.event is not None else None,
+                        self.requeued_callout_count,
+                    )
                     heapq.heappush(self._queue, item)
                 continue
 
@@ -491,6 +568,12 @@ class TurnScheduler:
                     item.future.set_exception(exc_caught)
                 continue
 
+            logger.debug(
+                "Scheduled turn finished (kind=%s, seq=%d, cancelled=%s)",
+                item.kind.value,
+                item.seq,
+                result.cancelled if result is not None else None,
+            )
             if result is not None and self._on_turn_complete is not None:
                 self._on_turn_complete(result)
             self._resolve_future(item.future, result)

@@ -56,6 +56,8 @@ class Sampler:
 
         self._session_id: int | None = None
         self._current_session_uid: str | None = None
+        self._waiting_logged: bool = False
+        self._tick_count: int = 0
 
     @property
     def session_id(self) -> int | None:
@@ -63,13 +65,31 @@ class Sampler:
 
     def tick(self) -> CanonicalFrame:
         """Execute one sampler tick and commit all sink writes in a single transaction."""
+        self._tick_count += 1
         raw = self.buffer.snapshot()
         if not raw.slots and not raw.events:
             now = self._clock()
+            if not self._waiting_logged:
+                self._waiting_logged = True
+                logger.info(
+                    "Waiting for telemetry packets (game_id=%s, session_id=%s)...",
+                    self.decoder.game_id,
+                    self._session_id,
+                )
+            elif self._tick_count % 100 == 0:
+                logger.debug("Still waiting for telemetry packets (ticks=%d)", self._tick_count)
             batch = WriteBatch()
             self._upsert_heartbeat(batch, status="waiting", now=now)
             batch.commit(self.conn)
             return CanonicalFrame(timestamp_s=now)
+
+        if self._waiting_logged:
+            self._waiting_logged = False
+            logger.info(
+                "Telemetry stream active (game_id=%s, slots=%d)",
+                self.decoder.game_id,
+                len(raw.slots),
+            )
 
         frame = self.decoder.decode(raw)
         ctx = self.context.update(frame)
@@ -80,6 +100,22 @@ class Sampler:
         ctx.session_id = self._session_id
         self.context.session_id = self._session_id
 
+        if logger.isEnabledFor(logging.DEBUG):
+            lap = frame.own_car.current_lap if frame.own_car is not None else None
+            pos = frame.own_car.position if frame.own_car is not None else None
+            spd = frame.own_car.speed_kph if frame.own_car is not None else None
+            logger.debug(
+                "Tick #%d ts=%.3f session=%s lap=%s pos=%s speed=%s slots=%d native_events=%d",
+                self._tick_count,
+                frame.timestamp_s,
+                self._session_id,
+                lap,
+                pos,
+                f"{spd:.1f}" if spd is not None else None,
+                len(raw.slots),
+                len(frame.native_events),
+            )
+
         batch = WriteBatch()
         for sink in self.sinks:
             try:
@@ -88,6 +124,7 @@ class Sampler:
                 logger.exception("Sink %s failed on tick ts=%.3f", type(sink).__name__, frame.timestamp_s)
 
         if self._session_id is not None and any(ev.code == "SEND" for ev in frame.native_events):
+            logger.info("Session ended signal (SEND) for session_id=%s", self._session_id)
             batch.add(
                 "UPDATE sessions SET ended_at = COALESCE(ended_at, ?) WHERE id = ?",
                 (frame.timestamp_s, self._session_id),
@@ -125,6 +162,7 @@ class Sampler:
             )
         self._upsert_heartbeat(batch, status="stopped", now=now)
         batch.commit(self.conn)
+        logger.info("Sampler closed (session_id=%s, status=stopped)", self._session_id)
 
     def _upsert_heartbeat(self, batch: WriteBatch, *, status: str, now: float) -> None:
         batch.add(
@@ -230,6 +268,14 @@ class Sampler:
                     self._reactivate_session(existing_id, track, sess_type, caps_json)
                     self._session_id = existing_id
                     self._current_session_uid = curr_uid
+                    logger.info(
+                        "Reactivated session id=%d uid=%s (game=%s, track=%s, type=%s)",
+                        self._session_id,
+                        curr_uid,
+                        self.decoder.game_id,
+                        track,
+                        sess_type,
+                    )
                     return True
                 cur = self.conn.execute(
                     """
@@ -240,15 +286,30 @@ class Sampler:
                 )
                 self._session_id = int(cur.lastrowid)
                 self._current_session_uid = curr_uid
+                logger.info(
+                    "Started session id=%d uid=%s (game=%s, track=%s, type=%s)",
+                    self._session_id,
+                    curr_uid,
+                    self.decoder.game_id,
+                    track,
+                    sess_type,
+                )
             return True
 
         if curr_uid is not None and self._current_session_uid is None:
+            placeholder_id = self._session_id
             with self.conn:
                 existing_id = self._lookup_session_id(curr_uid)
                 if existing_id is not None and existing_id != self._session_id:
                     self._reactivate_session(existing_id, track, sess_type, caps_json)
                     self._merge_placeholder_into(self._session_id, existing_id)
                     self._session_id = existing_id
+                    logger.debug(
+                        "Merged placeholder session id=%d into existing session id=%d (uid=%s)",
+                        placeholder_id,
+                        self._session_id,
+                        curr_uid,
+                    )
                 else:
                     self.conn.execute(
                         """
@@ -258,10 +319,19 @@ class Sampler:
                         """,
                         (curr_uid, track, sess_type, caps_json, self._session_id),
                     )
+                    logger.debug(
+                        "Backfilled session metadata id=%d uid=%s track=%s type=%s",
+                        self._session_id,
+                        curr_uid,
+                        track,
+                        sess_type,
+                    )
             self._current_session_uid = curr_uid
             return False
 
         if curr_uid is not None and curr_uid != self._current_session_uid:
+            prev_id = self._session_id
+            prev_uid = self._current_session_uid
             with self.conn:
                 self.conn.execute(
                     "UPDATE sessions SET ended_at = COALESCE(ended_at, ?) WHERE id = ?",
@@ -281,6 +351,15 @@ class Sampler:
                     )
                     self._session_id = int(cur.lastrowid)
                 self._current_session_uid = curr_uid
+            logger.info(
+                "Switched session %s (uid=%s) -> %s (uid=%s, track=%s, type=%s)",
+                prev_id,
+                prev_uid,
+                self._session_id,
+                curr_uid,
+                track,
+                sess_type,
+            )
             return True
 
         return False

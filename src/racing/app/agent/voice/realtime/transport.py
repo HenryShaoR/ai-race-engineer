@@ -4,9 +4,27 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import json
+import logging
 from typing import Any, Callable, Mapping
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import aiohttp
+
+logger = logging.getLogger("racing.app.agent.voice.transport")
+_SENSITIVE_QUERY_KEYS = frozenset({"key", "api_key", "apikey", "token", "access_token"})
+
+
+def redact_ws_url(url: str) -> str:
+    """Mask sensitive query parameter values (such as API keys) before logging a WebSocket URL."""
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    pairs = parse_qsl(parts.query, keep_blank_values=True)
+    masked = [
+        (k, "***" if k.lower() in _SENSITIVE_QUERY_KEYS else v)
+        for k, v in pairs
+    ]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(masked), parts.fragment))
 
 
 class WebSocketTransport(ABC):
@@ -59,6 +77,8 @@ class AiohttpWebSocketTransport(WebSocketTransport):
         headers: Mapping[str, str] | None = None,
     ) -> None:
         await self.close()
+        safe_url = redact_ws_url(url)
+        logger.info("Connecting WebSocket %s", safe_url)
         session = aiohttp.ClientSession()
         try:
             ws = await session.ws_connect(
@@ -67,10 +87,12 @@ class AiohttpWebSocketTransport(WebSocketTransport):
                 heartbeat=self._heartbeat_s,
             )
         except Exception:
+            logger.exception("WebSocket connection failed for %s", safe_url)
             await session.close()
             raise
         self._session = session
         self._ws = ws
+        logger.info("WebSocket connected: %s", safe_url)
 
     async def send_json(self, payload: Mapping[str, Any]) -> None:
         if self._ws is None or self._ws.closed:
@@ -93,12 +115,21 @@ class AiohttpWebSocketTransport(WebSocketTransport):
                 aiohttp.WSMsgType.CLOSING,
                 aiohttp.WSMsgType.CLOSED,
             ):
+                logger.info(
+                    "WebSocket closed by peer (type=%s, close_code=%s, extra=%s)",
+                    msg.type.name,
+                    self._ws.close_code,
+                    msg.extra,
+                )
                 return None
             if msg.type == aiohttp.WSMsgType.ERROR:
-                raise RuntimeError(f"WebSocket error: {self._ws.exception()}")
+                err = self._ws.exception()
+                logger.error("WebSocket error received: %s", err)
+                raise RuntimeError(f"WebSocket error: {err}")
 
     async def close(self) -> None:
         if self._ws is not None and not self._ws.closed:
+            logger.debug("Closing WebSocket transport")
             await self._ws.close()
         self._ws = None
         if self._session is not None:

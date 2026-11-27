@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 from pathlib import Path
 import sqlite3
 import sys
@@ -23,6 +24,8 @@ from racing.common.logging import configure_logging
 from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
+
+logger = logging.getLogger("racing.app.main")
 
 
 def _parse_arg_pair(raw: str) -> tuple[str, Any]:
@@ -315,6 +318,37 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run_agent_command(cfg: Any, args: argparse.Namespace, harness: LocalHarness) -> int:
+    callouts = CalloutLibrary(cfg.voice.audio.callouts_dir)
+    missing_wavs = callouts.missing_wav_files()
+    mode = "fake" if args.fake else "realtime"
+    model_desc = (
+        "FakeVoiceBackend"
+        if args.fake
+        else f"{cfg.voice.realtime.provider}/{cfg.voice.realtime.model}"
+    )
+    logger.info(
+        "Starting voice agent (mode=%s, backend=%s, db=%s, ptt_source=%s, key=%s, "
+        "wheel_button=%s, input=%s, output=%s, rate=%dHz, log_level=%s)",
+        mode,
+        model_desc,
+        cfg.db.path if args.replay is None else f"replay:{args.replay}",
+        cfg.voice.push_to_talk.source,
+        cfg.voice.push_to_talk.key_binding,
+        cfg.voice.push_to_talk.wheel_button,
+        cfg.voice.audio.input_device,
+        cfg.voice.audio.output_device,
+        cfg.voice.audio.sample_rate_hz,
+        cfg.log_level,
+    )
+    if missing_wavs:
+        logger.warning(
+            "Callouts dir '%s' is missing WAV files (using fallback chimes): %s",
+            cfg.voice.audio.callouts_dir,
+            missing_wavs,
+        )
+    else:
+        logger.info("Loaded all standard callout WAV files from '%s'", cfg.voice.audio.callouts_dir)
+
     if args.fake:
         audio_io = AudioIO(cfg.voice.audio, output_stream=MemoryAudioOutputStream())
         backend: VoiceBackend = FakeVoiceBackend(harness, audio_io)
@@ -328,7 +362,7 @@ def _run_agent_command(cfg: Any, args: argparse.Namespace, harness: LocalHarness
         backend=backend,
         audio_io=audio_io,
         ptt=ptt,
-        callouts=CalloutLibrary(cfg.voice.audio.callouts_dir),
+        callouts=callouts,
     )
     duration_s = args.duration if args.duration > 0 else None
 
@@ -341,7 +375,9 @@ def _run_agent_command(cfg: Any, args: argparse.Namespace, harness: LocalHarness
     try:
         asyncio.run(_runner())
     except KeyboardInterrupt:
-        pass
+        logger.info("Voice agent interrupted; shutting down.")
+    else:
+        logger.info("Voice agent stopped (completed_turns=%d).", len(agent.completed_turns))
     return 0
 
 

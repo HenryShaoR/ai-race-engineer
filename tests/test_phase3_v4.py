@@ -32,6 +32,7 @@ from racing.app.agent.voice import (
     WebSocketTransport,
     synthesize_tone_pcm,
 )
+from racing.app.agent.voice.realtime.transport import redact_ws_url
 from racing.app.harness import LocalHarness
 from racing.app.main import main as app_cli
 from racing.common.canonical import EventRecord, Provenance
@@ -689,6 +690,77 @@ class AgentV4EndToEndTests(unittest.IsolatedAsyncioTestCase):
 
             rc = app_cli(["--replay", str(rec_path), "agent", "--fake", "--duration", "0.15"])
             self.assertEqual(rc, 0)
+
+
+class LoggingTests(unittest.IsolatedAsyncioTestCase):
+    def test_redact_ws_url_masks_secrets_only(self) -> None:
+        gem = "wss://generativelanguage.googleapis.com/ws/model?key=AIza-super-secret-999&alt=json"
+        red_gem = redact_ws_url(gem)
+        self.assertNotIn("AIza-super-secret-999", red_gem)
+        self.assertIn("key=%2A%2A%2A", red_gem)
+        self.assertIn("alt=json", red_gem)
+
+        oai = "wss://api.openai.com/v1/realtime?model=gpt-realtime"
+        self.assertEqual(redact_ws_url(oai), oai)
+
+    async def test_verbose_logs_cover_pipeline_without_leaking_secrets(self) -> None:
+        clock = _FakeClock(500.0)
+        secret_key = "AIza-super-secret-999"
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "v4_logs.db"
+            sid = _seed_v4_race_db(db_path, now_s=clock.now)
+            _insert_event(
+                db_path,
+                sid,
+                event_type="flashback",
+                priority=3,
+                lap=14,
+                created_at=clock.now,
+                valid_until=clock.now + 30.0,
+                payload={"rewound_to_lap": 14},
+            )
+
+            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                if "setup" in msg:
+                    ws.push_incoming({"setupComplete": {}})
+
+            out_stream = MemoryAudioOutputStream()
+            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+
+            with LocalHarness.from_db(db_path, clock=clock, initial_cursor=0) as harness:
+                backend = GeminiLiveBackend(
+                    RealtimeConfig(
+                        model="gemini-3.8-live",
+                        session_max_age_s=60.0,
+                        gemini=RealtimeProviderConfig(api_key=secret_key),
+                    ),
+                    harness,
+                    audio_io,
+                    ptt_enabled=True,
+                    transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                    clock=clock,
+                )
+                agent = RaceEngineerAgent(
+                    harness=harness,
+                    backend=backend,
+                    audio_io=audio_io,
+                    clock=clock,
+                )
+
+                with self.assertLogs("racing", level="DEBUG") as logs:
+                    async with agent:
+                        for ev in harness.poll_events():
+                            await agent.handle_event(ev)
+                        clock.advance(65.0)
+                        await backend.maybe_resync()
+
+                joined = "\n".join(logs.output)
+                self.assertNotIn(secret_key, joined)
+                self.assertIn("Opening realtime session", joined)
+                self.assertIn("Realtime session ready", joined)
+                self.assertIn("EventPolicy.decide(flashback", joined)
+                self.assertIn("Resyncing realtime session", joined)
+                self.assertIn("Harness.call(get_race_summary", joined)
 
 
 if __name__ == "__main__":

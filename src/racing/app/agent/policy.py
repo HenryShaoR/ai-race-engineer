@@ -6,12 +6,15 @@ from collections import deque
 from dataclasses import dataclass
 from enum import Enum
 import json
+import logging
 import time
 from typing import Callable, Collection
 
 from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES
 from racing.common.canonical import EventRecord
 from racing.common.event_types import is_mandatory
+
+logger = logging.getLogger("racing.app.agent.policy")
 
 
 class EventAction(str, Enum):
@@ -132,17 +135,44 @@ class EventPolicy:
 
         if event.is_expired(now):
             self.dropped_expired += 1
-            return EventDecision(EventAction.DROP, "expired")
+            decision = EventDecision(EventAction.DROP, "expired")
+            logger.debug(
+                "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                event.type,
+                event.lap,
+                event.critical,
+                decision.action.value,
+                decision.reason,
+            )
+            return decision
 
         dkey = self._dedupe_key_for(event)
         prev_seen = self._seen_keys.get(dkey)
         if prev_seen is not None and (now - prev_seen) <= self.dedupe_window_s:
             self.dropped_duplicate += 1
-            return EventDecision(EventAction.DROP, "duplicate")
+            decision = EventDecision(EventAction.DROP, "duplicate")
+            logger.debug(
+                "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                event.type,
+                event.lap,
+                event.critical,
+                decision.action.value,
+                decision.reason,
+            )
+            return decision
 
         if event.type in self.silent_types:
             self._seen_keys[dkey] = now
-            return EventDecision(EventAction.INJECT_SILENT, "silent_event_type")
+            decision = EventDecision(EventAction.INJECT_SILENT, "silent_event_type")
+            logger.debug(
+                "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                event.type,
+                event.lap,
+                event.critical,
+                decision.action.value,
+                decision.reason,
+            )
+            return decision
 
         if event.type in self.fixed_callout_types:
             base_action = EventAction.SPEAK_FIXED
@@ -154,7 +184,16 @@ class EventPolicy:
             reason = "llm_proactive"
         else:
             self._seen_keys[dkey] = now
-            return EventDecision(EventAction.INJECT_SILENT, "unmapped_event_type")
+            decision = EventDecision(EventAction.INJECT_SILENT, "unmapped_event_type")
+            logger.debug(
+                "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                event.type,
+                event.lap,
+                event.critical,
+                decision.action.value,
+                decision.reason,
+            )
+            return decision
 
         mandatory_or_critical = is_mandatory(event.type) or bool(event.critical)
         paired_clear = self._is_paired_clear(event.type)
@@ -166,18 +205,46 @@ class EventPolicy:
             ):
                 self._seen_keys[dkey] = now
                 self.dropped_throttled += 1
-                return EventDecision(EventAction.DROP, "cooldown")
+                decision = EventDecision(EventAction.DROP, "cooldown")
+                logger.debug(
+                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                    event.type,
+                    event.lap,
+                    event.critical,
+                    decision.action.value,
+                    decision.reason,
+                )
+                return decision
 
             if len(self._recent_spoken) >= self.burst_max_spoken:
                 self._seen_keys[dkey] = now
                 self.dropped_throttled += 1
-                return EventDecision(EventAction.DROP, "burst_throttled")
+                decision = EventDecision(EventAction.DROP, "burst_throttled")
+                logger.debug(
+                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+                    event.type,
+                    event.lap,
+                    event.critical,
+                    decision.action.value,
+                    decision.reason,
+                )
+                return decision
 
         self._seen_keys[dkey] = now
         self._last_spoken_by_type[event.type] = now
         self._recent_spoken.append(now)
         self._clear_paired_hazards(event.type)
-        return EventDecision(base_action, reason, also_inject_context=also_inject)
+        decision = EventDecision(base_action, reason, also_inject_context=also_inject)
+        logger.debug(
+            "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s, also_inject=%s)",
+            event.type,
+            event.lap,
+            event.critical,
+            decision.action.value,
+            decision.reason,
+            decision.also_inject_context,
+        )
+        return decision
 
     def reset(self) -> None:
         """Clear dedup, cooldown, and burst windows and reset counters."""

@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 from typing import Any
 from urllib.parse import urlencode
 
 from racing.app.agent.voice.realtime.base import RealtimeBackend
+
+logger = logging.getLogger("racing.app.agent.voice.gemini")
 
 
 class GeminiLiveBackend(RealtimeBackend):
@@ -61,14 +64,23 @@ class GeminiLiveBackend(RealtimeBackend):
         if self._tools:
             setup_payload["tools"] = [{"functionDeclarations": self._tools}]
 
+        logger.debug(
+            "Sending Gemini setup (model=%s, ptt=%s, voice=%s, tools=%d)",
+            model_name,
+            self.ptt_enabled,
+            self.config.voice,
+            len(self._tools),
+        )
         await self._send_json({"setup": setup_payload})
 
     async def _send_turn_start(self) -> None:
+        logger.debug("Sending Gemini realtimeInput.activityStart")
         await self._send_json({"realtimeInput": {"activityStart": {}}})
 
     async def _send_audio_chunk(self, pcm_bytes: bytes, sample_rate_hz: int) -> None:
         if not pcm_bytes:
             return
+        logger.debug("Sending Gemini audio chunk (%d bytes, %dHz)", len(pcm_bytes), int(sample_rate_hz))
         b64 = base64.b64encode(pcm_bytes).decode("ascii")
         await self._send_json(
             {
@@ -82,9 +94,11 @@ class GeminiLiveBackend(RealtimeBackend):
         )
 
     async def _send_turn_end(self) -> None:
+        logger.debug("Sending Gemini realtimeInput.activityEnd")
         await self._send_json({"realtimeInput": {"activityEnd": {}}})
 
     async def _inject_context_text(self, text: str, *, respond: bool) -> None:
+        logger.debug("Sending Gemini clientContent (turnComplete=%s, chars=%d)", respond, len(text))
         await self._send_json(
             {
                 "clientContent": {
@@ -99,13 +113,16 @@ class GeminiLiveBackend(RealtimeBackend):
         return None
 
     async def _handle_server_message(self, msg: dict[str, Any]) -> None:
+        logger.debug("Received Gemini message keys=%s", list(msg.keys()))
         if "error" in msg:
+            logger.error("Gemini Live error: %s", msg["error"])
             raise RuntimeError(f"Gemini Live error: {msg['error']}")
 
         if "setupComplete" in msg:
             self._mark_setup_complete()
 
         if "goAway" in msg:
+            logger.warning("Gemini Live sent goAway (%s); marking session for resync", msg["goAway"])
             self._mark_resync_needed()
 
         tool_call = msg.get("toolCall")

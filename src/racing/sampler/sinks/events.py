@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Iterable
 
 from racing.common.canonical import CanonicalFrame, NativeEvent
@@ -10,6 +11,8 @@ from racing.common.event_types import EVENT_CATALOG
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 from racing.sampler.sinks.base import Sink, WriteBatch
+
+logger = logging.getLogger("racing.sampler.events")
 
 
 def _map_native_event(native: NativeEvent, lap: int | None) -> EmittedEvent | None:
@@ -85,6 +88,10 @@ class EventSink(Sink):
             self._pending_lap_backfill = False
 
         if ctx.rewound and ctx.rewind_to_game_time_s is not None:
+            logger.info(
+                "Flashback rewind detected (to_game_time_s=%.3f); pruning future events",
+                ctx.rewind_to_game_time_s,
+            )
             batch.add(
                 "DELETE FROM events WHERE session_id = ? AND game_time_s > ?",
                 (ctx.session_id, ctx.rewind_to_game_time_s),
@@ -132,6 +139,11 @@ class EventSink(Sink):
 
         for ev in emitted:
             if ev.expire_types:
+                logger.debug(
+                    "Expiring prior event types %s at ts=%.3f",
+                    ev.expire_types,
+                    ev.created_at,
+                )
                 placeholders = ",".join("?" for _ in ev.expire_types)
                 batch.add(
                     f"""
@@ -148,6 +160,14 @@ class EventSink(Sink):
                         ev.created_at,
                     ),
                 )
+            logger.info(
+                "Persisted event [%s] (priority=%d, lap=%s, dedupe=%s): %s",
+                ev.event_type,
+                ev.priority,
+                ev.lap,
+                ev.dedupe_key,
+                ev.payload,
+            )
             batch.add(
                 """
                 INSERT INTO events (

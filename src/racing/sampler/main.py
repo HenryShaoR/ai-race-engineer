@@ -43,6 +43,14 @@ def main(argv: list[str] | None = None) -> int:
     apply_migrations(conn)
 
     if args.replay is not None:
+        logger.info(
+            "Starting sampler replay (game_id=%s, db=%s, replay=%s, speed=%.2f, log_level=%s)",
+            game_id,
+            db_path,
+            args.replay,
+            args.speed,
+            cfg.log_level,
+        )
         buf = ReplayBuffer(args.replay, speed=args.speed)
         sampler = Sampler(
             buffer=buf,
@@ -58,16 +66,28 @@ def main(argv: list[str] | None = None) -> int:
             conn.close()
         return 0
 
+    logger.info(
+        "Starting live sampler (game_id=%s, udp=%s:%d, tick_hz=%.1f, db=%s, duration=%s, log_level=%s)",
+        game_id,
+        cfg.sampler.udp_host,
+        cfg.sampler.udp_port,
+        cfg.sampler.tick_hz,
+        db_path,
+        f"{args.duration:.1f}s" if args.duration > 0 else "unlimited",
+        cfg.log_level,
+    )
     buf = profile.build_live_buffer(cfg.sampler)
     sampler = Sampler(buffer=buf, decoder=decoder, conn=conn)
     period = 1.0 / cfg.sampler.tick_hz if cfg.sampler.tick_hz > 0 else 0.05
     start = time.monotonic()
+    ticks = 0
 
     try:
         with buf:
             while True:
                 tick_start = time.monotonic()
                 sampler.tick()
+                ticks += 1
                 if args.duration > 0 and (tick_start - start) >= args.duration:
                     break
                 elapsed = time.monotonic() - tick_start
@@ -79,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         sampler.close()
         conn.close()
+        logger.info("Sampler finished (%d ticks, session_id=%s)", ticks, sampler.session_id)
 
     return 0
 

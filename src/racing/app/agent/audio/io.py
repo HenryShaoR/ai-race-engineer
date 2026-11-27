@@ -7,6 +7,7 @@ from collections import deque
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass
+import logging
 from pathlib import Path
 import sys
 import threading
@@ -19,6 +20,8 @@ import numpy as np
 if TYPE_CHECKING:
     from racing.app.agent.audio.player import AudioFrame, AudioOutputStream, AudioPlayer
     from racing.common.config import AudioConfig
+
+logger = logging.getLogger("racing.app.agent.audio")
 
 
 @dataclass(frozen=True)
@@ -345,6 +348,12 @@ class Win32WaveInStream(AudioInputStream):
         self._stop_evt.clear()
         self._thread = threading.Thread(target=self._pump_loop, name="ptt-wavein", daemon=True)
         self._thread.start()
+        logger.info(
+            "Audio capture stream opened (device=%s, rate=%dHz, channels=%d)",
+            self.device,
+            self.fmt.sample_rate_hz,
+            self.fmt.channels,
+        )
 
     def _pump_loop(self) -> None:
         hdr_size = ctypes.sizeof(_WAVEHDR)
@@ -385,6 +394,7 @@ class Win32WaveInStream(AudioInputStream):
                 self._winmm.waveInUnprepareHeader(self._handle, ctypes.byref(hdr), hdr_size)
             self._winmm.waveInClose(self._handle)
             self._handle = None
+            logger.debug("Audio capture stream closed (device=%s)", self.device)
         self._buffers.clear()
         with self._lock:
             self._queue.clear()
@@ -460,6 +470,13 @@ class AudioIO:
 
     def start(self) -> None:
         """Start capture and playback streams."""
+        logger.debug(
+            "Starting AudioIO (in=%s %dHz, out=%s %dHz)",
+            self._input_device,
+            self._input_format.sample_rate_hz,
+            self._output_device,
+            self._output_format.sample_rate_hz,
+        )
         self.input_stream.start()
         self.player.start()
 
@@ -477,6 +494,7 @@ class AudioIO:
 
     def flush_output(self) -> None:
         """Immediately flush active output playback for barge-in cancellation."""
+        logger.debug("Flushing audio output buffer")
         if self._player is not None:
             self._player.flush()
         elif self._output_stream is not None:
@@ -484,6 +502,7 @@ class AudioIO:
 
     def stop(self) -> None:
         """Stop both input and output audio streams cleanly."""
+        logger.debug("Stopping AudioIO")
         if self._input_stream is not None:
             self._input_stream.stop()
         if self._player is not None:
