@@ -1,0 +1,404 @@
+"""Push-to-talk trigger state machine, pre-roll/tail-pad clip capture, and bind helper."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+import threading
+import time
+from typing import Callable
+
+from racing.app.agent.audio.io import (
+    AudioFormat,
+    AudioInputStream,
+    PreRollRingBuffer,
+    Win32WaveInStream,
+)
+from racing.app.agent.audio.keyboard import (
+    KeyboardBackend,
+    KeyboardTrigger,
+    Win32KeyboardBackend,
+    vk_to_key_name,
+)
+from racing.app.agent.audio.wheel import (
+    WheelBackend,
+    WheelTrigger,
+    Win32WheelBackend,
+)
+from racing.common.config import PushToTalkConfig, update_ptt_config
+
+_VALID_BIND_TARGETS = frozenset({"keyboard", "wheel", "any"})
+
+
+@dataclass(frozen=True)
+class BindResult:
+    """Result returned after capturing a key or wheel button and updating config."""
+
+    kind: str  # "keyboard" | "wheel"
+    key_binding: str | None = None
+    wheel_device: str | None = None
+    wheel_device_name: str | None = None
+    wheel_button: int | None = None
+    config_path: Path | None = None
+
+
+@dataclass(frozen=True)
+class CapturedClip:
+    """Bounded mono PCM clip captured between press and release (+ pre-roll & tail pad)."""
+
+    pcm_bytes: bytes
+    sample_rate_hz: int
+    channels: int
+    duration_ms: float
+    held_ms: float
+    pre_roll_ms: float
+    tail_pad_ms: float
+    trigger_source: str
+
+
+def capture_next_input(
+    *,
+    target: str = "keyboard",
+    keyboard_backend: KeyboardBackend | None = None,
+    wheel_backend: WheelBackend | None = None,
+    timeout_s: float = 15.0,
+    poll_interval_s: float = 0.01,
+    clock: Callable[[], float] = time.monotonic,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> BindResult:
+    """Wait for the next freshly pressed keyboard key or racing wheel button."""
+    target_norm = target.strip().lower()
+    if target_norm not in _VALID_BIND_TARGETS:
+        raise ValueError(
+            f"Invalid bind target '{target}'; expected one of {sorted(_VALID_BIND_TARGETS)}"
+        )
+
+    use_kb = target_norm in {"keyboard", "any"}
+    use_wheel = target_norm in {"wheel", "any"}
+
+    kb = keyboard_backend if (not use_kb or keyboard_backend is not None) else Win32KeyboardBackend()
+    wb = wheel_backend if (not use_wheel or wheel_backend is not None) else Win32WheelBackend()
+
+    baseline_keys: set[int] = set(kb.pressed_vks()) if (use_kb and kb is not None) else set()
+    devices = wb.list_devices() if (use_wheel and wb is not None) else []
+    baseline_wheel: dict[int, set[int]] = (
+        {dev.device_index: set(wb.pressed_buttons(dev.device_index)) for dev in devices}
+        if (use_wheel and wb is not None)
+        else {}
+    )
+
+    start_ts = clock()
+    last_dev_scan = start_ts
+    while True:
+        now = clock()
+        if use_kb and kb is not None:
+            curr_keys = set(kb.pressed_vks())
+            baseline_keys &= curr_keys
+            new_keys = sorted(curr_keys - baseline_keys)
+            for vk in new_keys:
+                key_name = vk_to_key_name(vk)
+                if key_name is not None:
+                    return BindResult(kind="keyboard", key_binding=key_name)
+
+        if use_wheel and wb is not None:
+            if (now - last_dev_scan) >= 0.25:
+                devices = wb.list_devices()
+                last_dev_scan = now
+            for dev in devices:
+                curr_btns = set(wb.pressed_buttons(dev.device_index))
+                prev_held = baseline_wheel.setdefault(dev.device_index, set())
+                prev_held &= curr_btns
+                new_btns = sorted(curr_btns - prev_held)
+                if new_btns:
+                    return BindResult(
+                        kind="wheel",
+                        wheel_device=dev.guid,
+                        wheel_device_name=dev.name,
+                        wheel_button=int(new_btns[0]),
+                    )
+
+        if (now - start_ts) >= timeout_s:
+            raise TimeoutError(
+                f"No {target_norm} input pressed within {timeout_s:.1f}s"
+            )
+        sleep_fn(poll_interval_s)
+
+
+def bind_push_to_talk_key(
+    config_path: Path | str,
+    *,
+    target: str = "keyboard",
+    source: str | None = None,
+    timeout_s: float = 15.0,
+    poll_interval_s: float = 0.01,
+    keyboard_backend: KeyboardBackend | None = None,
+    wheel_backend: WheelBackend | None = None,
+    on_prompt: Callable[[str], None] | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> BindResult:
+    """Prompt the user to press a key/button, capture it, and update the config file."""
+    target_norm = target.strip().lower()
+    if target_norm not in _VALID_BIND_TARGETS:
+        raise ValueError(
+            f"Invalid bind target '{target}'; expected one of {sorted(_VALID_BIND_TARGETS)}"
+        )
+
+    prompt_fn = on_prompt if on_prompt is not None else print
+    if target_norm == "keyboard":
+        prompt_fn(
+            f"Press the keyboard key to bind for Push-to-Talk (timeout {timeout_s:.0f}s)..."
+        )
+    elif target_norm == "wheel":
+        prompt_fn(
+            f"Press the racing wheel button to bind for Push-to-Talk (timeout {timeout_s:.0f}s)..."
+        )
+    else:
+        prompt_fn(
+            f"Press any keyboard key or racing wheel button for Push-to-Talk (timeout {timeout_s:.0f}s)..."
+        )
+
+    captured = capture_next_input(
+        target=target_norm,
+        keyboard_backend=keyboard_backend,
+        wheel_backend=wheel_backend,
+        timeout_s=timeout_s,
+        poll_interval_s=poll_interval_s,
+        clock=clock,
+        sleep_fn=sleep_fn,
+    )
+
+    if captured.kind == "keyboard":
+        written_path = update_ptt_config(
+            config_path,
+            key_binding=captured.key_binding,
+            source=source,
+        )
+    else:
+        written_path = update_ptt_config(
+            config_path,
+            wheel_device=captured.wheel_device,
+            wheel_button=captured.wheel_button,
+            source=source,
+        )
+
+    return BindResult(
+        kind=captured.kind,
+        key_binding=captured.key_binding,
+        wheel_device=captured.wheel_device,
+        wheel_device_name=captured.wheel_device_name,
+        wheel_button=captured.wheel_button,
+        config_path=written_path,
+    )
+
+
+class _PttState(str, Enum):
+    IDLE = "idle"
+    RECORDING = "recording"
+    TAIL_PADDING = "tail_padding"
+    WAIT_RELEASE = "wait_release"
+
+
+class PushToTalk:
+    """Monitors keyboard/wheel PTT triggers and records bounded PCM clips with pre-roll & tail pad."""
+
+    def __init__(
+        self,
+        config: PushToTalkConfig,
+        *,
+        audio_stream: AudioInputStream | None = None,
+        audio_format: AudioFormat | None = None,
+        keyboard_backend: KeyboardBackend | None = None,
+        wheel_backend: WheelBackend | None = None,
+        on_press: Callable[[str], None] | None = None,
+        on_release: Callable[[CapturedClip], None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        poll_interval_s: float = 0.01,
+    ) -> None:
+        self.config = config
+        self._clock = clock
+        self._poll_interval_s = float(poll_interval_s)
+        self._on_press = on_press
+        self._on_release = on_release
+
+        if audio_stream is not None:
+            self._audio_stream: AudioInputStream = audio_stream
+            self.fmt = audio_stream.fmt
+        else:
+            self.fmt = audio_format or AudioFormat()
+            self._audio_stream = Win32WaveInStream(self.fmt)
+
+        self._use_kb = config.source in {"keyboard", "both"}
+        self._use_wheel = config.source in {"wheel", "both"} and bool(config.wheel_device) and (
+            config.wheel_button is not None
+        )
+
+        self._kb_trigger: KeyboardTrigger | None = None
+        if self._use_kb:
+            kb = keyboard_backend or Win32KeyboardBackend()
+            self._kb_trigger = KeyboardTrigger(kb, config.key_binding)
+
+        self._wheel_trigger: WheelTrigger | None = None
+        if self._use_wheel:
+            wb = wheel_backend or Win32WheelBackend()
+            self._wheel_trigger = WheelTrigger(
+                wb,
+                config.wheel_device,
+                config.wheel_button,
+                clock=clock,
+            )
+
+        self._pre_roll = PreRollRingBuffer(self.fmt, config.pre_roll_ms)
+        self._state = _PttState.IDLE
+        self._clip_buf = bytearray()
+        self._press_ts: float = 0.0
+        self._release_ts: float = 0.0
+        self._held_ms: float = 0.0
+        self._pre_roll_actual_ms: float = 0.0
+        self._active_source: str = ""
+
+        self._stop_evt = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    @property
+    def pre_roll_buffer(self) -> PreRollRingBuffer:
+        """Expose local pre-roll ring buffer for diagnostics/testing."""
+        return self._pre_roll
+
+    @property
+    def is_recording(self) -> bool:
+        return self._state in {_PttState.RECORDING, _PttState.TAIL_PADDING}
+
+    def _poll_trigger(self, now: float) -> tuple[bool, str]:
+        if self._wheel_trigger is not None and self._wheel_trigger.is_pressed(now):
+            return True, "wheel"
+        if self._kb_trigger is not None and self._kb_trigger.is_pressed():
+            return True, "keyboard"
+        return False, ""
+
+    def _finalize_clip(self, *, tail_pad_actual_ms: float) -> CapturedClip | None:
+        raw_pcm = bytes(self._clip_buf)
+        self._clip_buf.clear()
+        if self._held_ms < self.config.min_clip_ms:
+            return None
+
+        max_bytes = self.fmt.ms_to_bytes(self.config.max_clip_ms)
+        if max_bytes > 0 and len(raw_pcm) > max_bytes:
+            raw_pcm = raw_pcm[:max_bytes]
+
+        duration_ms = (
+            round((len(raw_pcm) / self.fmt.bytes_per_second) * 1000.0, 2)
+            if self.fmt.bytes_per_second > 0
+            else 0.0
+        )
+        clip = CapturedClip(
+            pcm_bytes=raw_pcm,
+            sample_rate_hz=self.fmt.sample_rate_hz,
+            channels=self.fmt.channels,
+            duration_ms=duration_ms,
+            held_ms=round(self._held_ms, 2),
+            pre_roll_ms=round(self._pre_roll_actual_ms, 2),
+            tail_pad_ms=round(tail_pad_actual_ms, 2),
+            trigger_source=self._active_source,
+        )
+        if self._on_release is not None:
+            self._on_release(clip)
+        return clip
+
+    def step(
+        self,
+        now_s: float | None = None,
+        pcm_chunk: bytes | None = None,
+    ) -> CapturedClip | None:
+        """Advance one PTT polling/capture step; returns CapturedClip when a clip completes."""
+        now = self._clock() if now_s is None else float(now_s)
+        chunk = self._audio_stream.read_available() if pcm_chunk is None else pcm_chunk
+        pressed, trig_src = self._poll_trigger(now)
+
+        if self._state == _PttState.IDLE:
+            if pressed:
+                pre_bytes = self._pre_roll.snapshot_and_clear()
+                self._pre_roll_actual_ms = (
+                    (len(pre_bytes) / self.fmt.bytes_per_second) * 1000.0
+                    if self.fmt.bytes_per_second > 0
+                    else 0.0
+                )
+                self._clip_buf = bytearray(pre_bytes)
+                if chunk:
+                    self._clip_buf.extend(chunk)
+                self._press_ts = now
+                self._active_source = trig_src
+                self._state = _PttState.RECORDING
+                if self._on_press is not None:
+                    self._on_press(trig_src)
+                return None
+
+            if chunk:
+                self._pre_roll.push(chunk)
+            return None
+
+        if self._state == _PttState.RECORDING:
+            if chunk:
+                self._clip_buf.extend(chunk)
+            held_ms = max(0.0, (now - self._press_ts) * 1000.0)
+            if held_ms + 1e-6 >= self.config.max_clip_ms:
+                self._held_ms = float(self.config.max_clip_ms)
+                clip = self._finalize_clip(tail_pad_actual_ms=0.0)
+                self._state = _PttState.WAIT_RELEASE if pressed else _PttState.IDLE
+                return clip
+            if not pressed:
+                self._held_ms = held_ms
+                self._release_ts = now
+                if self.config.tail_pad_ms <= 0:
+                    self._state = _PttState.IDLE
+                    return self._finalize_clip(tail_pad_actual_ms=0.0)
+                self._state = _PttState.TAIL_PADDING
+            return None
+
+        if self._state == _PttState.TAIL_PADDING:
+            if chunk:
+                self._clip_buf.extend(chunk)
+            tail_elapsed_ms = max(0.0, (now - self._release_ts) * 1000.0)
+            if tail_elapsed_ms + 1e-6 >= self.config.tail_pad_ms:
+                self._state = _PttState.WAIT_RELEASE if pressed else _PttState.IDLE
+                return self._finalize_clip(tail_pad_actual_ms=tail_elapsed_ms)
+            return None
+
+        # WAIT_RELEASE
+        if not pressed:
+            self._pre_roll.clear()
+            self._state = _PttState.IDLE
+        return None
+
+    def start(self) -> None:
+        """Start the underlying audio stream and background PTT polling thread."""
+        if self._thread is not None:
+            return
+        self._audio_stream.start()
+        self._stop_evt.clear()
+        self._thread = threading.Thread(target=self._run_loop, name="ptt-loop", daemon=True)
+        self._thread.start()
+
+    def _run_loop(self) -> None:
+        while not self._stop_evt.is_set():
+            self.step()
+            time.sleep(self._poll_interval_s)
+
+    def stop(self) -> None:
+        """Stop polling, discard any uncommitted pre-roll audio, and close audio input."""
+        self._stop_evt.set()
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+            self._thread = None
+        self._pre_roll.clear()
+        self._clip_buf.clear()
+        self._state = _PttState.IDLE
+        self._audio_stream.stop()
+
+    def __enter__(self) -> PushToTalk:
+        self.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.stop()

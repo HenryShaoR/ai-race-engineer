@@ -64,7 +64,7 @@ class FakeClock:
 
 
 class ConfigAndLoggingTests(unittest.TestCase):
-    def test_load_default_and_toml_and_env_overrides(self) -> None:
+    def test_load_default_yaml_and_env_overrides(self) -> None:
         prev_default_env = os.environ.pop("RACING_GAME_ID", None)
         try:
             default_cfg = load_config()
@@ -74,10 +74,15 @@ class ConfigAndLoggingTests(unittest.TestCase):
                 os.environ["RACING_GAME_ID"] = prev_default_env
 
         with tempfile.TemporaryDirectory() as tmp:
-            cfg_path = Path(tmp) / "racing.toml"
+            cfg_path = Path(tmp) / "racing.yaml"
             cfg_path.write_text(
-                '[db]\npath = "custom/sim.db"\nbusy_timeout_ms = 2500\n\n'
-                '[sampler]\ngame_id = "f1"\ntick_hz = 15.0\nudp_port = 20778\n',
+                "db:\n"
+                "  path: custom/sim.db\n"
+                "  busy_timeout_ms: 2500\n"
+                "sampler:\n"
+                "  game_id: f1\n"
+                "  tick_hz: 15.0\n"
+                "  udp_port: 20778\n",
                 encoding="utf-8",
             )
             cfg = load_config(cfg_path)
@@ -98,7 +103,7 @@ class ConfigAndLoggingTests(unittest.TestCase):
                 else:
                     os.environ["RACING_GAME_ID"] = prev
 
-    def test_load_yaml_config(self) -> None:
+    def test_load_yaml_config_and_reject_toml(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "racing.yaml"
             cfg_path.write_text(
@@ -109,6 +114,11 @@ class ConfigAndLoggingTests(unittest.TestCase):
             self.assertEqual(cfg.log_level, "DEBUG")
             self.assertEqual(cfg.sampler.game_id, "lmu")
             self.assertEqual(cfg.sampler.tick_hz, 10.0)
+
+            toml_path = Path(tmp) / "racing.toml"
+            toml_path.write_text('[sampler]\ngame_id = "f1"\n', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_config(toml_path)
 
     def test_configure_logging_idempotent_handlers(self) -> None:
         logger1 = configure_logging("INFO", "sampler")

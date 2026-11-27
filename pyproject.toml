@@ -19,6 +19,7 @@ dev = [
 [project.scripts]
 racing-sampler = "racing.sampler.main:main"
 racing-harness = "racing.app.main:main"
+racing-ptt = "racing.app.agent.audio.cli:main"
 racing-record = "racing.devtools.record:main"
 racing-replay = "racing.devtools.replay:main"
 racing-inspect-db = "racing.devtools.inspect_db:main"

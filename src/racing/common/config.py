@@ -5,8 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
-import tomllib
 from typing import Any
+
+
+_VALID_PTT_SOURCES = frozenset({"keyboard", "wheel", "both"})
 
 
 @dataclass
@@ -28,31 +30,82 @@ class SamplerConfig:
 
 
 @dataclass
+class PushToTalkConfig:
+    """Push-to-talk hotkey, wheel button, and clip-window configuration."""
+
+    source: str = "both"
+    key_binding: str = "F9"
+    wheel_device: str | None = None
+    wheel_button: int | None = None
+    min_clip_ms: int = 300
+    max_clip_ms: int = 15000
+    pre_roll_ms: int = 150
+    tail_pad_ms: int = 150
+
+
+@dataclass
+class AudioConfig:
+    """Audio input/output device and PCM format configuration."""
+
+    input_device: str = "default"
+    output_device: str = "default"
+    sample_rate_hz: int = 16000
+    channels: int = 1
+    duck_game_audio: bool = False
+
+
+@dataclass
+class VoiceConfig:
+    """Top-level voice agent configuration."""
+
+    strategy: str = "realtime"
+    push_to_talk: PushToTalkConfig = field(default_factory=PushToTalkConfig)
+    audio: AudioConfig = field(default_factory=AudioConfig)
+
+
+@dataclass
 class AppConfig:
     """Top-level configuration shared by sampler and app."""
 
     db: DatabaseConfig = field(default_factory=DatabaseConfig)
     sampler: SamplerConfig = field(default_factory=SamplerConfig)
+    voice: VoiceConfig = field(default_factory=VoiceConfig)
     log_level: str = "INFO"
 
 
 def _parse_config_file(path: Path) -> dict[str, Any]:
     suffix = path.suffix.lower()
-    raw_bytes = path.read_bytes()
-    if suffix == ".toml":
-        return tomllib.loads(raw_bytes.decode("utf-8"))
-    if suffix in {".yaml", ".yml"}:
-        try:
-            import yaml
-        except ImportError as exc:
-            raise RuntimeError("PyYAML is required to load YAML configuration files") from exc
-        loaded = yaml.safe_load(raw_bytes.decode("utf-8"))
-        return loaded if isinstance(loaded, dict) else {}
-    raise ValueError(f"Unsupported config format: {path.suffix}")
+    if suffix not in {".yaml", ".yml"}:
+        raise ValueError(
+            f"Unsupported config format '{path.suffix}'; only YAML (.yaml/.yml) is supported"
+        )
+    try:
+        import yaml
+    except ImportError as exc:
+        raise RuntimeError("PyYAML is required to load YAML configuration files") from exc
+    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _optional_str(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text if text else None
+
+
+def _optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    if isinstance(value, bool):
+        raise ValueError("Expected integer or null, got bool")
+    return int(value)
 
 
 def load_config(path: Path | str | None = None) -> AppConfig:
-    """Load configuration from an optional TOML/YAML file and environment overrides."""
+    """Load configuration from an optional YAML file and environment overrides."""
     data: dict[str, Any] = {}
     if path is not None:
         cfg_path = Path(path)
@@ -62,6 +115,17 @@ def load_config(path: Path | str | None = None) -> AppConfig:
 
     db_data = data.get("db", {})
     sampler_data = data.get("sampler", {})
+    voice_data = data.get("voice", {}) if isinstance(data.get("voice"), dict) else {}
+    ptt_data = (
+        voice_data.get("push_to_talk", {})
+        if isinstance(voice_data.get("push_to_talk"), dict)
+        else {}
+    )
+    audio_data = (
+        voice_data.get("audio", {})
+        if isinstance(voice_data.get("audio"), dict)
+        else {}
+    )
 
     db_path = Path(os.environ.get("RACING_DB_PATH") or db_data.get("path", "data/race_engineer.db"))
     busy_timeout = int(
@@ -73,6 +137,38 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     udp_port = int(os.environ.get("RACING_UDP_PORT") or sampler_data.get("udp_port", 20777))
     log_level = str(os.environ.get("RACING_LOG_LEVEL") or data.get("log_level", "INFO")).upper()
 
+    ptt_source = str(os.environ.get("RACING_PTT_SOURCE") or ptt_data.get("source", "both")).lower()
+    if ptt_source not in _VALID_PTT_SOURCES:
+        raise ValueError(
+            f"Invalid push_to_talk.source '{ptt_source}'; expected one of {sorted(_VALID_PTT_SOURCES)}"
+        )
+    key_binding = str(os.environ.get("RACING_PTT_KEY") or ptt_data.get("key_binding", "F9"))
+    wheel_device = _optional_str(
+        os.environ.get("RACING_PTT_WHEEL_DEVICE")
+        if "RACING_PTT_WHEEL_DEVICE" in os.environ
+        else ptt_data.get("wheel_device")
+    )
+    wheel_button = _optional_int(
+        os.environ.get("RACING_PTT_WHEEL_BUTTON")
+        if "RACING_PTT_WHEEL_BUTTON" in os.environ
+        else ptt_data.get("wheel_button")
+    )
+    min_clip_ms = int(ptt_data.get("min_clip_ms", 300))
+    max_clip_ms = int(ptt_data.get("max_clip_ms", 15000))
+    pre_roll_ms = int(ptt_data.get("pre_roll_ms", 150))
+    tail_pad_ms = int(ptt_data.get("tail_pad_ms", 150))
+    if min_clip_ms < 0 or pre_roll_ms < 0 or tail_pad_ms < 0:
+        raise ValueError("Push-to-talk durations (min_clip_ms, pre_roll_ms, tail_pad_ms) must be >= 0")
+    if max_clip_ms < min_clip_ms:
+        raise ValueError("push_to_talk.max_clip_ms must be >= min_clip_ms")
+
+    sample_rate_hz = int(audio_data.get("sample_rate_hz", 16000))
+    channels = int(audio_data.get("channels", 1))
+    if sample_rate_hz <= 0:
+        raise ValueError("voice.audio.sample_rate_hz must be positive")
+    if channels not in (1, 2):
+        raise ValueError("voice.audio.channels must be 1 or 2")
+
     return AppConfig(
         db=DatabaseConfig(path=db_path, busy_timeout_ms=busy_timeout),
         sampler=SamplerConfig(
@@ -81,5 +177,83 @@ def load_config(path: Path | str | None = None) -> AppConfig:
             udp_host=udp_host,
             udp_port=udp_port,
         ),
+        voice=VoiceConfig(
+            strategy=str(voice_data.get("strategy", "realtime")),
+            push_to_talk=PushToTalkConfig(
+                source=ptt_source,
+                key_binding=key_binding,
+                wheel_device=wheel_device,
+                wheel_button=wheel_button,
+                min_clip_ms=min_clip_ms,
+                max_clip_ms=max_clip_ms,
+                pre_roll_ms=pre_roll_ms,
+                tail_pad_ms=tail_pad_ms,
+            ),
+            audio=AudioConfig(
+                input_device=str(audio_data.get("input_device", "default")),
+                output_device=str(audio_data.get("output_device", "default")),
+                sample_rate_hz=sample_rate_hz,
+                channels=channels,
+                duck_game_audio=bool(audio_data.get("duck_game_audio", False)),
+            ),
+        ),
         log_level=log_level,
     )
+
+
+def update_ptt_config(
+    config_path: Path | str,
+    *,
+    key_binding: str | None = None,
+    wheel_device: str | None = None,
+    wheel_button: int | None = None,
+    source: str | None = None,
+) -> Path:
+    """Update voice.push_to_talk settings in a YAML config file, creating it if needed."""
+    path = Path(config_path)
+    suffix = path.suffix.lower()
+    if suffix not in {".yaml", ".yml"}:
+        raise ValueError(
+            f"Unsupported config format '{path.suffix}'; only YAML (.yaml/.yml) is supported"
+        )
+    if source is not None and source.lower() not in _VALID_PTT_SOURCES:
+        raise ValueError(
+            f"Invalid push_to_talk.source '{source}'; expected one of {sorted(_VALID_PTT_SOURCES)}"
+        )
+
+    data: dict[str, Any] = _parse_config_file(path) if path.exists() else {}
+    voice = data.setdefault("voice", {})
+    if not isinstance(voice, dict):
+        voice = {}
+        data["voice"] = voice
+    ptt = voice.setdefault("push_to_talk", {})
+    if not isinstance(ptt, dict):
+        ptt = {}
+        voice["push_to_talk"] = ptt
+
+    if source is not None:
+        ptt["source"] = source.lower()
+    elif "source" not in ptt:
+        ptt["source"] = "both"
+
+    if key_binding is not None:
+        ptt["key_binding"] = key_binding
+    elif "key_binding" not in ptt:
+        ptt["key_binding"] = "F9"
+
+    if wheel_device is not None:
+        ptt["wheel_device"] = wheel_device
+    if wheel_button is not None:
+        ptt["wheel_button"] = int(wheel_button)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        import yaml
+    except ImportError as exc:
+        raise RuntimeError("PyYAML is required to write YAML configuration files") from exc
+    path.write_text(
+        yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+
+    return path

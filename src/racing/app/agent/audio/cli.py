@@ -1,0 +1,163 @@
+"""CLI tool for Phase 3 V0 push-to-talk key/wheel binding, device listing, and clip capture."""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict
+import json
+from pathlib import Path
+import sys
+import time
+
+from racing.app.agent.audio.io import AudioFormat, Win32WaveInStream, list_input_devices, save_wav
+from racing.app.agent.audio.keyboard import KeyboardBackend, Win32KeyboardBackend
+from racing.app.agent.audio.ptt import CapturedClip, PushToTalk, bind_push_to_talk_key
+from racing.app.agent.audio.wheel import WheelBackend, Win32WheelBackend
+from racing.common.config import load_config
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="AI Race Engineer Push-to-Talk setup and V0 verification CLI."
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    bind_p = sub.add_parser("bind", help="Press a key or wheel button and save it to config")
+    bind_p.add_argument(
+        "--config",
+        type=Path,
+        required=True,
+        help="Target YAML config file to update (created if absent)",
+    )
+    bind_p.add_argument(
+        "--target",
+        default="keyboard",
+        choices=["keyboard", "wheel", "any"],
+        help="Which input type to capture",
+    )
+    bind_p.add_argument(
+        "--timeout",
+        type=float,
+        default=15.0,
+        help="Seconds to wait for a key or wheel button press",
+    )
+    bind_p.add_argument("--json", action="store_true", help="Output result as JSON")
+
+    dev_p = sub.add_parser("devices", help="List detected racing wheels and audio input devices")
+    dev_p.add_argument("--json", action="store_true", help="Output device list as JSON")
+
+    test_p = sub.add_parser("test", help="Run a live push-to-talk capture loop")
+    test_p.add_argument("--config", type=Path, default=None, help="Optional YAML config path")
+    test_p.add_argument("--save-wav", type=Path, default=None, help="Save last captured clip to WAV")
+    test_p.add_argument(
+        "--duration",
+        type=float,
+        default=0.0,
+        help="Run duration in seconds (0 = until Ctrl+C)",
+    )
+    return parser
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    keyboard_backend: KeyboardBackend | None = None,
+    wheel_backend: WheelBackend | None = None,
+) -> int:
+    args = _build_parser().parse_args(argv)
+
+    if args.command == "devices":
+        wb = wheel_backend or Win32WheelBackend()
+        wheels = [asdict(d) for d in wb.list_devices()]
+        audio_inputs = [asdict(d) for d in list_input_devices()]
+        if args.json:
+            print(json.dumps({"wheels": wheels, "audio_inputs": audio_inputs}, indent=2))
+            return 0
+        print(f"Racing wheels / controllers ({len(wheels)}):")
+        for w in wheels:
+            print(
+                f"  [{w['device_index']}] {w['name']} "
+                f"(guid={w['guid']}, usb={w['usb_id']}, buttons={w['num_buttons']})"
+            )
+        print(f"Audio input devices ({len(audio_inputs)}):")
+        for a in audio_inputs:
+            print(f"  [{a['index']}] {a['name']} (channels={a['channels']})")
+        return 0
+
+    if args.command == "bind":
+        try:
+            result = bind_push_to_talk_key(
+                args.config,
+                target=args.target,
+                timeout_s=args.timeout,
+                keyboard_backend=keyboard_backend,
+                wheel_backend=wheel_backend,
+                on_prompt=(lambda _msg: None) if args.json else print,
+            )
+        except (TimeoutError, ValueError, RuntimeError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+
+        if args.json:
+            payload = asdict(result)
+            payload["config_path"] = str(result.config_path) if result.config_path else None
+            print(json.dumps(payload, indent=2))
+        else:
+            if result.kind == "keyboard":
+                print(f"Bound keyboard key '{result.key_binding}' -> {result.config_path}")
+            else:
+                print(
+                    f"Bound wheel '{result.wheel_device_name}' ({result.wheel_device}) "
+                    f"button {result.wheel_button} -> {result.config_path}"
+                )
+        return 0
+
+    if args.command == "test":
+        cfg = load_config(args.config)
+        ptt_cfg = cfg.voice.push_to_talk
+        audio_cfg = cfg.voice.audio
+        fmt = AudioFormat(sample_rate_hz=audio_cfg.sample_rate_hz, channels=audio_cfg.channels)
+        stream = Win32WaveInStream(fmt, device=audio_cfg.input_device)
+
+        def on_press(src: str) -> None:
+            print(f"[PTT] Pressed ({src}) - recording...", flush=True)
+
+        def on_release(clip: CapturedClip) -> None:
+            print(
+                f"[PTT] Captured {clip.duration_ms:.0f}ms "
+                f"(held={clip.held_ms:.0f}ms, pre_roll={clip.pre_roll_ms:.0f}ms, "
+                f"tail_pad={clip.tail_pad_ms:.0f}ms, bytes={len(clip.pcm_bytes)})",
+                flush=True,
+            )
+            if args.save_wav is not None:
+                saved = save_wav(args.save_wav, clip.pcm_bytes, fmt)
+                print(f"[PTT] Saved WAV to {saved}", flush=True)
+
+        print(
+            f"Listening for PTT (source={ptt_cfg.source}, key={ptt_cfg.key_binding}, "
+            f"wheel={ptt_cfg.wheel_device}:{ptt_cfg.wheel_button}). Press Ctrl+C to stop."
+        )
+        ptt = PushToTalk(
+            ptt_cfg,
+            audio_stream=stream,
+            keyboard_backend=keyboard_backend,
+            wheel_backend=wheel_backend,
+            on_press=on_press,
+            on_release=on_release,
+        )
+        start = time.monotonic()
+        try:
+            with ptt:
+                while True:
+                    if args.duration > 0 and (time.monotonic() - start) >= args.duration:
+                        break
+                    time.sleep(0.05)
+        except KeyboardInterrupt:
+            pass
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
