@@ -1,0 +1,287 @@
+"""TurnBasedBackend implementing VoiceBackend over VoicePipeline, history, and compaction."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from typing import Any, Callable
+
+from racing.app.agent.audio.io import AudioIO
+from racing.app.agent.voice.base import Turn, VoiceBackend
+from racing.app.agent.voice.events import (
+    build_race_context_snapshot,
+    format_proactive_event_prompt,
+    is_silent_optional_turn,
+)
+from racing.app.agent.voice.turn_based.pipeline import VoicePipeline
+from racing.app.harness import Harness
+from racing.common.canonical import EventRecord
+from racing.common.config import TurnBasedConfig
+
+logger = logging.getLogger("racing.app.agent.voice.turn_based")
+
+
+class TurnBasedBackend(VoiceBackend):
+    """App-owned conversation VoiceBackend running STT -> streaming LLM -> TTS per turn."""
+
+    def __init__(
+        self,
+        pipeline: VoicePipeline,
+        harness: Harness,
+        audio_io: AudioIO,
+        *,
+        config: TurnBasedConfig | None = None,
+        provider_schema: str | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.pipeline = pipeline
+        self._harness = harness
+        self._audio_io = audio_io
+        self.config = config or TurnBasedConfig()
+        self.provider_schema = provider_schema or getattr(
+            pipeline.llm, "provider_schema", "canonical"
+        )
+        self._clock = clock
+
+        self._tools: list[dict[str, Any]] = []
+        self._system_prompt: str = ""
+        self._history: list[dict[str, Any]] = []
+        self._evicted_digest: list[str] = []
+        self._compaction_summary: str | None = None
+        self._pending_context: list[tuple[EventRecord, float]] = []
+        self.history: list[Turn] = []
+        self.compaction_count: int = 0
+
+        self._started: bool = False
+        self._stopped: bool = False
+        self._turn_lock = asyncio.Lock()
+        self._active_cancel_event: asyncio.Event | None = None
+        self._active_task: asyncio.Task[Turn] | None = None
+
+    @property
+    def conversation_messages(self) -> list[dict[str, Any]]:
+        """Return a copy of the transcript-only rolling conversation history."""
+        return [dict(m) for m in self._history]
+
+    @property
+    def pending_context_count(self) -> int:
+        """Number of buffered silent events currently waiting for the next driver turn."""
+        return len(self._pending_context)
+
+    @property
+    def compaction_summary(self) -> str | None:
+        """Latest compacted summary + live race state, if compaction has run."""
+        return self._compaction_summary
+
+    async def start(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
+        self._tools = list(tools)
+        self._system_prompt = system_prompt
+        self._started = True
+        self._stopped = False
+
+    def _prune_pending_context(self, now_s: float) -> None:
+        if not self._pending_context:
+            return
+        ttl_s = self.config.pending_context_ttl_s
+        kept: list[tuple[EventRecord, float]] = []
+        for ev, inserted_at in self._pending_context:
+            if ev.is_expired(now_s) or (now_s - inserted_at) > ttl_s:
+                continue
+            kept.append((ev, inserted_at))
+        self._pending_context = kept
+
+    def _drain_pending_context_prefix(self, now_s: float) -> str | None:
+        self._prune_pending_context(now_s)
+        if not self._pending_context:
+            return None
+        lines = [
+            f"- [{ev.type}] (lap={ev.lap}, critical={ev.critical}): {json.dumps(ev.payload, separators=(',', ':'))}"
+            for ev, _ in self._pending_context
+        ]
+        self._pending_context.clear()
+        return "[Silent background events since last turn]\n" + "\n".join(lines)
+
+    def _build_messages(self) -> list[dict[str, Any]]:
+        msgs: list[dict[str, Any]] = []
+        if self._system_prompt:
+            msgs.append({"role": "system", "content": self._system_prompt})
+        if self._compaction_summary:
+            msgs.append({"role": "system", "content": self._compaction_summary})
+        msgs.extend(dict(m) for m in self._history)
+        return msgs
+
+    def _history_char_count(self) -> int:
+        return sum(len(str(m.get("content", ""))) for m in self._history)
+
+    def _should_compact(self) -> bool:
+        return (
+            len(self._history) > self.config.max_history_turns * 2
+            or self._history_char_count() > self.config.max_history_chars
+        )
+
+    def _compact_history(self) -> None:
+        keep_msgs = self.config.keep_recent_turns * 2
+        evicted: list[dict[str, Any]] = []
+        if keep_msgs == 0:
+            evicted = list(self._history)
+            self._history = []
+        elif len(self._history) > keep_msgs:
+            evicted = self._history[:-keep_msgs]
+            self._history = self._history[-keep_msgs:]
+
+        while self._history_char_count() > self.config.max_history_chars and len(self._history) > 2:
+            evicted.append(self._history.pop(0))
+
+        for msg in evicted:
+            role = str(msg.get("role", "user")).capitalize()
+            content = " ".join(str(msg.get("content", "")).split())
+            if content:
+                if len(content) > 160:
+                    content = content[:157] + "..."
+                self._evicted_digest.append(f"{role}: {content}")
+        if len(self._evicted_digest) > 12:
+            self._evicted_digest = self._evicted_digest[-12:]
+
+        snapshot = build_race_context_snapshot(self._harness)
+        digest_text = " | ".join(self._evicted_digest) if self._evicted_digest else "(none)"
+        self._compaction_summary = (
+            "[Compacted earlier conversation and refreshed race context — do not repeat unless asked]\n"
+            f"Earlier turns: {digest_text}\n"
+            f"Live race snapshot: {json.dumps(snapshot, separators=(',', ':'))}"
+        )
+        self.compaction_count += 1
+        logger.info(
+            "Compacted turn-based history (#%d, kept_messages=%d, evicted=%d)",
+            self.compaction_count,
+            len(self._history),
+            len(evicted),
+        )
+
+    def _record_in_history(self, user_text: str | None, assistant_text: str | None) -> None:
+        if user_text:
+            self._history.append({"role": "user", "content": user_text})
+        if assistant_text:
+            self._history.append({"role": "assistant", "content": assistant_text})
+        if self._should_compact():
+            self._compact_history()
+
+    async def driver_turn(self, audio_clip: bytes) -> Turn:
+        if not self._started:
+            raise RuntimeError("TurnBasedBackend must be started before driver_turn")
+        async with self._turn_lock:
+            now_s = float(self._clock())
+            user_prefix = self._drain_pending_context_prefix(now_s)
+            messages = self._build_messages()
+            turn = Turn(audio_in=bytes(audio_clip))
+            cancel_evt = asyncio.Event()
+            self._active_cancel_event = cancel_evt
+            task = asyncio.create_task(
+                self.pipeline.run_turn(
+                    turn,
+                    messages=messages,
+                    tools=self._tools,
+                    user_prefix=user_prefix,
+                    cancel_event=cancel_evt,
+                )
+            )
+            self._active_task = task
+            try:
+                completed = await task
+            except asyncio.CancelledError:
+                turn.cancelled = True
+                completed = turn
+            finally:
+                if self._active_task is task:
+                    self._active_task = None
+                if self._active_cancel_event is cancel_evt:
+                    self._active_cancel_event = None
+
+            self.history.append(completed)
+            if not completed.cancelled and (completed.text_in or completed.text_out):
+                user_hist = (
+                    f"{user_prefix}\n{completed.text_in}"
+                    if (user_prefix and completed.text_in)
+                    else (completed.text_in or user_prefix)
+                )
+                self._record_in_history(user_hist, completed.text_out)
+            return completed
+
+    async def event_turn(self, event: EventRecord, *, respond: bool) -> Turn | None:
+        if not self._started:
+            raise RuntimeError("TurnBasedBackend must be started before event_turn")
+        now_s = float(self._clock())
+        if not respond:
+            self._prune_pending_context(now_s)
+            self._pending_context.append((event, now_s))
+            max_items = self.config.pending_context_max_items
+            if len(self._pending_context) > max_items:
+                self._pending_context = self._pending_context[-max_items:]
+            return None
+
+        async with self._turn_lock:
+            prompt_text = format_proactive_event_prompt(event, self._harness)
+            messages = self._build_messages()
+            turn = Turn(text_in=f"[event:{event.type}]")
+            cancel_evt = asyncio.Event()
+            self._active_cancel_event = cancel_evt
+            task = asyncio.create_task(
+                self.pipeline.run_turn(
+                    turn,
+                    messages=messages,
+                    tools=self._tools,
+                    user_prompt=prompt_text,
+                    cancel_event=cancel_evt,
+                )
+            )
+            self._active_task = task
+            try:
+                completed = await task
+            except asyncio.CancelledError:
+                turn.cancelled = True
+                completed = turn
+            finally:
+                if self._active_task is task:
+                    self._active_task = None
+                if self._active_cancel_event is cancel_evt:
+                    self._active_cancel_event = None
+
+            silent_optional = is_silent_optional_turn(completed)
+            if silent_optional:
+                completed.text_out = None
+            self.history.append(completed)
+            if not completed.cancelled and not silent_optional and completed.text_out:
+                self._record_in_history(completed.text_in, completed.text_out)
+            return completed
+
+    async def cancel(self) -> None:
+        if self._active_cancel_event is not None:
+            self._active_cancel_event.set()
+        self._audio_io.flush_output()
+        task = self._active_task
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await asyncio.wait_for(asyncio.shield(task), timeout=0.15)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                pass
+
+    async def stop(self) -> None:
+        self._stopped = True
+        self._started = False
+        await self.cancel()
+        for component in (
+            self.pipeline.stt,
+            self.pipeline.history_stt,
+            self.pipeline.llm,
+            self.pipeline.tts,
+        ):
+            if component is None:
+                continue
+            aclose = getattr(component, "aclose", None)
+            if callable(aclose):
+                try:
+                    await aclose()
+                except Exception:
+                    logger.debug("Error closing turn-based component %s", type(component).__name__, exc_info=True)

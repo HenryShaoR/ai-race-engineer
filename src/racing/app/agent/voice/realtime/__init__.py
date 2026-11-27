@@ -25,11 +25,13 @@ def build_realtime_backend(
     """Instantiate the configured RealtimeBackend for PTT or always-on mode."""
     ptt_enabled = not config.voice.push_to_talk.is_always_on
     provider = config.voice.realtime.provider.strip().lower()
+    api_key = config.voice.providers.get(provider).api_key
     if provider == "gemini":
         return GeminiLiveBackend(
             config.voice.realtime,
             harness,
             audio_io,
+            api_key=api_key,
             ptt_enabled=ptt_enabled,
             transport_factory=transport_factory,
         )
@@ -38,6 +40,7 @@ def build_realtime_backend(
             config.voice.realtime,
             harness,
             audio_io,
+            api_key=api_key,
             ptt_enabled=ptt_enabled,
             transport_factory=transport_factory,
         )

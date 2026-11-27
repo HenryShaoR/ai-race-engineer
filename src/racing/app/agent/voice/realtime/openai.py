@@ -29,18 +29,18 @@ class OpenAIRealtimeBackend(RealtimeBackend):
     def _build_ws_url_and_headers(self) -> tuple[str, dict[str, str]]:
         if self.config.endpoint:
             headers = (
-                {"Authorization": f"Bearer {self.config.api_key}"}
-                if self.config.api_key
+                {"Authorization": f"Bearer {self._api_key}"}
+                if self._api_key
                 else {}
             )
             return self.config.endpoint, headers
-        if not self.config.api_key:
+        if not self._api_key:
             raise RuntimeError(
-                "voice.realtime.openai.api_key is required in config.yaml for OpenAIRealtimeBackend"
+                "voice.providers.openai.api_key is required in config.yaml for OpenAIRealtimeBackend"
             )
         query = urlencode({"model": self.config.model})
         headers = {
-            "Authorization": f"Bearer {self.config.api_key}",
+            "Authorization": f"Bearer {self._api_key}",
         }
         return f"{self._DEFAULT_WS_BASE}?{query}", headers
 

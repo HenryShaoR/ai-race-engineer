@@ -92,6 +92,9 @@ class RaceEngineerAgent:
         cfg = getattr(self.backend, "config", None)
         if cfg is not None and hasattr(cfg, "provider") and hasattr(cfg, "model"):
             return kind, str(cfg.provider), str(cfg.model)
+        llm_cfg = getattr(cfg, "llm", None) if cfg is not None else None
+        if llm_cfg is not None and hasattr(llm_cfg, "provider") and hasattr(llm_cfg, "model"):
+            return kind, str(llm_cfg.provider), str(llm_cfg.model)
         provider = getattr(self.backend, "provider_schema", None) or type(self.backend).__name__
         return kind, str(provider), None
 

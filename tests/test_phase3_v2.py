@@ -32,7 +32,6 @@ from racing.common.canonical import EventRecord, Provenance
 from racing.common.config import (
     PushToTalkConfig,
     RealtimeConfig,
-    RealtimeProviderConfig,
     load_config,
 )
 from racing.common.db import apply_migrations, connect_db
@@ -218,7 +217,6 @@ class RealtimeConfigTests(unittest.TestCase):
         self.assertEqual(default_cfg.voice.realtime.provider, "gemini")
         self.assertEqual(default_cfg.voice.realtime.model, "gemini-3.8-live")
         self.assertEqual(default_cfg.voice.realtime.voice, "Orus")
-        self.assertEqual(default_cfg.voice.realtime.gemini.voice, "Orus")
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -251,31 +249,30 @@ class RealtimeConfigTests(unittest.TestCase):
                 self.assertEqual(loaded_o.voice.realtime.model, oai_model)
                 self.assertEqual(loaded_o.voice.realtime.provider, "openai")
 
-            # Both providers' keys/voices stored side-by-side; switching model switches active credentials
+            # Both providers' keys stored side-by-side under voice.providers; switching model switches active credentials
             cfg_path = tmp_path / "rt.yaml"
             cfg_path.write_text(
                 "voice:\n"
                 "  strategy: realtime\n"
+                "  providers:\n"
+                "    gemini:\n"
+                "      api_key: gm-key\n"
+                "    openai:\n"
+                "      api_key: sk-test\n"
                 "  push_to_talk:\n"
                 "    source: none\n"
                 "  realtime:\n"
                 "    model: gpt-realtime-2.1\n"
-                "    session_max_age_s: 300\n"
-                "    gemini:\n"
-                "      api_key: gm-key\n"
-                "      voice: Kore\n"
-                "    openai:\n"
-                "      api_key: sk-test\n"
-                "      voice: ash\n",
+                "    voice: ash\n"
+                "    session_max_age_s: 300\n",
                 encoding="utf-8",
             )
             cfg = load_config(cfg_path)
             self.assertEqual(cfg.voice.realtime.provider, "openai")
             self.assertEqual(cfg.voice.realtime.model, "gpt-realtime-2.1")
-            self.assertEqual(cfg.voice.realtime.api_key, "sk-test")
+            self.assertEqual(cfg.voice.providers.openai.api_key, "sk-test")
             self.assertEqual(cfg.voice.realtime.voice, "ash")
-            self.assertEqual(cfg.voice.realtime.gemini.api_key, "gm-key")
-            self.assertEqual(cfg.voice.realtime.gemini.voice, "Kore")
+            self.assertEqual(cfg.voice.providers.gemini.api_key, "gm-key")
             self.assertEqual(cfg.voice.realtime.session_max_age_s, 300.0)
 
             audio_io = AudioIO(
@@ -287,18 +284,21 @@ class RealtimeConfigTests(unittest.TestCase):
                 backend = build_realtime_backend(cfg, harness=harness, audio_io=audio_io)
                 self.assertIsInstance(backend, OpenAIRealtimeBackend)
                 self.assertFalse(backend.ptt_enabled)
+                self.assertEqual(backend._api_key, "sk-test")
 
                 cfg.voice.realtime.model = "gemini-3.8-live"
+                cfg.voice.realtime.voice = "Kore"
                 cfg.voice.push_to_talk.source = "both"
                 self.assertEqual(cfg.voice.realtime.provider, "gemini")
-                self.assertEqual(cfg.voice.realtime.api_key, "gm-key")
-                self.assertEqual(cfg.voice.realtime.voice, "Kore")
                 backend_ptt = build_realtime_backend(cfg, harness=harness, audio_io=audio_io)
                 self.assertIsInstance(backend_ptt, GeminiLiveBackend)
                 self.assertTrue(backend_ptt.ptt_enabled)
+                self.assertEqual(backend_ptt._api_key, "gm-key")
 
             for bad_yaml in (
                 "voice:\n  realtime:\n    provider: gemini\n    model: gemini-3.8-live\n",
+                "voice:\n  realtime:\n    gemini:\n      api_key: gm-key\n",
+                "voice:\n  realtime:\n    openai:\n      api_key: sk-test\n",
                 "voice:\n  realtime:\n    model: ''\n",
                 "voice:\n  realtime:\n    model: gpt-live-1.1\n",
                 "voice:\n  realtime:\n    model: gemini-unknown\n",
@@ -398,11 +398,12 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
                 backend = GeminiLiveBackend(
                     RealtimeConfig(
                         model="gemini-3.8-live",
+                        voice="Kore",
                         session_max_age_s=60.0,
-                        gemini=RealtimeProviderConfig(api_key="gm-key", voice="Kore"),
                     ),
                     harness,
                     audio_io,
+                    api_key="gm-key",
                     ptt_enabled=True,
                     transport_factory=_make_transport,
                     clock=clock,
@@ -506,12 +507,10 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
 
             with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
                 backend = GeminiLiveBackend(
-                    RealtimeConfig(
-                        model="gemini-3.8-live",
-                        gemini=RealtimeProviderConfig(api_key="gm-key"),
-                    ),
+                    RealtimeConfig(model="gemini-3.8-live"),
                     harness,
                     audio_io,
+                    api_key="gm-key",
                     ptt_enabled=False,
                     transport_factory=_make_transport,
                 )
@@ -589,12 +588,10 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
             )
             with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
                 backend = GeminiLiveBackend(
-                    RealtimeConfig(
-                        model="gemini-3.8-live",
-                        gemini=RealtimeProviderConfig(api_key="gm-key"),
-                    ),
+                    RealtimeConfig(model="gemini-3.8-live"),
                     harness,
                     audio_io,
+                    api_key="gm-key",
                     ptt_enabled=True,
                     transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
                 )
@@ -666,12 +663,10 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
             )
             with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
                 backend = GeminiLiveBackend(
-                    RealtimeConfig(
-                        model="gemini-3.8-live",
-                        gemini=RealtimeProviderConfig(api_key="gm-key", voice="Orus"),
-                    ),
+                    RealtimeConfig(model="gemini-3.8-live", voice="Orus"),
                     harness,
                     audio_io,
+                    api_key="gm-key",
                     ptt_enabled=True,
                     transport_factory=_make_transport,
                     clock=clock,
@@ -727,11 +722,12 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
                 backend = GeminiLiveBackend(
                     RealtimeConfig(
                         model="gemini-3.8-live",
+                        voice="Orus",
                         session_max_age_s=60.0,
-                        gemini=RealtimeProviderConfig(api_key="gm-key", voice="Orus"),
                     ),
                     harness,
                     audio_io,
+                    api_key="gm-key",
                     ptt_enabled=False,
                     transport_factory=_make_transport,
                     clock=clock,
@@ -797,12 +793,10 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
             )
             with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
                 backend = GeminiLiveBackend(
-                    RealtimeConfig(
-                        model="gemini-3.8-live",
-                        gemini=RealtimeProviderConfig(api_key="gm-key", voice="Orus"),
-                    ),
+                    RealtimeConfig(model="gemini-3.8-live", voice="Orus"),
                     harness,
                     audio_io,
+                    api_key="gm-key",
                     ptt_enabled=True,
                     transport_factory=_make_transport,
                     clock=clock,
@@ -902,11 +896,12 @@ class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
                 backend = OpenAIRealtimeBackend(
                     RealtimeConfig(
                         model="gpt-realtime",
+                        voice="alloy",
                         session_max_age_s=100.0,
-                        openai=RealtimeProviderConfig(api_key="sk-test", voice="alloy"),
                     ),
                     harness,
                     audio_io,
+                    api_key="sk-test",
                     ptt_enabled=True,
                     transport_factory=_make_transport,
                     clock=clock,
@@ -991,12 +986,10 @@ class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
 
             with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
                 backend = OpenAIRealtimeBackend(
-                    RealtimeConfig(
-                        model="gpt-realtime",
-                        openai=RealtimeProviderConfig(api_key="sk-test"),
-                    ),
+                    RealtimeConfig(model="gpt-realtime"),
                     harness,
                     audio_io,
+                    api_key="sk-test",
                     ptt_enabled=False,
                     transport_factory=_make_transport,
                 )

@@ -34,6 +34,10 @@ REALTIME_MODEL_TO_PROVIDER: dict[str, str] = {
 }
 _VALID_PTT_SOURCES = frozenset({"keyboard", "wheel", "both", "none"})
 _VALID_VOICE_STRATEGIES = frozenset({"realtime", "turn_based"})
+_VALID_STT_PROVIDERS = frozenset({"gemini", "openai", "local_whisper"})
+_VALID_LLM_PROVIDERS = frozenset({"gemini", "openai"})
+_VALID_TTS_PROVIDERS = frozenset({"gemini", "openai", "piper"})
+DEFAULT_TURN_BASED_LLM_MODEL = "gemini-2.5-flash"
 
 
 def derive_realtime_provider(model: str) -> str:
@@ -103,11 +107,28 @@ class AudioConfig:
 
 
 @dataclass
-class RealtimeProviderConfig:
-    """Per-provider API key and voice preference."""
+class ProviderCredentialsConfig:
+    """Shared API credentials and optional base URL override for a voice model provider."""
 
     api_key: str | None = None
-    voice: str | None = None
+    base_url: str | None = None
+
+
+@dataclass
+class VoiceProvidersConfig:
+    """Shared provider credentials used across realtime and turn-based backends."""
+
+    gemini: ProviderCredentialsConfig = field(default_factory=ProviderCredentialsConfig)
+    openai: ProviderCredentialsConfig = field(default_factory=ProviderCredentialsConfig)
+
+    def get(self, provider: str) -> ProviderCredentialsConfig:
+        """Return credentials config for 'gemini' or 'openai'."""
+        cleaned = provider.strip().lower()
+        if cleaned == "gemini":
+            return self.gemini
+        if cleaned == "openai":
+            return self.openai
+        raise ValueError(f"Unsupported voice provider: '{provider}'")
 
 
 @dataclass
@@ -115,32 +136,63 @@ class RealtimeConfig:
     """Realtime voice model transport configuration."""
 
     model: str = DEFAULT_REALTIME_MODEL
+    voice: str | None = None
     session_max_age_s: float = 540.0
     endpoint: str | None = None
-    gemini: RealtimeProviderConfig = field(
-        default_factory=lambda: RealtimeProviderConfig(voice=DEFAULT_GEMINI_VOICE)
-    )
-    openai: RealtimeProviderConfig = field(default_factory=RealtimeProviderConfig)
 
     @property
     def provider(self) -> str:
         """Derive active provider ('gemini' or 'openai') from model name."""
         return derive_realtime_provider(self.model)
 
-    @property
-    def active_provider_config(self) -> RealtimeProviderConfig:
-        """Return credentials/voice config for the active provider."""
-        return self.gemini if self.provider == "gemini" else self.openai
 
-    @property
-    def api_key(self) -> str | None:
-        """API key for the active provider derived from model."""
-        return self.active_provider_config.api_key
+@dataclass
+class TurnBasedSTTConfig:
+    """Speech-to-text stage configuration for TurnBasedBackend."""
 
-    @property
-    def voice(self) -> str | None:
-        """Preferred voice name for the active provider derived from model."""
-        return self.active_provider_config.voice
+    provider: str = "gemini"
+    model: str | None = None
+    language: str | None = None
+    endpoint: str | None = None
+
+
+@dataclass
+class TurnBasedLLMConfig:
+    """Streaming LLM stage configuration for TurnBasedBackend."""
+
+    provider: str = "gemini"
+    model: str = DEFAULT_TURN_BASED_LLM_MODEL
+    accepts_audio: bool = False
+    emits_audio: bool = False
+    temperature: float | None = None
+    max_output_tokens: int | None = None
+    endpoint: str | None = None
+
+
+@dataclass
+class TurnBasedTTSConfig:
+    """Text-to-speech stage configuration for TurnBasedBackend."""
+
+    provider: str = "gemini"
+    model: str | None = None
+    voice: str | None = None
+    endpoint: str | None = None
+
+
+@dataclass
+class TurnBasedConfig:
+    """Turn-based pipeline, context window, and compaction configuration."""
+
+    stt: TurnBasedSTTConfig | None = field(default_factory=TurnBasedSTTConfig)
+    history_stt: TurnBasedSTTConfig | None = None
+    llm: TurnBasedLLMConfig = field(default_factory=TurnBasedLLMConfig)
+    tts: TurnBasedTTSConfig | None = field(default_factory=TurnBasedTTSConfig)
+    max_history_turns: int = 12
+    max_history_chars: int = 12000
+    keep_recent_turns: int = 6
+    pending_context_max_items: int = 16
+    pending_context_ttl_s: float = 120.0
+    max_tool_rounds: int = 6
 
 
 @dataclass
@@ -148,8 +200,12 @@ class VoiceConfig:
     """Top-level voice agent configuration."""
 
     strategy: str = "realtime"
+    providers: VoiceProvidersConfig = field(default_factory=VoiceProvidersConfig)
     push_to_talk: PushToTalkConfig = field(default_factory=PushToTalkConfig)
-    realtime: RealtimeConfig = field(default_factory=RealtimeConfig)
+    realtime: RealtimeConfig = field(
+        default_factory=lambda: RealtimeConfig(voice=DEFAULT_GEMINI_VOICE)
+    )
+    turn_based: TurnBasedConfig = field(default_factory=TurnBasedConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
 
 
@@ -194,6 +250,32 @@ def _optional_int(value: Any) -> int | None:
     return int(value)
 
 
+def _optional_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    if isinstance(value, bool):
+        raise ValueError("Expected float or null, got bool")
+    return float(value)
+
+
+def _parse_stt_config(raw: Any, *, field_name: str) -> TurnBasedSTTConfig:
+    if not isinstance(raw, dict):
+        raise ValueError(f"{field_name} must be a mapping or null")
+    provider = str(raw.get("provider", "gemini")).strip().lower()
+    if provider not in _VALID_STT_PROVIDERS:
+        raise ValueError(
+            f"Invalid {field_name}.provider '{provider}'; expected one of {sorted(_VALID_STT_PROVIDERS)}"
+        )
+    return TurnBasedSTTConfig(
+        provider=provider,
+        model=_optional_str(raw.get("model")),
+        language=_optional_str(raw.get("language")),
+        endpoint=_optional_str(raw.get("endpoint")),
+    )
+
+
 def load_app_config() -> AppConfig:
     """Load configuration from the hardcoded centralised config.yaml (or defaults if absent)."""
     return load_config(CONFIG_PATH) if CONFIG_PATH.exists() else load_config()
@@ -224,6 +306,16 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     realtime_data = (
         voice_data.get("realtime", {})
         if isinstance(voice_data.get("realtime"), dict)
+        else {}
+    )
+    providers_data = (
+        voice_data.get("providers", {})
+        if isinstance(voice_data.get("providers"), dict)
+        else {}
+    )
+    turn_based_data = (
+        voice_data.get("turn_based", {})
+        if isinstance(voice_data.get("turn_based"), dict)
         else {}
     )
 
@@ -283,26 +375,154 @@ def load_config(path: Path | str | None = None) -> AppConfig:
         raise ValueError(
             "voice.realtime.provider is not used; provider is derived automatically from voice.realtime.model"
         )
+    if "gemini" in realtime_data or "openai" in realtime_data:
+        raise ValueError(
+            "voice.realtime.gemini and voice.realtime.openai are no longer supported; "
+            "move API keys to voice.providers.{gemini,openai}.api_key and voice to voice.realtime.voice"
+        )
     raw_rt_model = realtime_data.get("model")
     rt_model = (
         DEFAULT_REALTIME_MODEL
         if raw_rt_model is None
         else str(raw_rt_model).strip()
     )
-    derive_realtime_provider(rt_model)
+    rt_provider = derive_realtime_provider(rt_model)
+    if "voice" in realtime_data:
+        rt_voice = _optional_str(realtime_data.get("voice"))
+    else:
+        rt_voice = DEFAULT_GEMINI_VOICE if rt_provider == "gemini" else None
     rt_session_max_age_s = float(realtime_data.get("session_max_age_s", 540.0))
     if rt_session_max_age_s <= 0:
         raise ValueError("voice.realtime.session_max_age_s must be positive")
     rt_endpoint = _optional_str(realtime_data.get("endpoint"))
-    gemini_data = (
-        realtime_data.get("gemini", {})
-        if isinstance(realtime_data.get("gemini"), dict)
+
+    gem_prov_data = (
+        providers_data.get("gemini", {})
+        if isinstance(providers_data.get("gemini"), dict)
         else {}
     )
-    openai_data = (
-        realtime_data.get("openai", {})
-        if isinstance(realtime_data.get("openai"), dict)
+    oai_prov_data = (
+        providers_data.get("openai", {})
+        if isinstance(providers_data.get("openai"), dict)
         else {}
+    )
+    providers_cfg = VoiceProvidersConfig(
+        gemini=ProviderCredentialsConfig(
+            api_key=_optional_str(gem_prov_data.get("api_key")),
+            base_url=_optional_str(gem_prov_data.get("base_url")),
+        ),
+        openai=ProviderCredentialsConfig(
+            api_key=_optional_str(oai_prov_data.get("api_key")),
+            base_url=_optional_str(oai_prov_data.get("base_url")),
+        ),
+    )
+
+    if "stt" in turn_based_data:
+        raw_stt = turn_based_data.get("stt")
+        tb_stt = None if raw_stt is None else _parse_stt_config(raw_stt, field_name="voice.turn_based.stt")
+    else:
+        tb_stt = TurnBasedSTTConfig()
+
+    raw_hist_stt = turn_based_data.get("history_stt")
+    tb_history_stt = (
+        None
+        if raw_hist_stt is None
+        else _parse_stt_config(raw_hist_stt, field_name="voice.turn_based.history_stt")
+    )
+
+    llm_data = (
+        turn_based_data.get("llm", {})
+        if isinstance(turn_based_data.get("llm"), dict)
+        else {}
+    )
+    tb_llm_provider = str(llm_data.get("provider", "gemini")).strip().lower()
+    if tb_llm_provider not in _VALID_LLM_PROVIDERS:
+        raise ValueError(
+            f"Invalid voice.turn_based.llm.provider '{tb_llm_provider}'; "
+            f"expected one of {sorted(_VALID_LLM_PROVIDERS)}"
+        )
+    raw_tb_model = llm_data.get("model")
+    tb_llm_model = (
+        DEFAULT_TURN_BASED_LLM_MODEL
+        if raw_tb_model is None
+        else str(raw_tb_model).strip()
+    )
+    if not tb_llm_model:
+        raise ValueError("voice.turn_based.llm.model must not be empty")
+    tb_llm = TurnBasedLLMConfig(
+        provider=tb_llm_provider,
+        model=tb_llm_model,
+        accepts_audio=bool(llm_data.get("accepts_audio", False)),
+        emits_audio=bool(llm_data.get("emits_audio", False)),
+        temperature=_optional_float(llm_data.get("temperature")),
+        max_output_tokens=_optional_int(llm_data.get("max_output_tokens")),
+        endpoint=_optional_str(llm_data.get("endpoint")),
+    )
+    if tb_llm.max_output_tokens is not None and tb_llm.max_output_tokens <= 0:
+        raise ValueError("voice.turn_based.llm.max_output_tokens must be positive")
+
+    if "tts" in turn_based_data:
+        raw_tts = turn_based_data.get("tts")
+        if raw_tts is None:
+            tb_tts = None
+        else:
+            if not isinstance(raw_tts, dict):
+                raise ValueError("voice.turn_based.tts must be a mapping or null")
+            tts_provider = str(raw_tts.get("provider", "gemini")).strip().lower()
+            if tts_provider not in _VALID_TTS_PROVIDERS:
+                raise ValueError(
+                    f"Invalid voice.turn_based.tts.provider '{tts_provider}'; "
+                    f"expected one of {sorted(_VALID_TTS_PROVIDERS)}"
+                )
+            tb_tts = TurnBasedTTSConfig(
+                provider=tts_provider,
+                model=_optional_str(raw_tts.get("model")),
+                voice=_optional_str(raw_tts.get("voice")),
+                endpoint=_optional_str(raw_tts.get("endpoint")),
+            )
+    else:
+        tb_tts = TurnBasedTTSConfig()
+
+    if not tb_llm.accepts_audio and tb_stt is None:
+        raise ValueError(
+            "voice.turn_based.stt is required when voice.turn_based.llm.accepts_audio is false"
+        )
+    if not tb_llm.emits_audio and tb_tts is None:
+        raise ValueError(
+            "voice.turn_based.tts is required when voice.turn_based.llm.emits_audio is false"
+        )
+
+    max_history_turns = int(turn_based_data.get("max_history_turns", 12))
+    max_history_chars = int(turn_based_data.get("max_history_chars", 12000))
+    keep_recent_turns = int(turn_based_data.get("keep_recent_turns", 6))
+    pending_context_max_items = int(turn_based_data.get("pending_context_max_items", 16))
+    pending_context_ttl_s = float(turn_based_data.get("pending_context_ttl_s", 120.0))
+    max_tool_rounds = int(turn_based_data.get("max_tool_rounds", 6))
+
+    if max_history_turns < 1:
+        raise ValueError("voice.turn_based.max_history_turns must be >= 1")
+    if keep_recent_turns < 0 or keep_recent_turns > max_history_turns:
+        raise ValueError("voice.turn_based.keep_recent_turns must satisfy 0 <= keep_recent_turns <= max_history_turns")
+    if max_history_chars < 200:
+        raise ValueError("voice.turn_based.max_history_chars must be >= 200")
+    if pending_context_max_items < 1:
+        raise ValueError("voice.turn_based.pending_context_max_items must be >= 1")
+    if pending_context_ttl_s <= 0.0:
+        raise ValueError("voice.turn_based.pending_context_ttl_s must be positive")
+    if max_tool_rounds < 1:
+        raise ValueError("voice.turn_based.max_tool_rounds must be >= 1")
+
+    turn_based_cfg = TurnBasedConfig(
+        stt=tb_stt,
+        history_stt=tb_history_stt,
+        llm=tb_llm,
+        tts=tb_tts,
+        max_history_turns=max_history_turns,
+        max_history_chars=max_history_chars,
+        keep_recent_turns=keep_recent_turns,
+        pending_context_max_items=pending_context_max_items,
+        pending_context_ttl_s=pending_context_ttl_s,
+        max_tool_rounds=max_tool_rounds,
     )
 
     return AppConfig(
@@ -315,6 +535,7 @@ def load_config(path: Path | str | None = None) -> AppConfig:
         ),
         voice=VoiceConfig(
             strategy=voice_strategy,
+            providers=providers_cfg,
             push_to_talk=PushToTalkConfig(
                 source=ptt_source,
                 key_binding=key_binding,
@@ -332,17 +553,11 @@ def load_config(path: Path | str | None = None) -> AppConfig:
             ),
             realtime=RealtimeConfig(
                 model=rt_model,
+                voice=rt_voice,
                 session_max_age_s=rt_session_max_age_s,
                 endpoint=rt_endpoint,
-                gemini=RealtimeProviderConfig(
-                    api_key=_optional_str(gemini_data.get("api_key")),
-                    voice=_optional_str(gemini_data.get("voice")) or DEFAULT_GEMINI_VOICE,
-                ),
-                openai=RealtimeProviderConfig(
-                    api_key=_optional_str(openai_data.get("api_key")),
-                    voice=_optional_str(openai_data.get("voice")),
-                ),
             ),
+            turn_based=turn_based_cfg,
             audio=AudioConfig(
                 input_device=str(audio_data.get("input_device", "default")),
                 output_device=str(audio_data.get("output_device", "default")),

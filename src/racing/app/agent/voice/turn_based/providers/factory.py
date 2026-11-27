@@ -1,0 +1,163 @@
+"""Factory wiring AppConfig into TurnBasedBackend and concrete providers."""
+
+from __future__ import annotations
+
+from racing.app.agent.audio.io import AudioIO
+from racing.app.agent.voice.base import LLMClient, STT, TTS
+from racing.app.agent.voice.turn_based.backend import TurnBasedBackend
+from racing.app.agent.voice.turn_based.pipeline import VoicePipeline
+from racing.app.agent.voice.turn_based.providers.http import SessionFactory
+from racing.app.agent.voice.turn_based.providers.llm import (
+    GeminiLLMClient,
+    OpenAILLMClient,
+)
+from racing.app.agent.voice.turn_based.providers.stt import (
+    GeminiSTT,
+    LocalWhisperSTT,
+    OpenAISTT,
+)
+from racing.app.agent.voice.turn_based.providers.tts import (
+    GeminiTTS,
+    OpenAITTS,
+    PiperTTS,
+)
+from racing.app.harness import Harness
+from racing.common.config import (
+    AppConfig,
+    TurnBasedSTTConfig,
+    TurnBasedTTSConfig,
+    VoiceProvidersConfig,
+)
+
+
+def _build_stt(
+    cfg: TurnBasedSTTConfig | None,
+    providers: VoiceProvidersConfig,
+    *,
+    session_factory: SessionFactory | None = None,
+) -> STT | None:
+    if cfg is None:
+        return None
+    provider = cfg.provider.strip().lower()
+    if provider == "gemini":
+        creds = providers.gemini
+        return GeminiSTT(
+            api_key=creds.api_key,
+            model=cfg.model,
+            language=cfg.language,
+            base_url=creds.base_url,
+            endpoint=cfg.endpoint,
+            session_factory=session_factory,
+        )
+    if provider == "openai":
+        creds = providers.openai
+        return OpenAISTT(
+            api_key=creds.api_key,
+            model=cfg.model,
+            language=cfg.language,
+            base_url=creds.base_url,
+            endpoint=cfg.endpoint,
+            session_factory=session_factory,
+        )
+    if provider == "local_whisper":
+        return LocalWhisperSTT(model=cfg.model, language=cfg.language)
+    raise ValueError(f"Unsupported turn_based STT provider: '{cfg.provider}'")
+
+
+def _build_llm(
+    config: AppConfig,
+    *,
+    session_factory: SessionFactory | None = None,
+) -> LLMClient:
+    llm_cfg = config.voice.turn_based.llm
+    provider = llm_cfg.provider.strip().lower()
+    creds = config.voice.providers.get(provider)
+    if provider == "gemini":
+        return GeminiLLMClient(
+            api_key=creds.api_key,
+            model=llm_cfg.model,
+            temperature=llm_cfg.temperature,
+            max_output_tokens=llm_cfg.max_output_tokens,
+            base_url=creds.base_url,
+            endpoint=llm_cfg.endpoint,
+            session_factory=session_factory,
+        )
+    if provider == "openai":
+        return OpenAILLMClient(
+            api_key=creds.api_key,
+            model=llm_cfg.model,
+            temperature=llm_cfg.temperature,
+            max_output_tokens=llm_cfg.max_output_tokens,
+            base_url=creds.base_url,
+            endpoint=llm_cfg.endpoint,
+            session_factory=session_factory,
+        )
+    raise ValueError(f"Unsupported turn_based LLM provider: '{llm_cfg.provider}'")
+
+
+def _build_tts(
+    cfg: TurnBasedTTSConfig | None,
+    providers: VoiceProvidersConfig,
+    *,
+    session_factory: SessionFactory | None = None,
+) -> TTS | None:
+    if cfg is None:
+        return None
+    provider = cfg.provider.strip().lower()
+    if provider == "gemini":
+        creds = providers.gemini
+        return GeminiTTS(
+            api_key=creds.api_key,
+            model=cfg.model,
+            voice=cfg.voice,
+            base_url=creds.base_url,
+            endpoint=cfg.endpoint,
+            session_factory=session_factory,
+        )
+    if provider == "openai":
+        creds = providers.openai
+        return OpenAITTS(
+            api_key=creds.api_key,
+            model=cfg.model,
+            voice=cfg.voice,
+            base_url=creds.base_url,
+            endpoint=cfg.endpoint,
+            session_factory=session_factory,
+        )
+    if provider == "piper":
+        return PiperTTS(model=cfg.model, voice=cfg.voice)
+    raise ValueError(f"Unsupported turn_based TTS provider: '{cfg.provider}'")
+
+
+def build_turn_based_backend(
+    config: AppConfig,
+    *,
+    harness: Harness,
+    audio_io: AudioIO,
+    session_factory: SessionFactory | None = None,
+) -> TurnBasedBackend:
+    """Instantiate TurnBasedBackend and its configured STT, LLM, and TTS providers."""
+    tb_cfg = config.voice.turn_based
+    providers = config.voice.providers
+    stt = _build_stt(tb_cfg.stt, providers, session_factory=session_factory)
+    history_stt = _build_stt(tb_cfg.history_stt, providers, session_factory=session_factory)
+    llm = _build_llm(config, session_factory=session_factory)
+    tts = _build_tts(tb_cfg.tts, providers, session_factory=session_factory)
+
+    pipeline = VoicePipeline(
+        stt=stt,
+        llm=llm,
+        tts=tts,
+        audio_io=audio_io,
+        harness=harness,
+        history_stt=history_stt,
+        input_sample_rate_hz=audio_io.input_format.sample_rate_hz,
+        max_tool_rounds=tb_cfg.max_tool_rounds,
+    )
+    return TurnBasedBackend(
+        pipeline=pipeline,
+        harness=harness,
+        audio_io=audio_io,
+        config=tb_cfg,
+        clock=getattr(harness, "_clock", None) or __import__("time").time,
+    )

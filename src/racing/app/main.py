@@ -14,7 +14,7 @@ from typing import Any, Callable
 
 from racing.app.agent import RaceEngineerAgent
 from racing.app.agent.audio import AudioIO, CalloutLibrary, MemoryAudioOutputStream, PushToTalk
-from racing.app.agent.voice import FakeVoiceBackend, VoiceBackend, build_realtime_backend
+from racing.app.agent.voice import FakeVoiceBackend, VoiceBackend, build_voice_backend
 from racing.app.harness import LocalHarness
 from racing.app.harness.repositories.sqlite import SqliteRaceRepository
 from racing.common.canonical import EventRecord
@@ -317,15 +317,25 @@ def main(argv: list[str] | None = None) -> int:
         conn.close()
 
 
+def _describe_voice_backend(cfg: Any, *, fake: bool) -> tuple[str, str]:
+    if fake:
+        return "fake", "FakeVoiceBackend"
+    strategy = str(cfg.voice.strategy).strip().lower()
+    if strategy == "turn_based":
+        tb = cfg.voice.turn_based
+        stt_desc = tb.stt.provider if tb.stt is not None else "none"
+        tts_desc = tb.tts.provider if tb.tts is not None else "none"
+        return (
+            "turn_based",
+            f"stt={stt_desc}, llm={tb.llm.provider}/{tb.llm.model}, tts={tts_desc}",
+        )
+    return "realtime", f"{cfg.voice.realtime.provider}/{cfg.voice.realtime.model}"
+
+
 def _run_agent_command(cfg: Any, args: argparse.Namespace, harness: LocalHarness) -> int:
     callouts = CalloutLibrary(cfg.voice.audio.callouts_dir)
     missing_wavs = callouts.missing_wav_files()
-    mode = "fake" if args.fake else "realtime"
-    model_desc = (
-        "FakeVoiceBackend"
-        if args.fake
-        else f"{cfg.voice.realtime.provider}/{cfg.voice.realtime.model}"
-    )
+    mode, model_desc = _describe_voice_backend(cfg, fake=args.fake)
     logger.info(
         "Starting voice agent (mode=%s, backend=%s, db=%s, ptt_source=%s, key=%s, "
         "wheel_button=%s, input=%s, output=%s, rate=%dHz, log_level=%s)",
@@ -354,7 +364,7 @@ def _run_agent_command(cfg: Any, args: argparse.Namespace, harness: LocalHarness
         backend: VoiceBackend = FakeVoiceBackend(harness, audio_io)
     else:
         audio_io = AudioIO(cfg.voice.audio)
-        backend = build_realtime_backend(cfg, harness=harness, audio_io=audio_io)
+        backend = build_voice_backend(cfg, harness=harness, audio_io=audio_io)
 
     ptt = PushToTalk(cfg.voice.push_to_talk, audio_stream=audio_io.input_stream)
     agent = RaceEngineerAgent(

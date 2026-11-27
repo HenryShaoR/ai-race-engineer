@@ -36,7 +36,7 @@ from racing.app.agent.voice.realtime.transport import redact_ws_url
 from racing.app.harness import LocalHarness
 from racing.app.main import main as app_cli
 from racing.common.canonical import EventRecord, Provenance
-from racing.common.config import PushToTalkConfig, RealtimeConfig, RealtimeProviderConfig
+from racing.common.config import PushToTalkConfig, RealtimeConfig
 from racing.common.db import apply_migrations, connect_db
 from racing.devtools.inspect_db import inspect_database
 from racing.sampler.buffers.base import RawEvent
@@ -991,10 +991,10 @@ class AgentV4EndToEndTests(unittest.IsolatedAsyncioTestCase):
                     RealtimeConfig(
                         model="gemini-3.8-live",
                         session_max_age_s=60.0,
-                        gemini=RealtimeProviderConfig(api_key="AIza-test"),
                     ),
                     harness,
                     audio_io,
+                    api_key="AIza-test",
                     ptt_enabled=True,
                     transport_factory=_make_transport,
                     clock=clock,
@@ -1100,10 +1100,10 @@ class LoggingTests(unittest.IsolatedAsyncioTestCase):
                     RealtimeConfig(
                         model="gemini-3.8-live",
                         session_max_age_s=60.0,
-                        gemini=RealtimeProviderConfig(api_key=secret_key),
                     ),
                     harness,
                     audio_io,
+                    api_key=secret_key,
                     ptt_enabled=True,
                     transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
                     clock=clock,
@@ -1252,11 +1252,12 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                 backend = GeminiLiveBackend(
                     RealtimeConfig(
                         model="gemini-3.8-live",
+                        voice="Orus",
                         session_max_age_s=60.0,
-                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
                     ),
                     harness,
                     audio_io,
+                    api_key="AIza-test",
                     ptt_enabled=True,
                     transport_factory=_make_transport,
                     clock=clock,
@@ -1321,10 +1322,11 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                 backend = GeminiLiveBackend(
                     RealtimeConfig(
                         model="gemini-3.8-live",
-                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                        voice="Orus",
                     ),
                     harness,
                     audio_io,
+                    api_key="AIza-test",
                     ptt_enabled=True,
                     transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
                     clock=clock,
@@ -1450,10 +1452,11 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                 backend = GeminiLiveBackend(
                     RealtimeConfig(
                         model="gemini-3.8-live",
-                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                        voice="Orus",
                     ),
                     harness,
                     audio_io,
+                    api_key="AIza-test",
                     ptt_enabled=True,
                     transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
                     clock=clock,
@@ -1545,10 +1548,11 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                 backend = GeminiLiveBackend(
                     RealtimeConfig(
                         model="gemini-3.8-live",
-                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                        voice="Orus",
                     ),
                     harness,
                     audio_io,
+                    api_key="AIza-test",
                     ptt_enabled=True,
                     transport_factory=_make_transport,
                     clock=clock,
@@ -1656,10 +1660,11 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                 backend = GeminiLiveBackend(
                     RealtimeConfig(
                         model="gemini-3.8-live",
-                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                        voice="Orus",
                     ),
                     h26,
                     audio_io,
+                    api_key="AIza-test",
                     ptt_enabled=True,
                     transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
                     clock=clock,
@@ -1747,10 +1752,11 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                     backend = GeminiLiveBackend(
                         RealtimeConfig(
                             model="gemini-3.8-live",
-                            gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                            voice="Orus",
                         ),
                         h,
                         audio_io,
+                        api_key="AIza-test",
                         ptt_enabled=True,
                         transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
                         clock=clock,
@@ -1914,10 +1920,11 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                     backend = GeminiLiveBackend(
                         RealtimeConfig(
                             model="gemini-3.8-live",
-                            gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                            voice="Orus",
                         ),
                         h,
                         audio_io,
+                        api_key="AIza-test",
                         ptt_enabled=True,
                         transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
                         clock=clock,
@@ -2032,10 +2039,11 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
                 backend = GeminiLiveBackend(
                     RealtimeConfig(
                         model="gemini-3.8-live",
-                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                        voice="Orus",
                     ),
                     harness,
                     audio_io,
+                    api_key="AIza-test",
                     ptt_enabled=True,
                     transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
                     clock=clock,
@@ -2083,10 +2091,11 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
                 backend = GeminiLiveBackend(
                     RealtimeConfig(
                         model="gemini-3.8-live",
-                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                        voice="Orus",
                     ),
                     harness,
                     audio_io,
+                    api_key="AIza-test",
                     ptt_enabled=True,
                     transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
                     clock=clock,

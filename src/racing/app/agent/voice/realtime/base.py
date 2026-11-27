@@ -14,6 +14,16 @@ from typing import Any, Callable, Mapping
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import Turn, VoiceBackend
+from racing.app.agent.voice.events import (
+    build_race_context_snapshot,
+    compact_pit_context,
+    compact_race_finish_summary,
+    compact_tyre_summary,
+    format_proactive_event_prompt,
+    format_silent_event_text,
+    is_silence_only_text,
+    is_silent_optional_turn,
+)
 from racing.app.agent.voice.realtime.transport import (
     AiohttpWebSocketTransport,
     TransportFactory,
@@ -22,29 +32,11 @@ from racing.app.agent.voice.realtime.transport import (
 from racing.app.harness import Harness
 from racing.common.canonical import EventRecord, ToolResult
 from racing.common.config import RealtimeConfig
-from racing.common.laps import lap_completed_highlights
 
 logger = logging.getLogger("racing.app.agent.voice.realtime")
 
-_SILENCE_MARKERS = frozenset({"", "silent", "silence", "no response", "none"})
-_TAG_RE = re.compile(r"<[^>]+>")
-_OPTIONAL_EVENT_PREFIXES = ("[event:lap_completed]", "[event:position_changed]")
-
-
-def _is_silence_only_text(text: str | None) -> bool:
-    if text is None:
-        return True
-    stripped = _TAG_RE.sub("", text).strip().strip("[](){}.!?:;\"'").lower()
-    return stripped in _SILENCE_MARKERS
-
-
-def _is_silent_optional_turn(turn: Turn) -> bool:
-    return (
-        any((turn.text_in or "").startswith(prefix) for prefix in _OPTIONAL_EVENT_PREFIXES)
-        and not turn.audio_out
-        and not turn.tool_calls
-        and _is_silence_only_text(turn.text_out)
-    )
+_is_silence_only_text = is_silence_only_text
+_is_silent_optional_turn = is_silent_optional_turn
 
 
 @dataclass
@@ -96,12 +88,14 @@ class RealtimeBackend(VoiceBackend):
         harness: Harness,
         audio_io: AudioIO,
         *,
+        api_key: str | None = None,
         ptt_enabled: bool = True,
         transport_factory: TransportFactory | None = None,
         clock: Callable[[], float] = time.monotonic,
         setup_timeout_s: float = 10.0,
     ) -> None:
         self.config = config
+        self._api_key = api_key
         self._harness = harness
         self._audio_io = audio_io
         self._ptt_enabled = bool(ptt_enabled)
@@ -462,26 +456,7 @@ class RealtimeBackend(VoiceBackend):
 
     def _build_resync_summary(self) -> str:
         """Build compact session resync context strictly through Harness.call()."""
-        summary_res = self._harness.call("get_race_summary", {})
-        events_res = self._harness.call("get_recent_events", {"n": 5})
-        types_res = self._harness.call("get_event_types", {})
-        recent_turns = [
-            {
-                "lap": t.lap,
-                "kind": t.turn_kind,
-                "driver": t.text_in,
-                "engineer": t.text_out,
-            }
-            for t in self._harness.recent_conversation(limit=6)
-            if not t.cancelled
-        ]
-        payload = {
-            "session_resync": True,
-            "race_summary": summary_res.to_dict(),
-            "recent_events": events_res.to_dict(),
-            "subscriptions": types_res.to_dict(),
-            "recent_conversation": recent_turns,
-        }
+        payload = {"session_resync": True, **build_race_context_snapshot(self._harness)}
         return (
             "Session reconnected cleanly. Silent race state context for continuity "
             "(do not speak until asked): "
@@ -614,286 +589,24 @@ class RealtimeBackend(VoiceBackend):
             return await turn_future
 
     def _compact_race_finish_summary(self) -> dict[str, Any] | None:
-        res = self._harness.call("get_race_summary", {})
-        if not res.available or not isinstance(res.data, dict):
-            return None
-        sess = res.data.get("session") or {}
-        gaps = res.data.get("position_and_gaps") or {}
-        strategy = res.data.get("strategy") or {}
-        tyres = res.data.get("tyres") or {}
-        raw = {
-            "track": sess.get("track"),
-            "session_type": sess.get("session_type"),
-            "finishing_position": gaps.get("position"),
-            "current_lap": sess.get("current_lap"),
-            "total_laps": sess.get("total_laps"),
-            "gap_to_leader_s": gaps.get("gap_to_leader_s"),
-            "gap_ahead_s": gaps.get("gap_ahead_s"),
-            "gap_behind_s": gaps.get("gap_behind_s"),
-            "best_lap_time_ms": sess.get("best_lap_time_ms"),
-            "pit_stops": strategy.get("pit_stops"),
-            "tyre_compound": tyres.get("compound") if tyres.get("available") else None,
-        }
-        return {k: v for k, v in raw.items() if v is not None}
+        return compact_race_finish_summary(self._harness)
 
     def _compact_tyre_summary(self) -> dict[str, Any] | None:
-        res = self._harness.call("get_tyre_status", {})
-        if not res.available or not isinstance(res.data, dict):
-            return None
-        raw = {
-            "compound": res.data.get("compound"),
-            "age_laps": res.data.get("age_laps"),
-            "wear_summary": res.data.get("wear_summary"),
-        }
-        return {k: v for k, v in raw.items() if v is not None}
+        return compact_tyre_summary(self._harness)
 
     def _compact_pit_context(self) -> dict[str, Any] | None:
-        res = self._harness.call("get_race_summary", {})
-        if not res.available or not isinstance(res.data, dict):
-            return None
-        sess = res.data.get("session") or {}
-        gaps = res.data.get("position_and_gaps") or {}
-        tyres = res.data.get("tyres") or {}
-        fuel = res.data.get("fuel") or {}
-        strategy = res.data.get("strategy") or {}
-        conditions = res.data.get("conditions") or {}
-
-        curr_lap = sess.get("current_lap")
-        total_laps = sess.get("total_laps")
-        laps_remaining = (
-            max(0, int(total_laps) - int(curr_lap))
-            if (
-                isinstance(curr_lap, int)
-                and isinstance(total_laps, int)
-                and total_laps > 0
-            )
-            else None
-        )
-        session_section = {
-            k: v
-            for k, v in {
-                "current_lap": curr_lap,
-                "total_laps": total_laps,
-                "laps_remaining": laps_remaining,
-            }.items()
-            if v is not None
-        }
-        position_section = {
-            k: v
-            for k, v in {
-                "position": gaps.get("position"),
-                "gap_to_leader_s": gaps.get("gap_to_leader_s"),
-                "car_ahead": gaps.get("car_ahead"),
-                "gap_ahead_s": gaps.get("gap_ahead_s"),
-                "car_behind": gaps.get("car_behind"),
-                "gap_behind_s": gaps.get("gap_behind_s"),
-            }.items()
-            if v is not None
-        }
-        tyres_section = (
-            {
-                k: v
-                for k, v in {
-                    "compound": tyres.get("compound"),
-                    "age_laps": tyres.get("age_laps"),
-                    "wear_summary": tyres.get("wear_summary"),
-                }.items()
-                if v is not None
-            }
-            if tyres.get("available")
-            else {}
-        )
-        strategy_section = {
-            k: v
-            for k, v in {
-                "pit_stops": strategy.get("pit_stops"),
-                "estimated_tyre_laps_to_cliff": strategy.get("estimated_tyre_laps_to_cliff"),
-                "pit_needed_for_fuel": strategy.get("pit_needed_for_fuel"),
-                "fuel_remaining_laps": fuel.get("fuel_remaining_laps") if fuel.get("available") else None,
-                "fuel_margin_laps": fuel.get("margin_laps") if fuel.get("available") else None,
-                "wing_damage_fl_pct": strategy.get("wing_damage_fl_pct"),
-                "wing_damage_fr_pct": strategy.get("wing_damage_fr_pct"),
-                "safety_car": conditions.get("safety_car"),
-                "weather_condition": conditions.get("weather_condition"),
-                "rain_pct": conditions.get("rain_pct"),
-            }.items()
-            if v is not None
-        }
-        context = {
-            k: v
-            for k, v in {
-                "session": session_section,
-                "position": position_section,
-                "tyres": tyres_section,
-                "strategy": strategy_section,
-            }.items()
-            if v
-        }
-        return context or None
+        return compact_pit_context(self._harness)
 
     def _format_proactive_event_prompt(self, event: EventRecord) -> str:
-        header = (
-            "[PROACTIVE RADIO CALL — speak immediately to the driver over team radio "
-            "in 1-2 short radio sentences]"
-        )
-        ev_json = json.dumps(event.payload, separators=(",", ":"))
-        if event.type == "race_finished":
-            summary = self._compact_race_finish_summary()
-            summary_line = (
-                f" Summary: {json.dumps(summary, separators=(',', ':'))}"
-                if summary
-                else ""
-            )
-            return (
-                f"{header} Chequered flag! The race/session has finished (lap={event.lap}). "
-                "Announce the finish and finishing position, tailoring your tone to the result "
-                "(celebrate a win or podium, commend solid points, or encourage after a tough finish)."
-                f"{summary_line} Event: {ev_json}"
-            )
-        if event.type == "penalty_issued":
-            return (
-                f"{header} Penalty or warning issued on lap {event.lap}: {ev_json}. "
-                "Inform the driver clearly and concisely."
-            )
-        if event.type == "drs_state_changed":
-            native_code = str(event.payload.get("native_code") or "").upper()
-            if native_code in {"PMEN", "PMDI"}:
-                label = (
-                    "Partial Straight Mode enabled (restricted active aero)"
-                    if native_code == "PMEN"
-                    else "Partial Straight Mode ended (full Straight Mode restored)"
-                )
-                return (
-                    f"{header} Race control update (lap={event.lap}): {label}. "
-                    f"Inform the driver briefly using Straight Mode terminology. Event: {ev_json}"
-                )
-            if native_code in {"OVEN", "OVDI"}:
-                ov_state = "enabled" if native_code == "OVEN" else "disabled"
-                return (
-                    f"{header} Race control update (lap={event.lap}): Overtake Mode {ov_state}. "
-                    f"Inform the driver briefly. Event: {ev_json}"
-                )
-            enabled = event.payload.get("enabled")
-            state = "enabled" if enabled is True else ("disabled" if enabled is False else "changed")
-            return (
-                f"{header} Race control update (lap={event.lap}): DRS {state}. "
-                f"Inform the driver briefly. Event: {ev_json}"
-            )
-        if event.type == "tyre_wear_warning":
-            tyre_summary = self._compact_tyre_summary()
-            tyre_line = (
-                f" Tyres: {json.dumps(tyre_summary, separators=(',', ':'))}"
-                if tyre_summary
-                else ""
-            )
-            return (
-                f"{header} Tyre wear warning (lap={event.lap}): {ev_json}.{tyre_line} "
-                "Warn the driver concisely with key wear details."
-            )
-        if event.type == "weather_change":
-            return (
-                f"{header} Weather or track conditions changed (lap={event.lap}): {ev_json}. "
-                "Give a concise radio update on the weather direction."
-            )
-        if event.type == "pit_entry":
-            pit_ctx = self._compact_pit_context()
-            context_line = (
-                f" Context: {json.dumps(pit_ctx, separators=(',', ':'))}"
-                if pit_ctx
-                else ""
-            )
-            return (
-                f"{header} Player entered the pit lane (lap={event.lap}). "
-                "Acknowledge pit entry concisely and note relevant current tyres, position, "
-                "or remaining strategy context (e.g. laps remaining, damage, or fuel/tyre plan)."
-                f"{context_line} Event: {ev_json}"
-            )
-        if event.type == "pit_exit":
-            pit_ctx = self._compact_pit_context()
-            context_line = (
-                f" Context: {json.dumps(pit_ctx, separators=(',', ':'))}"
-                if pit_ctx
-                else ""
-            )
-            return (
-                f"{header} Player exited the pit lane (lap={event.lap}). "
-                "Update the driver concisely on: (1) fitted tyres (compound and fresh/age), "
-                "(2) rejoin position and cars ahead/behind, and (3) remaining race strategy "
-                "(laps remaining, pit stops done, tyre/fuel outlook to the finish)."
-                f"{context_line} Event: {ev_json}"
-            )
-        if event.type == "lap_completed":
-            highlights = lap_completed_highlights(event.payload)
-            lap_num = event.payload.get("lap_number", event.lap)
-            lap_time = event.payload.get("lap_time") or "unknown time"
-            delta_prev = event.payload.get("delta_to_prev_ms")
-            delta_text = (
-                f" Delta to previous lap: {float(delta_prev) / 1000.0:+.3f}s."
-                if delta_prev is not None
-                else ""
-            )
-            highlight_text = ", ".join(highlights) if highlights else "completed"
-            return (
-                f"{header} Lap {lap_num} completed in {lap_time}: {highlight_text}.{delta_text} "
-                f"Tell the driver in ONE short sentence. Event: {ev_json}"
-            )
-        if event.type == "position_changed":
-            prev_pos = event.payload.get("previous_position")
-            new_pos = event.payload.get("new_position")
-            delta = int(event.payload.get("delta") or 0)
-            if delta > 0:
-                change = f"GAINED {delta} place{'s' if delta != 1 else ''}"
-            elif delta < 0:
-                abs_d = abs(delta)
-                change = f"LOST {abs_d} place{'s' if abs_d != 1 else ''}"
-            else:
-                change = "changed position"
-            after_pit_stop = bool(event.payload.get("after_pit_stop"))
-            neighbour_parts: list[str] = []
-            ahead = event.payload.get("car_ahead")
-            if isinstance(ahead, dict) and ahead.get("driver_name"):
-                gap_s = ahead.get("gap_s")
-                gap_str = (
-                    f" (+{float(gap_s):.1f}s)"
-                    if isinstance(gap_s, (int, float)) and 0 < float(gap_s) < 30
-                    else ""
-                )
-                neighbour_parts.append(
-                    f"Car ahead: P{ahead.get('position')} {ahead['driver_name']}{gap_str}."
-                )
-            behind = event.payload.get("car_behind")
-            if isinstance(behind, dict) and behind.get("driver_name"):
-                gap_s = behind.get("gap_s")
-                gap_str = (
-                    f" (-{float(gap_s):.1f}s)"
-                    if isinstance(gap_s, (int, float)) and 0 < float(gap_s) < 30
-                    else ""
-                )
-                neighbour_parts.append(
-                    f"Car behind: P{behind.get('position')} {behind['driver_name']}{gap_str}."
-                )
-            neighbours = " ".join(neighbour_parts)
-            pit_suffix = " after the pit stop" if after_pit_stop else ""
-            neighbour_section = f"{neighbours} " if neighbours else ""
-            return (
-                f"{header} Position update (lap={event.lap}): the driver {change}: "
-                f"P{prev_pos} \u2192 P{new_pos}{pit_suffix}. {neighbour_section}"
-                "Confirm the new position and how many places were gained or lost in ONE short sentence. "
-                f"Never say there was no position change. Event: {ev_json}"
-            )
-        return (
-            f"{header} Race event [{event.type}] (lap={event.lap}, critical={event.critical}): "
-            f"{ev_json}"
-        )
+        return format_proactive_event_prompt(event, self._harness)
 
     async def event_turn(self, event: EventRecord, *, respond: bool) -> Turn | None:
         """Inject a telemetry event silently or prompt the model to announce it."""
         if not self._started:
             raise RuntimeError("RealtimeBackend must be started before event_turn")
         if not respond:
-            text = f"Race event [{event.type}] (lap={event.lap}, critical={event.critical}): {json.dumps(event.payload)}"
             await self._maybe_resync()
-            silent_text = f"[Silent background update — do not announce or respond to this] {text}"
+            silent_text = format_silent_event_text(event)
             logger.debug("Injecting silent event context [%s]", event.type)
             await self._inject_context_text(silent_text, respond=False)
             return None

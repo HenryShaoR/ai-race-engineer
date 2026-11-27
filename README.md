@@ -78,9 +78,9 @@ python -m racing.app.agent.audio.cli bind --target wheel
 python -m racing.app.agent.audio.cli test --save-wav tmp/ptt_test.wav
 ```
 
-### 6. Run the Realtime Voice Engineer Agent (Phase 3 V2–V4)
+### 6. Run the Voice Engineer Agent (Phase 3 V2–V5)
 
-Runs with `config.yaml` in either push-to-talk (`source: keyboard | wheel | both`, server VAD disabled with manual turn boundaries) or always-on no-PTT mode (`source: none`, server VAD enabled), wiring `EventFeed` through `EventPolicy` (fixed WAV callouts, proactive LLM alerts, silent context injection, dedup/cooldown/burst throttling) and `TurnScheduler`:
+Runs with `config.yaml` using either `strategy: realtime` (WebSocket speech-to-speech in PTT or always-on `source: none` mode) or `strategy: turn_based` (PTT `STT -> streaming LLM with tool calling -> sentence-chunked TTS` pipeline), wiring `EventFeed` through `EventPolicy` (fixed WAV callouts, proactive LLM alerts, silent context injection, dedup/cooldown/burst throttling) and `TurnScheduler`:
 
 ```powershell
 python -m racing.app.main agent
@@ -90,7 +90,7 @@ python -m racing.app.main --replay data/capture.rec agent --fake --duration 2
 
 ## Configuration
 
-Copy [`config.example.yaml`](config.example.yaml) to `config.yaml` (gitignored). All CLIs (`racing.sampler.main`, `racing.app.main`, `racing.app.agent.audio.cli`) always read and update the centralised `config.yaml` at the repository root (falling back to built-in defaults if `config.yaml` is absent). All settings (`db.*`, `sampler.*`, `voice.*`, `log_level`) come from `config.yaml` or built-in defaults with no CLI or environment variable overrides. See [`config.example.yaml`](config.example.yaml) for the full schema and all valid options:
+Copy [`config.example.yaml`](config.example.yaml) to `config.yaml`. All CLIs (`racing.sampler.main`, `racing.app.main`, `racing.app.agent.audio.cli`) always read and update the centralised `config.yaml` at the repository root (falling back to built-in defaults if `config.yaml` is absent). All settings (`db.*`, `sampler.*`, `voice.*`, `log_level`) come from `config.yaml` or built-in defaults with no CLI or environment variable overrides. See [`config.example.yaml`](config.example.yaml) for the full schema and all valid options:
 
 ```yaml
 log_level: INFO
@@ -102,19 +102,57 @@ sampler:
   udp_host: 127.0.0.1
   udp_port: 20777
 voice:
-  strategy: realtime
+  strategy: realtime  # realtime | turn_based
+  providers:
+    gemini:
+      api_key: null
+    openai:
+      api_key: null
   push_to_talk:
     source: both  # keyboard | wheel | both | none (always-on, realtime strategy only)
     key_binding: F9
   realtime:
     model: gemini-3.8-live  # derives provider (gemini-* or gpt-realtime-*)
-    gemini:
-      api_key: null
-      voice: Orus
-    openai:
-      api_key: null
-      voice: null
+    voice: Orus
+  turn_based:
+    stt: { provider: gemini, model: gemini-3.5-transcribe }
+    history_stt: null
+    llm: { provider: gemini, model: gemini-3.8-flash-lite, accepts_audio: false, emits_audio: false }
+    tts: { provider: gemini, model: gemini-3.8-flash-lite-tts, voice: Orus }
 ```
+
+### Supported Realtime / Live Models (`voice.realtime.model`)
+
+| Provider | Models |
+|---|---|
+| `gemini` | `gemini-3.8-live`, `gemini-3.1-flash-live-preview` |
+| `openai` | `gpt-realtime-2.1`, `gpt-realtime-2.1-mini`, `gpt-realtime-2`,`gpt-realtime-1.5` |
+
+### Supported Turn-Based Models (STT / LLM / TTS)
+
+#### STT (`voice.turn_based.stt` / `history_stt`)
+
+| Provider | Models |
+|---|---|
+| `gemini` | `gemini-3.5-transcribe`, `gemini-3.5-transcribe-live` |
+| `openai` | `gpt-transcribe`, `gpt-live-transcribe` |
+| `local_whisper` | `tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo` |
+
+#### LLM (`voice.turn_based.llm`)
+
+| Provider | Audio Capabilities | `accepts_audio` / `emits_audio` | Models |
+|---|---|---|---|
+| `gemini` | Audio-in / text-out | `true` / `false` | `gemini-4-carbon`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.1-pro`, `gemini-3-flash-preview` |
+| `openai` | Text-only | `false` / `false` | `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6-sol`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5`, `gpt-5.5-pro`, `gpt-5.4`, `gpt-5.4-pro`, `gpt-5.4-mini`, `gpt-5.2`, `gpt-5.2-pro` |
+| `openai` | Audio-in / audio-out | `true` / `true` | `gpt-audio-1.5` |
+
+#### TTS (`voice.turn_based.tts`)
+
+| Provider | Models |
+|---|---|
+| `gemini` | `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts` |
+| `openai` | deprecated |
+| `piper` | Path to a local `.onnx` voice model |
 
 ## Project Structure
 
