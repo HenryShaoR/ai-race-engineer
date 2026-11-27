@@ -447,7 +447,7 @@ class EventPolicyTests(unittest.TestCase):
         clock = _FakeClock(100.0)
         policy = EventPolicy(clock=clock)
 
-        # pit_entry speaks proactively
+        # pit_entry is silent context only (driver knows they are boxing)
         pit_in = _event(
             "pit_entry",
             lap=10,
@@ -456,7 +456,9 @@ class EventPolicyTests(unittest.TestCase):
             dedupe_key="pit_entry:1:10",
             payload={"lap": 10, "position": 4},
         )
-        self.assertEqual(policy.decide(pit_in).action, EventAction.INJECT_AND_RESPOND)
+        d_pit_in = policy.decide(pit_in)
+        self.assertEqual(d_pit_in.action, EventAction.INJECT_SILENT)
+        self.assertEqual(d_pit_in.reason, "silent_event_type")
 
         # pit_exit speaks proactively too (20s later)
         clock.advance(20.0)

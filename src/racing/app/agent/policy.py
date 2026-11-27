@@ -47,12 +47,11 @@ DEFAULT_LLM_RESPOND_TYPES: frozenset[str] = frozenset(
         "drs_state_changed",
         "lap_completed",
         "position_changed",
-        "pit_entry",
         "pit_exit",
     }
 )
 
-DEFAULT_SILENT_TYPES: frozenset[str] = frozenset({"flashback"})
+DEFAULT_SILENT_TYPES: frozenset[str] = frozenset({"flashback", "pit_entry"})
 
 PAIRED_CLEAR_TYPES: dict[str, frozenset[str]] = {
     "green_flag": frozenset({"yellow_flag", "red_flag", "safety_car"}),
