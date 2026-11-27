@@ -602,6 +602,105 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
                     await backend.start(harness.list_tools("gemini"), "sys")
                 self.assertIn("before session setup completed", str(ctx.exception))
 
+    async def test_gemini_inactivity_close_stays_idle_then_auto_reconnects_on_next_turn(self) -> None:
+        now_s = 120.0
+        clock = _FakeClock(50.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "gemini_inactivity.db"
+            _seed_v2_race_db(db_path, now_s=now_s)
+
+            class _InactivityTransport(_FakeWebSocketTransport):
+                def __init__(self, on_send=None) -> None:
+                    super().__init__(on_send=on_send)
+                    self._pending_exc: Exception | None = None
+
+                def push_error(self, exc: Exception) -> None:
+                    self._pending_exc = exc
+                    self._incoming.put_nowait(None)
+
+                async def receive_json(self) -> dict[str, object] | None:
+                    res = await super().receive_json()
+                    if res is None and self._pending_exc is not None:
+                        exc = self._pending_exc
+                        self._pending_exc = None
+                        self._connected = False
+                        raise exc
+                    return res
+
+            transports: list[_InactivityTransport] = []
+            pcm_out_24k = synthesize_tone_pcm(40, sample_rate_hz=24000)
+
+            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                if "setup" in msg:
+                    ws.push_incoming({"setupComplete": {}})
+                elif "realtimeInput" in msg and "activityEnd" in msg["realtimeInput"]:
+                    clock.advance(0.02)
+                    ws.push_incoming(
+                        {
+                            "serverContent": {
+                                "inputTranscription": {"text": "radio check"},
+                                "outputTranscription": {"text": "Loud and clear."},
+                                "modelTurn": {
+                                    "parts": [
+                                        {
+                                            "inlineData": {
+                                                "mimeType": "audio/pcm;rate=24000",
+                                                "data": base64.b64encode(pcm_out_24k).decode("ascii"),
+                                            }
+                                        }
+                                    ]
+                                },
+                                "turnComplete": True,
+                            }
+                        }
+                    )
+
+            def _make_transport() -> _InactivityTransport:
+                ws = _InactivityTransport(on_send=_on_send)
+                transports.append(ws)
+                return ws
+
+            audio_io = AudioIO(
+                input_stream=_FakeAudioInputStream(),
+                output_stream=MemoryAudioOutputStream(),
+            )
+            with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
+                backend = GeminiLiveBackend(
+                    RealtimeConfig(
+                        model="gemini-3.8-live",
+                        gemini=RealtimeProviderConfig(api_key="gm-key", voice="Orus"),
+                    ),
+                    harness,
+                    audio_io,
+                    ptt_enabled=True,
+                    transport_factory=_make_transport,
+                    clock=clock,
+                )
+                agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
+                async with agent:
+                    # Peer closes socket due to client inactivity after setup succeeded
+                    transports[0].push_error(
+                        RuntimeError(
+                            "WebSocket closed by peer (code=1008, reason=Session closed due to client inactivity.)"
+                        )
+                    )
+                    await asyncio.sleep(0.02)
+
+                    # Idle polling in PTT mode stays disconnected without burn-reconnecting in a loop
+                    self.assertFalse(await backend.maybe_resync())
+                    self.assertEqual(len(transports), 1)
+                    self.assertEqual(backend.resync_count, 0)
+
+                    # Next driver clip auto-reconnects, injects resync summary, and completes cleanly
+                    turn = await agent.on_driver_clip(synthesize_tone_pcm(60, sample_rate_hz=16000))
+                    self.assertFalse(turn.cancelled)
+                    self.assertEqual(turn.text_out, "Loud and clear.")
+                    self.assertEqual(backend.resync_count, 1)
+                    self.assertEqual(len(transports), 2)
+                    resync_msgs = [m for m in transports[1].sent if "clientContent" in m]
+                    self.assertTrue(resync_msgs)
+                    self.assertIn("Silverstone", json.dumps(resync_msgs[0]))
+
 
 class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_openai_ptt_mode_tools_resampling_cancel_and_resync(self) -> None:

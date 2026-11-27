@@ -47,6 +47,7 @@ class RaceEngineerAgent:
         self._started = False
         self._stop_requested = False
         self._recorded_turn_ids: set[int] = set()
+        self._prewarm_task: asyncio.Task[None] | None = None
         resolved_clock: Callable[[], float] = clock or getattr(harness, "_clock", None) or time.time
         self._clock = resolved_clock
         self.policy = policy or EventPolicy(clock=resolved_clock)
@@ -217,6 +218,13 @@ class RaceEngineerAgent:
             self.policy.dropped_throttled,
         )
         self._stop_requested = True
+        if self._prewarm_task is not None and not self._prewarm_task.done():
+            self._prewarm_task.cancel()
+            try:
+                await self._prewarm_task
+            except asyncio.CancelledError:
+                pass
+        self._prewarm_task = None
         if self.ptt is not None:
             self.ptt.stop()
         await self.scheduler.stop()
@@ -290,6 +298,9 @@ class RaceEngineerAgent:
                     barge_in_event.clear()
                     logger.debug("Agent handling PTT barge-in press")
                     await self.scheduler.on_ptt_press()
+                    prewarm = getattr(self.backend, "prewarm_connection", None)
+                    if callable(prewarm) and (self._prewarm_task is None or self._prewarm_task.done()):
+                        self._prewarm_task = asyncio.create_task(prewarm())
 
                 while not audio_queue.empty():
                     chunk = audio_queue.get_nowait()

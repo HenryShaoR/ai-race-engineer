@@ -98,10 +98,14 @@ class RealtimeBackend(VoiceBackend):
         self._setup_completed: bool = False
         self._session_started_at: float = 0.0
         self._resync_needed: bool = False
+        self._idle_disconnected: bool = False
         self._resync_count: int = 0
+        self._next_reconnect_at: float = 0.0
+        self._reconnect_backoff_s: float = 1.0
         self._stopped: bool = False
         self._started: bool = False
 
+        self._connect_lock = asyncio.Lock()
         self._turn_lock = asyncio.Lock()
         self._active_turn: _TurnAccumulator | None = None
         self._on_turn_complete: Callable[[Turn], None] | None = None
@@ -278,22 +282,50 @@ class RealtimeBackend(VoiceBackend):
         if not acc.is_explicit and self._on_turn_complete is not None:
             self._on_turn_complete(turn)
 
+    @staticmethod
+    def _is_inactivity_close(exc: BaseException) -> bool:
+        return "inactivity" in str(exc).lower()
+
     async def _receive_loop(self, transport: WebSocketTransport) -> None:
         try:
             while not self._stopped and transport.connected:
                 msg = await transport.receive_json()
                 if msg is None:
+                    if self._setup_completed and not self._stopped:
+                        logger.info("Realtime WebSocket closed by peer while active; marking for reconnect")
+                        if self._ptt_enabled:
+                            self._idle_disconnected = True
+                        else:
+                            self._resync_needed = True
                     break
                 await self._handle_server_message(msg)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.exception("Realtime receive loop failed")
-            self._mark_setup_complete(error=exc)
-            acc = self._active_turn
-            self._active_turn = None
-            if acc is not None and acc.future is not None and not acc.future.done():
-                acc.future.set_exception(exc)
+            if self._setup_completed and not self._stopped:
+                if self._ptt_enabled and self._is_inactivity_close(exc):
+                    logger.info(
+                        "Realtime session closed due to client inactivity; will reconnect automatically on next turn"
+                    )
+                    self._idle_disconnected = True
+                else:
+                    logger.warning("Realtime WebSocket disconnected (%s); marking session for reconnect", exc)
+                    self._resync_needed = True
+                acc = self._active_turn
+                self._active_turn = None
+                if acc is not None:
+                    acc.cancelled = True
+                    turn = acc.to_turn(self._clock())
+                    self.history.append(turn)
+                    if acc.future is not None and not acc.future.done():
+                        acc.future.set_exception(exc)
+            else:
+                logger.exception("Realtime receive loop failed")
+                self._mark_setup_complete(error=exc)
+                acc = self._active_turn
+                self._active_turn = None
+                if acc is not None and acc.future is not None and not acc.future.done():
+                    acc.future.set_exception(exc)
         finally:
             logger.debug("Realtime receive loop exited")
             if not self._setup_completed and self._setup_error is None:
@@ -348,6 +380,10 @@ class RealtimeBackend(VoiceBackend):
             await asyncio.wait_for(self._setup_evt.wait(), timeout=self._setup_timeout_s)
             if self._setup_error is not None:
                 raise self._setup_error
+            self._idle_disconnected = False
+            self._resync_needed = False
+            self._next_reconnect_at = 0.0
+            self._reconnect_backoff_s = 1.0
             logger.info("Realtime session ready (provider=%s, model=%s)", self.config.provider, self.config.model)
         except Exception:
             logger.exception("Realtime session setup failed/timed out")
@@ -382,35 +418,70 @@ class RealtimeBackend(VoiceBackend):
             + json.dumps(payload, separators=(",", ":"))
         )
 
-    async def resync_session(self) -> None:
-        """Close the aging WebSocket session, open a fresh one, and inject compact race context."""
-        logger.info(
-            "Resyncing realtime session (age=%.1fs, go_away=%s, resync_count=%d)",
-            self.session_age_s,
-            self._resync_needed,
-            self._resync_count,
+    def _needs_reconnect(self) -> bool:
+        return (
+            self._transport is None
+            or not self._transport.connected
+            or self._idle_disconnected
+            or self._resync_needed
+            or self.session_age_s >= self.config.session_max_age_s
         )
-        await self._close_transport()
-        await self._open_session()
-        summary = self._build_resync_summary()
-        await self._inject_context_text(summary, respond=False)
-        self._resync_count += 1
-        logger.info("Realtime session resynced cleanly (#%d)", self._resync_count)
+
+    async def resync_session(self, *, force: bool = True) -> None:
+        """Close the aging/disconnected WebSocket session, open a fresh one, and inject compact race context."""
+        async with self._connect_lock:
+            if not force and not self._needs_reconnect():
+                return
+            logger.info(
+                "Resyncing realtime session (age=%.1fs, go_away=%s, idle_disconnected=%s, resync_count=%d)",
+                self.session_age_s,
+                self._resync_needed,
+                self._idle_disconnected,
+                self._resync_count,
+            )
+            try:
+                await self._close_transport()
+                await self._open_session()
+                summary = self._build_resync_summary()
+                await self._inject_context_text(summary, respond=False)
+                self._resync_count += 1
+                logger.info("Realtime session resynced cleanly (#%d)", self._resync_count)
+            except Exception:
+                self._next_reconnect_at = self._clock() + self._reconnect_backoff_s
+                self._reconnect_backoff_s = min(self._reconnect_backoff_s * 2.0, 10.0)
+                raise
 
     async def _maybe_resync(self) -> None:
         if not self._started or self._active_turn is not None:
             return
-        if self._resync_needed or self.session_age_s >= self.config.session_max_age_s:
-            await self.resync_session()
+        if self._needs_reconnect():
+            await self.resync_session(force=False)
 
     async def maybe_resync(self) -> bool:
         """Resync the session if aging/goAway-flagged while idle; return True if resynced."""
         if not self._started or self._active_turn is not None:
             return False
-        if self._resync_needed or self.session_age_s >= self.config.session_max_age_s:
-            await self.resync_session()
-            return True
+        if self._idle_disconnected and self._ptt_enabled:
+            return False
+        if self._needs_reconnect():
+            if self._clock() < self._next_reconnect_at:
+                return False
+            try:
+                await self.resync_session(force=False)
+                return True
+            except Exception as exc:
+                logger.warning("Idle session reconnect failed (backoff %.1fs): %s", self._reconnect_backoff_s, exc)
+                return False
         return False
+
+    async def prewarm_connection(self) -> None:
+        """Reconnect in the background on PTT press if the idle session was closed by the peer."""
+        if not self._started or not self._needs_reconnect():
+            return
+        try:
+            await self.resync_session(force=False)
+        except Exception as exc:
+            logger.warning("Pre-warm reconnect failed; will retry on turn submit: %s", exc)
 
     def _prepare_input_pcm(self, pcm_bytes: bytes, src_rate_hz: int) -> bytes:
         if not pcm_bytes or src_rate_hz == self.input_sample_rate_hz:
