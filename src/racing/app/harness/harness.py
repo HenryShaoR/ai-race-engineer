@@ -70,6 +70,10 @@ class Harness(ABC):
         """Return recent persisted conversation turns in chronological order."""
         return []
 
+    def active_game_id(self) -> str | None:
+        """Return the game_id of the active telemetry session, if known."""
+        return None
+
 
 class LocalHarness(Harness):
     """In-process Harness backed by repositories, services, ToolRegistry, and EventFeed."""
@@ -344,3 +348,7 @@ class LocalHarness(Harness):
             sess = self._race_repo.active_session()
             resolved_sid = sess.id if sess is not None else None
         return self._conv_repo.list_recent(limit=limit, session_id=resolved_sid)
+
+    def active_game_id(self) -> str | None:
+        sess = self._race_repo.active_session()
+        return sess.game_id if sess is not None else None

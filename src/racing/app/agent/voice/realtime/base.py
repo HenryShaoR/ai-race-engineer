@@ -647,10 +647,27 @@ class RealtimeBackend(VoiceBackend):
                 "Inform the driver clearly and concisely."
             )
         if event.type == "drs_state_changed":
+            native_code = str(event.payload.get("native_code") or "").upper()
+            if native_code in {"PMEN", "PMDI"}:
+                label = (
+                    "Partial Straight Mode enabled (restricted active aero)"
+                    if native_code == "PMEN"
+                    else "Partial Straight Mode ended (full Straight Mode restored)"
+                )
+                return (
+                    f"{header} Race control update (lap={event.lap}): {label}. "
+                    f"Inform the driver briefly using Straight Mode terminology. Event: {ev_json}"
+                )
+            if native_code in {"OVEN", "OVDI"}:
+                ov_state = "enabled" if native_code == "OVEN" else "disabled"
+                return (
+                    f"{header} Race control update (lap={event.lap}): Overtake Mode {ov_state}. "
+                    f"Inform the driver briefly. Event: {ev_json}"
+                )
             enabled = event.payload.get("enabled")
             state = "enabled" if enabled is True else ("disabled" if enabled is False else "changed")
             return (
-                f"{header} Race control update (lap={event.lap}): DRS / overtake status {state}. "
+                f"{header} Race control update (lap={event.lap}): DRS {state}. "
                 f"Inform the driver briefly. Event: {ev_json}"
             )
         if event.type == "tyre_wear_warning":

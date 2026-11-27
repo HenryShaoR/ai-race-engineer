@@ -336,7 +336,8 @@ class FakeVoiceBackendAndAgentTests(unittest.IsolatedAsyncioTestCase):
                 async with agent:
                     self.assertTrue(agent.is_started)
                     self.assertTrue(backend.started)
-                    self.assertEqual(backend.system_prompt, DEFAULT_SYSTEM_PROMPT)
+                    self.assertEqual(backend.system_prompt, build_system_prompt(game_id="f1"))
+                    self.assertEqual(build_system_prompt(), DEFAULT_SYSTEM_PROMPT)
                     self.assertIn("available=false", build_system_prompt())
                     tool_names = {t["name"] for t in backend.tools}
                     self.assertIn("get_race_summary", tool_names)

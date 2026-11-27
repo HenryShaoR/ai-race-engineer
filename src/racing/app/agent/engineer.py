@@ -17,6 +17,7 @@ from racing.app.agent.scheduler import TurnScheduler
 from racing.app.agent.voice.base import Turn, VoiceBackend
 from racing.app.harness import Harness
 from racing.common.canonical import ConversationTurnRecord, EventRecord
+from racing.common.game_prompts import get_game_prompt
 
 logger = logging.getLogger("racing.app.agent.engineer")
 
@@ -35,6 +36,7 @@ class RaceEngineerAgent:
         scheduler: TurnScheduler | None = None,
         policy: EventPolicy | None = None,
         system_prompt: str | None = None,
+        game_id: str | None = None,
         clock: Callable[[], float] | None = None,
     ) -> None:
         self.harness = harness
@@ -42,7 +44,14 @@ class RaceEngineerAgent:
         self.audio_io = audio_io
         self.ptt = ptt
         self.callouts = callouts or CalloutLibrary()
-        self.system_prompt = system_prompt or build_system_prompt()
+        self._explicit_system_prompt = system_prompt is not None
+        self._fallback_game_id = game_id
+        self._active_game_id = self.harness.active_game_id() or game_id
+        self.system_prompt = (
+            system_prompt
+            if system_prompt is not None
+            else build_system_prompt(game_id=self._active_game_id)
+        )
         self.completed_turns: list[Turn] = []
         self._started = False
         self._stop_requested = False
@@ -126,13 +135,19 @@ class RaceEngineerAgent:
         if self._started:
             return
         self._stop_requested = False
+        if not self._explicit_system_prompt:
+            resolved_game = self.harness.active_game_id() or self._fallback_game_id
+            if resolved_game != self._active_game_id:
+                self._active_game_id = resolved_game
+                self.system_prompt = build_system_prompt(game_id=resolved_game)
         self.audio_io.start()
         self.backend.set_turn_callback(self._record_turn)
         tools = self.harness.list_tools(provider=self.backend.provider_schema)
         logger.info(
-            "Starting RaceEngineerAgent (backend=%s, schema=%s, tools=%d)",
+            "Starting RaceEngineerAgent (backend=%s, schema=%s, game=%s, tools=%d)",
             type(self.backend).__name__,
             self.backend.provider_schema,
+            self._active_game_id,
             len(tools),
         )
         await self.backend.start(tools, self.system_prompt)
@@ -211,6 +226,32 @@ class RaceEngineerAgent:
         elif decision.action == EventAction.INJECT_SILENT:
             await self.backend.event_turn(event, respond=False)
         return decision
+
+    async def _sync_game_prompt(self) -> None:
+        if self._explicit_system_prompt:
+            return
+        detected = self.harness.active_game_id()
+        if not detected or detected == self._active_game_id:
+            return
+        self._active_game_id = detected
+        self.system_prompt = build_system_prompt(game_id=detected)
+        if hasattr(self.backend, "_system_prompt"):
+            self.backend._system_prompt = self.system_prompt
+        game_prompt = get_game_prompt(detected)
+        logger.info("Detected active game '%s'; updated agent game prompt", detected)
+        if self._started and game_prompt:
+            await self.backend.event_turn(
+                EventRecord(
+                    id=None,
+                    session_id=0,
+                    type="game_detected",
+                    priority=3,
+                    lap=None,
+                    created_at=float(self._clock()),
+                    payload={"game_id": detected, "instructions": game_prompt},
+                ),
+                respond=False,
+            )
 
     async def cancel_current(self) -> None:
         """Cancel any in-flight backend/callout speech and flush queued audio output."""
@@ -299,6 +340,7 @@ class RaceEngineerAgent:
         )
         try:
             while not self._stop_requested:
+                await self._sync_game_prompt()
                 for event in self.harness.poll_events():
                     await self.handle_event(event)
 

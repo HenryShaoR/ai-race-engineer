@@ -1361,5 +1361,90 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(out_stream.all_bytes(), pcm_turn2)
 
 
+class GamePromptTests(unittest.IsolatedAsyncioTestCase):
+    async def test_game_specific_prompts_harness_detection_and_f1_26_event_framing(self) -> None:
+        from racing.app.agent.prompt import DEFAULT_SYSTEM_PROMPT, build_system_prompt
+        from racing.common.game_prompts import get_game_prompt
+
+        self.assertEqual(build_system_prompt(), DEFAULT_SYSTEM_PROMPT)
+        self.assertIsNone(get_game_prompt("unknown_sim"))
+
+        p26 = build_system_prompt(game_id="f1_26")
+        self.assertIn("Straight Mode", p26)
+        self.assertIn("Overtake Mode", p26)
+        self.assertIn("never say 'DRS'", p26)
+
+        p25 = build_system_prompt(game_id="f1_25")
+        self.assertIn("traditional DRS", p25)
+
+        p_auto = build_system_prompt(game_id="f1")
+        self.assertIn("Straight Mode", p_auto)
+
+        clock = _FakeClock(500.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "game_prompt_26.db"
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+            try:
+                with LocalHarness.from_db(conn, clock=clock) as empty_h:
+                    self.assertIsNone(empty_h.active_game_id())
+
+                with conn:
+                    conn.execute(
+                        "INSERT INTO sessions (session_uid, game_id, track, session_type, started_at, capabilities) "
+                        "VALUES ('u26', 'f1_26', 'Madrid', 'race', 490.0, '{}')"
+                    )
+            finally:
+                conn.close()
+
+            with LocalHarness.from_db(db_path, clock=clock) as h26:
+                self.assertEqual(h26.active_game_id(), "f1_26")
+                out_stream = MemoryAudioOutputStream()
+                audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+
+                def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                    if "setup" in msg:
+                        ws.push_incoming({"setupComplete": {}})
+
+                backend = GeminiLiveBackend(
+                    RealtimeConfig(
+                        model="gemini-3.8-live",
+                        gemini=RealtimeProviderConfig(api_key="AIza-test", voice="Orus"),
+                    ),
+                    h26,
+                    audio_io,
+                    ptt_enabled=True,
+                    transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                    clock=clock,
+                )
+                agent = RaceEngineerAgent(harness=h26, backend=backend, audio_io=audio_io, clock=clock)
+                async with agent:
+                    self.assertIn("Straight Mode", agent.system_prompt)
+                    self.assertIn("Boost mode", agent.system_prompt)
+
+                    pmen_prompt = backend._format_proactive_event_prompt(
+                        _event(
+                            "drs_state_changed",
+                            lap=4,
+                            created_at=clock.now,
+                            valid_until=clock.now + 15.0,
+                            payload={"enabled": False, "native_code": "PMEN", "reason": 2},
+                        )
+                    )
+                    self.assertIn("Partial Straight Mode enabled", pmen_prompt)
+                    self.assertIn("Straight Mode terminology", pmen_prompt)
+
+                    oven_prompt = backend._format_proactive_event_prompt(
+                        _event(
+                            "drs_state_changed",
+                            lap=4,
+                            created_at=clock.now,
+                            valid_until=clock.now + 15.0,
+                            payload={"enabled": True, "native_code": "OVEN"},
+                        )
+                    )
+                    self.assertIn("Overtake Mode enabled", oven_prompt)
+
+
 if __name__ == "__main__":
     unittest.main()

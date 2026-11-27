@@ -363,6 +363,7 @@ def _run_agent_command(cfg: Any, args: argparse.Namespace, harness: LocalHarness
         audio_io=audio_io,
         ptt=ptt,
         callouts=callouts,
+        game_id=cfg.sampler.game_id,
     )
     duration_s = args.duration if args.duration > 0 else None
 

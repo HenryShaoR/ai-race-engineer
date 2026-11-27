@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from racing.common.game_prompts import get_game_prompt
+
 DEFAULT_SYSTEM_PROMPT = (
     "You are a race engineer speaking to your driver over team radio. "
     "Keep every answer concise, calm, and radio-style (1-2 short sentences unless asked for detail). "
@@ -16,8 +18,16 @@ DEFAULT_SYSTEM_PROMPT = (
 )
 
 
-def build_system_prompt(*, extra_instructions: str | None = None) -> str:
+def build_system_prompt(
+    *,
+    game_id: str | None = None,
+    extra_instructions: str | None = None,
+) -> str:
     """Build the system prompt passed to VoiceBackend.start()."""
+    parts = [DEFAULT_SYSTEM_PROMPT]
+    game_prompt = get_game_prompt(game_id)
+    if game_prompt:
+        parts.append(game_prompt)
     if extra_instructions and extra_instructions.strip():
-        return f"{DEFAULT_SYSTEM_PROMPT}\n\n{extra_instructions.strip()}"
-    return DEFAULT_SYSTEM_PROMPT
+        parts.append(extra_instructions.strip())
+    return "\n\n".join(parts)
