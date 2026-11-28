@@ -726,7 +726,7 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
                 await backend.start(harness.list_tools("gemini"), "sys")
                 try:
                     await backend.stream_audio(synthesize_tone_pcm(40, sample_rate_hz=16000))
-                    self.assertIsNone(backend._active_turn)
+                    self.assertIsNone(backend.turns.active)
 
                     clock.advance(65.0)
                     self.assertTrue(await backend.maybe_resync())

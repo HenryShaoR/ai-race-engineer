@@ -45,6 +45,7 @@ Only `racing/sampler/games/` (one package per game family) knows any game's data
 
 - **Harness**: `HarnessServices` builds every service once. Services extend `TelemetryService`, whose `_read()` is the shared "active session, field supported, data received" guard. `build_default_registry(services)` creates the tools.
 - **Agent**: `RaceEngineerAgent` talks to the `VoiceBackend` interface only: `start`, `driver_turn`, `event_turn`, `set_system_prompt`, `prewarm`, `maybe_resync` and `model_identity`. It talks to `PushToTalk` through `add_listener`. `EventPolicy.decide` runs, in order: expiry and duplicates, `_quiet`, `_throttled`, `_spoken`.
+- **Voice backends**: `RealtimeBackend` owns the WebSocket session (open, receive loop, reconnect and resync); its `RealtimeTurns` collects the turn in flight from server frames, runs tool calls through `ToolExecutor` and completes the turn. Provider subclasses (OpenAI, Gemini) only map messages. The turn-based `VoicePipeline` runs each turn as a `_TurnRun`: transcribe, think with the tool loop, and synthesize.
 
 ## Config
 

@@ -2296,7 +2296,7 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
                     transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
                     clock=clock,
                 )
-                backend._tool_followup_timeout_s = 0.05
+                backend.turns.tool_followup_timeout_s = 0.05
                 agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
                 async with agent:
                     clip = synthesize_tone_pcm(100, sample_rate_hz=16000)

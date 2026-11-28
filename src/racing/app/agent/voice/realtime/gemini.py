@@ -114,7 +114,7 @@ class GeminiLiveBackend(RealtimeBackend):
 
     async def _send_cancel(self) -> None:
         # Gemini Live ends/interrupts model output via session reconnect when cancelling an in-flight PTT turn.
-        if self._ptt_enabled and self._active_turn is not None and not self._stopped:
+        if self._ptt_enabled and self.turns.active is not None and not self._stopped:
             logger.info("Cancelling in-flight Gemini PTT turn; marking session for clean reconnect")
             self._mark_resync_needed()
         return None
@@ -134,7 +134,7 @@ class GeminiLiveBackend(RealtimeBackend):
 
         tool_call = msg.get("toolCall")
         if isinstance(tool_call, dict):
-            if self._should_ignore_server_response():
+            if self.turns.ignore_response():
                 logger.debug("Ignoring stale Gemini toolCall after cancelled PTT turn")
                 return
             responses: list[dict[str, Any]] = []
@@ -150,7 +150,7 @@ class GeminiLiveBackend(RealtimeBackend):
                     args = raw_args
                 else:
                     args = {}
-                result, _elapsed = self._execute_tool(name, args)
+                result, _elapsed = self.turns.execute_tool(name, args)
                 responses.append(
                     {
                         "id": call_id,
@@ -159,7 +159,7 @@ class GeminiLiveBackend(RealtimeBackend):
                     }
                 )
             if responses:
-                self._tool_followup_pending = True
+                self.turns.tool_followup_pending = True
                 await self._send_json({"toolResponse": {"functionResponses": responses}})
 
         server_content = msg.get("serverContent")
@@ -167,17 +167,17 @@ class GeminiLiveBackend(RealtimeBackend):
             return
 
         if server_content.get("interrupted"):
-            self._handle_barge_in(mark_cancelled=self.ptt_enabled)
+            self.turns.barge_in(mark_cancelled=self.ptt_enabled)
 
         input_tx = server_content.get("inputTranscription")
         if isinstance(input_tx, dict) and input_tx.get("text"):
-            self._record_input_transcript(str(input_tx["text"]))
+            self.turns.record_input_transcript(str(input_tx["text"]))
 
         output_tx = server_content.get("outputTranscription")
         if isinstance(output_tx, dict) and output_tx.get("text"):
-            self._tool_followup_pending = False
-            self._cancel_tool_followup_timer()
-            self._record_output_text(str(output_tx["text"]))
+            self.turns.tool_followup_pending = False
+            self.turns.cancel_followup_timer()
+            self.turns.record_output_text(str(output_tx["text"]))
 
         model_turn = server_content.get("modelTurn")
         if isinstance(model_turn, dict):
@@ -198,27 +198,27 @@ class GeminiLiveBackend(RealtimeBackend):
                 for part in parts
             )
             if has_model_output:
-                self._tool_followup_pending = False
-                self._cancel_tool_followup_timer()
+                self.turns.tool_followup_pending = False
+                self.turns.cancel_followup_timer()
             for part in parts:
                 if not isinstance(part, dict):
                     continue
                 if part.get("text"):
-                    self._record_output_text(str(part["text"]))
+                    self.turns.record_output_text(str(part["text"]))
                 inline = part.get("inlineData")
                 if isinstance(inline, dict) and inline.get("data"):
                     mime = str(inline.get("mimeType", "")).lower()
                     if not mime or mime.startswith("audio/"):
                         pcm = base64.b64decode(str(inline["data"]))
-                        self._record_output_audio(pcm)
+                        self.turns.record_output_audio(pcm)
 
         if server_content.get("turnComplete"):
-            if self._tool_followup_pending:
+            if self.turns.tool_followup_pending:
                 logger.debug(
                     "Ignoring intermediate Gemini turnComplete after toolResponse; awaiting follow-up"
                 )
-                self._tool_followup_pending = False
-                if self._active_turn is not None:
-                    self._arm_tool_followup_timeout(self._active_turn)
+                self.turns.tool_followup_pending = False
+                if self.turns.active is not None:
+                    self.turns.arm_followup_timeout(self.turns.active)
                 return
-            self._complete_active_turn()
+            self.turns.complete()

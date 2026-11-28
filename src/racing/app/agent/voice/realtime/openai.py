@@ -138,20 +138,20 @@ class OpenAIRealtimeBackend(RealtimeBackend):
         if msg_type == "input_audio_buffer.speech_started":
             if not self.ptt_enabled:
                 logger.info("OpenAI server VAD detected speech_started (barge-in)")
-                self._handle_barge_in(mark_cancelled=False)
+                self.turns.barge_in(mark_cancelled=False)
             return
 
         if msg_type == "conversation.item.input_audio_transcription.completed":
             transcript = str(msg.get("transcript", ""))
             if transcript:
-                self._record_input_transcript(transcript)
+                self.turns.record_input_transcript(transcript)
             return
 
         if msg_type in {"response.output_audio.delta", "response.audio.delta"}:
             delta = msg.get("delta")
             if delta:
                 pcm = base64.b64decode(str(delta))
-                self._record_output_audio(pcm)
+                self.turns.record_output_audio(pcm)
             return
 
         if msg_type in {
@@ -162,11 +162,11 @@ class OpenAIRealtimeBackend(RealtimeBackend):
         }:
             delta = msg.get("delta")
             if delta:
-                self._record_output_text(str(delta))
+                self.turns.record_output_text(str(delta))
             return
 
         if msg_type == "response.function_call_arguments.done":
-            if self._should_ignore_server_response():
+            if self.turns.ignore_response():
                 logger.debug("Ignoring stale OpenAI tool call after cancelled PTT turn")
                 return
             call_id = str(msg.get("call_id", ""))
@@ -179,7 +179,7 @@ class OpenAIRealtimeBackend(RealtimeBackend):
             else:
                 args = {}
 
-            result, _elapsed = self._execute_tool(name, args)
+            result, _elapsed = self.turns.execute_tool(name, args)
             self._tool_triggered_in_response = True
             await self._send_json(
                 {
@@ -199,10 +199,10 @@ class OpenAIRealtimeBackend(RealtimeBackend):
             status = resp_obj.get("status") if isinstance(resp_obj, dict) else None
             if status == "cancelled":
                 self._tool_triggered_in_response = False
-                self._handle_barge_in(mark_cancelled=True)
-                self._complete_active_turn()
+                self.turns.barge_in(mark_cancelled=True)
+                self.turns.complete()
                 return
             if self._tool_triggered_in_response:
                 self._tool_triggered_in_response = False
                 return
-            self._complete_active_turn()
+            self.turns.complete()
