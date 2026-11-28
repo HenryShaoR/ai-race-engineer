@@ -1987,8 +1987,8 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 # Rewind back into Lap 2 before finishing Lap 2 (gt=130.0)
                 _step(6.0, 130.0, lap=2, pos=8, fuel_kg=17.5, last_ms=85000, s1=27500, s2=29500, rewind_to=130.0)
                 # Re-complete Lap 2 cleanly without sectors (tests sector omission when game omits sectors) in P6, 1:23.500 (new PB!)
-                tracker._lap_s1_ms = None
-                tracker._lap_s2_ms = None
+                tracker._lap.sector1_ms = None
+                tracker._lap.sector2_ms = None
                 _step(7.0, 168.5, lap=3, pos=6, fuel_kg=16.7, last_ms=83500)
 
                 # Final Lap 3: completes on chequered flag in P5 (59.500)
