@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import time
+from pathlib import Path
 
 from racing.common.config import load_app_config
 from racing.common.db import apply_migrations, connect_db

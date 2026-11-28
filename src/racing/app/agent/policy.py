@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections import deque
-from dataclasses import dataclass
-from enum import Enum
 import json
 import logging
 import time
+from collections import deque
+from dataclasses import dataclass
+from enum import Enum
 from typing import Callable, Collection
 
 from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES

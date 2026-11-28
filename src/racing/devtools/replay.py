@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-import time
 from typing import Callable
 
 from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.buffers.replay import (
-    RecordType,
     RecordingHeader,
     RecordingReader,
+    RecordType,
     ReplayBuffer,
 )
 

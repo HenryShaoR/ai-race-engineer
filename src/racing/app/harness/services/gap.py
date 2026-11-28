@@ -7,7 +7,10 @@ import time
 from typing import Any, Callable
 
 from racing.app.harness.repositories.base import RaceRepository
-from racing.app.harness.services.capabilities import enrich_capabilities, telemetry_health
+from racing.app.harness.services.capabilities import (
+    enrich_capabilities,
+    telemetry_health,
+)
 from racing.common.canonical import (
     DomainName,
     DriverStanding,

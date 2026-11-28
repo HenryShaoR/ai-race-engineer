@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import io
-from typing import Any, AsyncIterator, Callable
 import wave
+from typing import Any, AsyncIterator, Callable
 
 import aiohttp
 

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import struct
+import time
 from collections import deque
 from dataclasses import dataclass
 from enum import IntEnum
-import json
 from pathlib import Path
-import struct
-import time
 from typing import Callable, Iterator
 
 from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot, TelemetryBuffer

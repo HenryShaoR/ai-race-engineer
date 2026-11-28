@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 import ctypes
-from ctypes import wintypes
-from dataclasses import dataclass
 import sys
 import threading
+from abc import ABC, abstractmethod
+from ctypes import wintypes
+from dataclasses import dataclass
 
 from racing.app.agent.audio.io import (
     _MMSYSERR_NOERROR,
-    _WAVEFORMATEX,
-    _WAVEHDR,
     _WAVE_FORMAT_PCM,
     _WAVE_MAPPER,
+    _WAVEFORMATEX,
+    _WAVEHDR,
     _WHDR_DONE,
     AudioDeviceInfo,
     AudioFormat,

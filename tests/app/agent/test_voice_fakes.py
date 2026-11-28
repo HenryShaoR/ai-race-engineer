@@ -3,24 +3,22 @@
 from __future__ import annotations
 
 import asyncio
-from collections import deque
 import contextlib
 import io
 import json
-from pathlib import Path
-import tempfile
 import sys
+import tempfile
 import unittest
-
-import numpy as np
+from collections import deque
+from pathlib import Path
 
 from racing.app.agent import DEFAULT_SYSTEM_PROMPT, RaceEngineerAgent, build_system_prompt
 from racing.app.agent.audio import (
     AudioDeviceInfo,
     AudioFormat,
     AudioFrame,
-    AudioIO,
     AudioInputStream,
+    AudioIO,
     AudioPlayer,
     KeyboardBackend,
     MemoryAudioOutputStream,
@@ -30,17 +28,16 @@ from racing.app.agent.audio import (
 )
 from racing.app.agent.audio.cli import main as ptt_cli
 from racing.app.agent.voice import (
+    STT,
+    TTS,
     FakeLLMClient,
     FakeSTT,
     FakeTTS,
     FakeVoiceBackend,
     LLMClient,
-    STT,
     ScriptedTurn,
-    TTS,
     TextDelta,
     ToolCall,
-    Turn,
     VoiceBackend,
     synthesize_tone_pcm,
 )

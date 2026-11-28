@@ -6,7 +6,10 @@ import time
 from typing import Callable, Sequence
 
 from racing.app.harness.repositories.base import RaceRepository
-from racing.app.harness.services.capabilities import latest_telemetry_timestamp, telemetry_health
+from racing.app.harness.services.capabilities import (
+    latest_telemetry_timestamp,
+    telemetry_health,
+)
 from racing.common.canonical import ToolResult
 from racing.common.event_types import EVENT_CATALOG
 

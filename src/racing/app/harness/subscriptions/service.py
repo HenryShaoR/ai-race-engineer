@@ -25,8 +25,6 @@ from racing.common.event_types import (
     is_mandatory,
 )
 
-
-
 _SIMPLE_FLAG_EVENTS: dict[str, FlagType] = {
     "blue_flag": FlagType.BLUE,
     "last_lap": FlagType.WHITE,

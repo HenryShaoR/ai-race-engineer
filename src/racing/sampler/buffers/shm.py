@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import logging
 import struct
 import time
+from dataclasses import dataclass
 from typing import Callable, Mapping, Protocol
 
 from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot, TelemetryBuffer

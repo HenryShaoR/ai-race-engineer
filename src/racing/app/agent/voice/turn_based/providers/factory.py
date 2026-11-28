@@ -6,7 +6,7 @@ import logging
 import time
 
 from racing.app.agent.audio.io import AudioIO
-from racing.app.agent.voice.base import LLMClient, STT, TTS
+from racing.app.agent.voice.base import STT, TTS, LLMClient
 from racing.app.agent.voice.turn_based.backend import TurnBasedBackend
 from racing.app.agent.voice.turn_based.pipeline import VoicePipeline
 from racing.app.agent.voice.turn_based.providers.http import SessionFactory

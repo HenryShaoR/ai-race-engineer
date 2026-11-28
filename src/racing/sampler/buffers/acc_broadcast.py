@@ -18,13 +18,13 @@ CompositeBuffer next to ShmBuffer and in one recording):
 
 from __future__ import annotations
 
-from collections import deque
 import logging
-from pathlib import Path
 import socket
 import struct
 import threading
 import time
+from collections import deque
+from pathlib import Path
 from typing import Callable, Protocol
 
 from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot, TelemetryBuffer
@@ -33,14 +33,14 @@ from racing.sampler.decoders.maps.acc_broadcast import (
     DEFAULT_CONNECTION_PASSWORD,
     BroadcastParseError,
     Inbound,
+    RegistrationResult,
     default_broadcasting_json,
-    read_broadcasting_json,
     encode_register,
     encode_request_entry_list,
     encode_request_track_data,
     encode_unregister,
     parse_message,
-    RegistrationResult,
+    read_broadcasting_json,
 )
 
 logger = logging.getLogger("racing.sampler.acc_broadcast")

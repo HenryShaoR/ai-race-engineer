@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections import deque
 from dataclasses import dataclass
-import time
 from typing import Any, AsyncIterator, Callable, Mapping, Sequence
 
 import numpy as np
@@ -13,12 +13,11 @@ import numpy as np
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import (
-    LLMClient,
     STT,
-    StreamChunk,
     TTS,
+    LLMClient,
+    StreamChunk,
     TextDelta,
-    ToolCall,
     Turn,
     VoiceBackend,
 )

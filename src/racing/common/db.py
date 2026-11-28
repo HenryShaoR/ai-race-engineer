@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
 import sqlite3
 import time
+from pathlib import Path
 from typing import Iterator
 
 MIGRATIONS_DIR = Path(__file__).with_name("migrations")

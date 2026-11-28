@@ -6,7 +6,6 @@ from dataclasses import dataclass
 
 from racing.common.canonical import CanonicalFrame, FlagType
 
-
 _FINISH_LINE_LAP_MS_DROP = 5000
 
 

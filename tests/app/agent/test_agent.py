@@ -3,25 +3,25 @@
 from __future__ import annotations
 
 import asyncio
-from collections import deque
 import json
-from pathlib import Path
-import tempfile
 import sys
+import tempfile
 import unittest
 import wave
+from collections import deque
+from pathlib import Path
 
 import numpy as np
 
 from racing.app.agent import EventAction, EventPolicy, RaceEngineerAgent
 from racing.app.agent.audio import (
     AudioFormat,
-    AudioIO,
     AudioInputStream,
+    AudioIO,
     CalloutLibrary,
+    KeyboardBackend,
     MemoryAudioOutputStream,
     PushToTalk,
-    KeyboardBackend,
     key_name_to_vk,
 )
 from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES

@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-
 CONFIG_PATH = Path("config.yaml")
 DEFAULT_REALTIME_MODEL = "gemini-3.8-live"
 DEFAULT_GEMINI_VOICE = "Orus"

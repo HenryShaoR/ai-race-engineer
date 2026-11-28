@@ -5,13 +5,13 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-from pathlib import Path
 import socket
 import struct
 import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from racing.common.canonical import (
@@ -32,10 +32,11 @@ from racing.common.canonical import (
     TyresState,
 )
 from racing.common.db import apply_migrations, connect_db
-from racing.devtools.inspect_db import inspect_database, main as inspect_db_cli
+from racing.devtools.inspect_db import inspect_database
+from racing.devtools.inspect_db import main as inspect_db_cli
 from racing.devtools.record import record_udp
 from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot
-from racing.sampler.buffers.replay import RecordType, RecordingReader, RecordingWriter, ReplayBuffer
+from racing.sampler.buffers.replay import RecordingReader, RecordingWriter, RecordType, ReplayBuffer
 from racing.sampler.buffers.udp import UdpBuffer
 from racing.sampler.context import ContextTracker
 from racing.sampler.decoders.maps.f1 import (
@@ -47,6 +48,7 @@ from racing.sampler.decoders.maps.f1 import (
 )
 from racing.sampler.main import main as sampler_cli
 from racing.sampler.registry import default_registry
+from racing.sampler.rules.base import EmittedEvent
 from racing.sampler.rules.flags import FlagRule
 from racing.sampler.rules.fuel import FuelRule
 from racing.sampler.rules.laps import LapRule

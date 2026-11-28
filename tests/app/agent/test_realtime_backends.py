@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from collections import deque
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from collections import deque
+from pathlib import Path
 
 from racing.app.agent import RaceEngineerAgent
 from racing.app.agent.audio import (
     AudioFormat,
-    AudioIO,
     AudioInputStream,
+    AudioIO,
     MemoryAudioOutputStream,
     PushToTalk,
 )

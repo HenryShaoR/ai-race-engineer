@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from enum import Enum
 import logging
 import math
-from pathlib import Path
 import threading
 import time
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
 from typing import Callable
 
 import numpy as np

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 import logging
-from pathlib import Path
 import sqlite3
 import time
+from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from racing.app.harness.event_feed import EventFeed
@@ -36,7 +36,13 @@ from racing.app.harness.services import (
 )
 from racing.app.harness.subscriptions import SubscriptionService
 from racing.app.harness.tools import build_default_registry
-from racing.common.canonical import ConversationTurnRecord, DomainName, EventRecord, Provenance, ToolResult
+from racing.common.canonical import (
+    ConversationTurnRecord,
+    DomainName,
+    EventRecord,
+    Provenance,
+    ToolResult,
+)
 from racing.common.db import apply_migrations, connect_db
 
 logger = logging.getLogger("racing.app.harness")

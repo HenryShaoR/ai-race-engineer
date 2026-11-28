@@ -6,14 +6,19 @@ import argparse
 import asyncio
 import json
 import logging
-from pathlib import Path
 import sqlite3
 import sys
 import time
+from pathlib import Path
 from typing import Any, Callable
 
 from racing.app.agent import RaceEngineerAgent
-from racing.app.agent.audio import AudioIO, CalloutLibrary, MemoryAudioOutputStream, PushToTalk
+from racing.app.agent.audio import (
+    AudioIO,
+    CalloutLibrary,
+    MemoryAudioOutputStream,
+    PushToTalk,
+)
 from racing.app.agent.voice import FakeVoiceBackend, VoiceBackend, build_voice_backend
 from racing.app.harness import LocalHarness
 from racing.app.harness.repositories.sqlite import SqliteRaceRepository

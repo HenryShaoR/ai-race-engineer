@@ -8,8 +8,8 @@ import unittest
 
 from racing.devtools.record import SHM_GAME_BLOCKS, _block_sizes, probe_shm
 from racing.sampler.decoders.maps.ac_structs import (
-    ACC_STRUCTS,
     AC_STRUCTS,
+    ACC_STRUCTS,
     AccGraphics,
     AccPhysics,
     AccStatic,

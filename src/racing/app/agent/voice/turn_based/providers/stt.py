@@ -19,7 +19,6 @@ from racing.app.agent.voice.turn_based.providers.http import (
     SessionFactory,
     pcm16_to_wav_bytes,
 )
-
 from racing.common.config import DEFAULT_TURN_BASED_STT_MODELS
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based.stt")

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
-from enum import Enum, IntEnum
 import heapq
 import logging
 import time
+from dataclasses import dataclass
+from enum import Enum, IntEnum
 from typing import Callable
 
 from racing.app.agent.audio.callouts import CalloutLibrary

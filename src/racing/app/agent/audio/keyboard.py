@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 import ctypes
 import sys
+from abc import ABC, abstractmethod
 
 _CANONICAL_VK: dict[str, int] = {
     # Mouse side buttons (useful fallback triggers)

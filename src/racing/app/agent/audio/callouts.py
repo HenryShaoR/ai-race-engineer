@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import wave
 from pathlib import Path
 from typing import Mapping
-import wave
 
 import numpy as np
 

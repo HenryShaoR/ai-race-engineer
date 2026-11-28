@@ -3,31 +3,29 @@
 from __future__ import annotations
 
 import asyncio
-from collections import deque
-from pathlib import Path
 import tempfile
 import unittest
 import wave
+from collections import deque
+from pathlib import Path
 
 import numpy as np
 
 from racing.app.agent import (
-    CancellationToken,
     RaceEngineerAgent,
-    TurnPriority,
     TurnScheduler,
 )
 from racing.app.agent.audio import (
+    FIXED_CALLOUT_EVENT_TYPES,
+    STANDARD_CALLOUT_FILES,
     AudioFormat,
     AudioFrame,
-    AudioIO,
     AudioInputStream,
+    AudioIO,
     CalloutLibrary,
-    FIXED_CALLOUT_EVENT_TYPES,
     KeyboardBackend,
     MemoryAudioOutputStream,
     PushToTalk,
-    STANDARD_CALLOUT_FILES,
     key_name_to_vk,
     load_wav_frame,
     save_wav,
@@ -41,7 +39,7 @@ from racing.app.agent.voice import (
 )
 from racing.app.harness import LocalHarness
 from racing.common.canonical import EventRecord
-from racing.common.config import AudioConfig, PushToTalkConfig, load_config
+from racing.common.config import PushToTalkConfig, load_config
 from tests.support.fakes import FakeClock
 
 

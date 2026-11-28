@@ -17,10 +17,10 @@ import difflib
 import hashlib
 import json
 import math
-from pathlib import Path
 import sqlite3
 import sys
 import tempfile
+from pathlib import Path
 from typing import Any
 
 from racing.common.db import apply_migrations, connect_db

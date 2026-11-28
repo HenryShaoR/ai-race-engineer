@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import math
-from statistics import median
 import time
+from statistics import median
 from typing import Any, Callable
 
 from racing.app.harness.repositories.base import LapRecord, RaceRepository, SampleRecord
-from racing.app.harness.services.capabilities import enrich_capabilities, telemetry_health
-from racing.common.canonical import DomainName, FuelState, Provenance, SessionType, ToolResult
+from racing.app.harness.services.capabilities import (
+    enrich_capabilities,
+    telemetry_health,
+)
+from racing.common.canonical import (
+    DomainName,
+    FuelState,
+    Provenance,
+    SessionType,
+    ToolResult,
+)
 from racing.common.games import is_refueling_allowed
 
 

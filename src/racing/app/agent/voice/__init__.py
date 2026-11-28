@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.voice.base import (
-    LLMClient,
     STT,
-    StreamChunk,
     TTS,
+    LLMClient,
+    StreamChunk,
     TextDelta,
     ToolCall,
     Turn,

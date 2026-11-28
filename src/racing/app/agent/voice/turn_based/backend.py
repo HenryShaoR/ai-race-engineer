@@ -10,11 +10,11 @@ from typing import Any, Callable
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.voice.base import Turn, VoiceBackend
 from racing.app.agent.voice.events import (
-    to_llm_json,
     build_race_context_snapshot,
     event_turn_tag,
     format_proactive_event_prompt,
     is_silent_optional_turn,
+    to_llm_json,
 )
 from racing.app.agent.voice.turn_based.pipeline import VoicePipeline
 from racing.app.harness import Harness

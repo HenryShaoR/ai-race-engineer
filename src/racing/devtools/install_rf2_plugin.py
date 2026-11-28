@@ -17,16 +17,16 @@ that ships it (Crew Chief, SimHub, wheel software).
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
-from typing import Callable
 import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
 
 from racing.devtools.install_ac_app import _steam_roots, library_folders
 

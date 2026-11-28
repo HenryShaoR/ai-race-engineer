@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 import json
 import logging
+from dataclasses import replace
 from typing import Iterable
 
 from racing.common.canonical import CanonicalFrame, NativeEvent, SessionType

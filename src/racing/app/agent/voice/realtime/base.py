@@ -2,28 +2,27 @@
 
 from __future__ import annotations
 
-from abc import abstractmethod
 import asyncio
-from dataclasses import dataclass, field
 import logging
-import re
 import time
+from abc import abstractmethod
+from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
 
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import Turn, VoiceBackend
 from racing.app.agent.voice.events import (
-    to_llm_json,
     build_race_context_snapshot,
     compact_pit_context,
     compact_race_finish_summary,
     compact_tyre_summary,
+    event_turn_tag,
     format_proactive_event_prompt,
     format_silent_event_text,
     is_silence_only_text,
-    event_turn_tag,
     is_silent_optional_turn,
+    to_llm_json,
 )
 from racing.app.agent.voice.realtime.transport import (
     AiohttpWebSocketTransport,

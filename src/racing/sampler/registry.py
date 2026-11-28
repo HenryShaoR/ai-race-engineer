@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import logging
+from dataclasses import dataclass
 from typing import Callable
 
 from racing.common.config import SamplerConfig
-from racing.sampler.buffers.acc_broadcast import AccBroadcastBuffer, resolve_client_settings
+from racing.sampler.buffers.acc_broadcast import (
+    AccBroadcastBuffer,
+    resolve_client_settings,
+)
 from racing.sampler.buffers.base import TelemetryBuffer
 from racing.sampler.buffers.composite import CompositeBuffer
 from racing.sampler.buffers.shm import ShmBuffer
@@ -16,14 +19,14 @@ from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.maps.ac import AC_SPEC, AcSpec
 from racing.sampler.decoders.maps.acc import ACC_SPEC, AccSpec
 from racing.sampler.decoders.maps.ams2 import AMS2_SPEC
-from racing.sampler.decoders.maps.lmu import LmuSpec
-from racing.sampler.decoders.maps.rf2 import RF2_SPEC, Rf2FamilySpec
 from racing.sampler.decoders.maps.f1 import (
-    F1AutoDecoder,
     F1_25_SPEC,
     F1_26_SPEC,
+    F1AutoDecoder,
     classify_f1_packet,
 )
+from racing.sampler.decoders.maps.lmu import LmuSpec
+from racing.sampler.decoders.maps.rf2 import RF2_SPEC, Rf2FamilySpec
 
 
 @dataclass(frozen=True)

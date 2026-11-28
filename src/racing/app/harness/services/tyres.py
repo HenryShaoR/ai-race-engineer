@@ -6,8 +6,17 @@ import time
 from typing import Any, Callable
 
 from racing.app.harness.repositories.base import RaceRepository, SampleRecord
-from racing.app.harness.services.capabilities import enrich_capabilities, telemetry_health
-from racing.common.canonical import DomainName, Provenance, ToolResult, TyreCorner, TyresState
+from racing.app.harness.services.capabilities import (
+    enrich_capabilities,
+    telemetry_health,
+)
+from racing.common.canonical import (
+    DomainName,
+    Provenance,
+    ToolResult,
+    TyreCorner,
+    TyresState,
+)
 from racing.common.games import LOW_DEG_MIN_LAPS, MODERATE_DEG_MIN_LAPS, rules_for
 
 _CORNERS: tuple[str, ...] = ("fl", "fr", "rl", "rr")

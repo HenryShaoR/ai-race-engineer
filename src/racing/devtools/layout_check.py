@@ -17,16 +17,16 @@ Output goes under ``data/layouts/`` (gitignored): recordings and snapshots stay 
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass, field
 import hashlib
 import json
 import logging
-from pathlib import Path
 import re
 import struct
 import sys
 import tempfile
 import time
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Iterable
 
 logger = logging.getLogger("racing.devtools.layout_check")

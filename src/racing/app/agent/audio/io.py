@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from collections import deque
 import ctypes
-from ctypes import wintypes
-from dataclasses import dataclass
 import logging
-from pathlib import Path
 import sys
 import threading
 import time
-from typing import TYPE_CHECKING
 import wave
+from abc import ABC, abstractmethod
+from collections import deque
+from ctypes import wintypes
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 

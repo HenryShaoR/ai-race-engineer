@@ -6,7 +6,10 @@ import time
 from typing import TYPE_CHECKING, Any, Callable
 
 from racing.app.harness.repositories.base import RaceRepository
-from racing.app.harness.services.capabilities import enrich_capabilities, telemetry_health
+from racing.app.harness.services.capabilities import (
+    enrich_capabilities,
+    telemetry_health,
+)
 from racing.app.harness.services.ers import ErsService
 from racing.app.harness.services.events import EventQueryService
 from racing.app.harness.services.fuel import FuelService
