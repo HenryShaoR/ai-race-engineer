@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from racing.common.canonical import CanonicalFrame, DriverStanding
@@ -94,142 +95,142 @@ class PitRule(EventRule):
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
         if not ctx.pit_entry and not ctx.pit_exit:
             return []
-
-        own = frame.own_car
-        lap = own.current_lap if own is not None else None
-        pos = int(own.position) if (own is not None and own.position is not None and own.position > 0) else None
-        total_laps, laps_remaining = self._laps_remaining(frame)
-        pit_stops = self._player_pit_stops(frame)
-        tyres = self._tyre_snapshot(frame)
-        compound = tyres.get("compound") if tyres is not None else None
-        age_laps = tyres.get("age_laps") if tyres is not None else None
-        fuel_rem_laps = (
-            round(float(frame.fuel.fuel_remaining_laps), 2)
-            if (frame.fuel is not None and frame.fuel.fuel_remaining_laps is not None)
-            else None
-        )
-        fuel_margin_laps = (
-            round(float(frame.fuel.fuel_margin_laps), 2)
-            if (frame.fuel is not None and frame.fuel.fuel_margin_laps is not None)
-            else None
-        )
-        neighbors = neighbor_context(frame, pos)
-
+        snap = _PitSnapshot.of(frame, self)
         emitted: list[EmittedEvent] = []
-
         if ctx.pit_entry:
-            self._stop_seq += 1
-            self._entry_ts = frame.timestamp_s
-            self._entry_lap = lap
-            self._entry_position = pos
-            self._entry_compound = compound
-            self._entry_tyre_age_laps = age_laps
-
-            wing_fl = (
-                round(float(own.wing_damage_fl_pct), 1)
-                if (own is not None and own.wing_damage_fl_pct is not None and own.wing_damage_fl_pct > 0.0)
-                else None
-            )
-            wing_fr = (
-                round(float(own.wing_damage_fr_pct), 1)
-                if (own is not None and own.wing_damage_fr_pct is not None and own.wing_damage_fr_pct > 0.0)
-                else None
-            )
-
-            raw_payload: dict[str, Any] = {
-                "lap": lap,
-                "position": pos,
-                "total_laps": total_laps,
-                "laps_remaining": laps_remaining,
-                "pit_stops": pit_stops,
-                "tyres": tyres,
-                "fuel_remaining_laps": fuel_rem_laps,
-                "fuel_margin_laps": fuel_margin_laps,
-                "wing_damage_fl_pct": wing_fl,
-                "wing_damage_fr_pct": wing_fr,
-            }
-            payload = {k: v for k, v in raw_payload.items() if v is not None}
-            payload.update(neighbors)
-
-            emitted.append(
-                EmittedEvent.from_catalog(
-                    event_type=EventType.PIT_ENTRY,
-                    lap=lap,
-                    created_at=frame.timestamp_s,
-                    dedupe_key=f"pit_entry:{self._stop_seq}:{lap}",
-                    payload=payload,
-                )
-            )
-
+            emitted.append(self._entry_event(frame, snap))
         if ctx.pit_exit:
-            pit_lane_duration_s = (
-                round(frame.timestamp_s - self._entry_ts, 1)
-                if (self._entry_ts is not None and frame.timestamp_s >= self._entry_ts)
-                else None
-            )
-            position_before_pit = self._entry_position
-            position_delta = (
-                (position_before_pit - pos)
-                if (position_before_pit is not None and pos is not None)
-                else None
-            )
-            previous_compound = self._entry_compound
+            emitted.append(self._exit_event(frame, snap))
+        return emitted
 
-            tyre_changed: bool | None = None
-            if previous_compound is not None and compound is not None and compound != previous_compound:
-                tyre_changed = True
-            elif (
-                age_laps is not None
-                and self._entry_tyre_age_laps is not None
-                and age_laps < self._entry_tyre_age_laps
-            ):
-                tyre_changed = True
-            elif (
-                age_laps == 0
-                and self._entry_tyre_age_laps is not None
-                and self._entry_tyre_age_laps > 0
-            ):
-                tyre_changed = True
-            elif (
-                previous_compound is not None
-                and compound is not None
-                and compound == previous_compound
-                and (
-                    self._entry_tyre_age_laps is None
-                    or age_laps is None
-                    or age_laps >= self._entry_tyre_age_laps
-                )
-            ):
-                tyre_changed = False
+    def _entry_event(self, frame: CanonicalFrame, snap: _PitSnapshot) -> EmittedEvent:
+        self._stop_seq += 1
+        self._entry_ts = frame.timestamp_s
+        self._entry_lap = snap.lap
+        self._entry_position = snap.position
+        self._entry_compound = snap.compound
+        self._entry_tyre_age_laps = snap.age_laps
+        own = frame.own_car
+        payload = snap.payload(
+            {
+                "lap": snap.lap,
+                "position": snap.position,
+                "total_laps": snap.total_laps,
+                "laps_remaining": snap.laps_remaining,
+                "pit_stops": snap.pit_stops,
+                "tyres": snap.tyres,
+                "fuel_remaining_laps": snap.fuel_remaining_laps,
+                "fuel_margin_laps": snap.fuel_margin_laps,
+                "wing_damage_fl_pct": _damage(own.wing_damage_fl_pct if own is not None else None),
+                "wing_damage_fr_pct": _damage(own.wing_damage_fr_pct if own is not None else None),
+            }
+        )
+        return self._event(EventType.PIT_ENTRY, frame, snap, payload)
 
-            self._clear_entry_state()
-
-            raw_payload = {
-                "lap": lap,
-                "position": pos,
-                "position_before_pit": position_before_pit,
-                "position_delta": position_delta,
-                "pit_lane_duration_s": pit_lane_duration_s,
-                "pit_stops": pit_stops,
-                "total_laps": total_laps,
-                "laps_remaining": laps_remaining,
+    def _exit_event(self, frame: CanonicalFrame, snap: _PitSnapshot) -> EmittedEvent:
+        duration_s = (
+            round(frame.timestamp_s - self._entry_ts, 1)
+            if (self._entry_ts is not None and frame.timestamp_s >= self._entry_ts)
+            else None
+        )
+        before = self._entry_position
+        delta = (before - snap.position) if (before is not None and snap.position is not None) else None
+        previous_compound = self._entry_compound
+        tyre_changed = _tyre_changed(previous_compound, self._entry_tyre_age_laps, snap.compound, snap.age_laps)
+        self._clear_entry_state()
+        payload = snap.payload(
+            {
+                "lap": snap.lap,
+                "position": snap.position,
+                "position_before_pit": before,
+                "position_delta": delta,
+                "pit_lane_duration_s": duration_s,
+                "pit_stops": snap.pit_stops,
+                "total_laps": snap.total_laps,
+                "laps_remaining": snap.laps_remaining,
                 "previous_compound": previous_compound,
                 "tyre_changed": tyre_changed,
-                "tyres": tyres,
-                "fuel_remaining_laps": fuel_rem_laps,
-                "fuel_margin_laps": fuel_margin_laps,
+                "tyres": snap.tyres,
+                "fuel_remaining_laps": snap.fuel_remaining_laps,
+                "fuel_margin_laps": snap.fuel_margin_laps,
             }
-            payload = {k: v for k, v in raw_payload.items() if v is not None}
-            payload.update(neighbors)
+        )
+        return self._event(EventType.PIT_EXIT, frame, snap, payload)
 
-            emitted.append(
-                EmittedEvent.from_catalog(
-                    event_type=EventType.PIT_EXIT,
-                    lap=lap,
-                    created_at=frame.timestamp_s,
-                    dedupe_key=f"pit_exit:{self._stop_seq}:{lap}",
-                    payload=payload,
-                )
-            )
+    def _event(
+        self, event_type: EventType, frame: CanonicalFrame, snap: _PitSnapshot, payload: dict[str, Any]
+    ) -> EmittedEvent:
+        return EmittedEvent.from_catalog(
+            event_type=event_type,
+            lap=snap.lap,
+            created_at=frame.timestamp_s,
+            dedupe_key=f"{event_type.value}:{self._stop_seq}:{snap.lap}",
+            payload=payload,
+        )
 
-        return emitted
+
+def _rounded(value: float | None) -> float | None:
+    return round(float(value), 2) if value is not None else None
+
+
+def _damage(pct: float | None) -> float | None:
+    return round(float(pct), 1) if (pct is not None and pct > 0.0) else None
+
+
+def _tyre_changed(
+    entry_compound: str | None, entry_age: int | None, compound: str | None, age: int | None
+) -> bool | None:
+    """True for a new compound or younger tyres, False for the same set, None when unknown."""
+    if entry_compound is not None and compound is not None and compound != entry_compound:
+        return True
+    if age is not None and entry_age is not None and age < entry_age:
+        return True
+    if entry_compound is not None and compound == entry_compound:
+        return False
+    return None
+
+
+@dataclass(frozen=True)
+class _PitSnapshot:
+    """Facts both pit events report, read once from the frame."""
+
+    lap: int | None
+    position: int | None
+    total_laps: int | None
+    laps_remaining: int | None
+    pit_stops: int | None
+    tyres: dict[str, Any] | None
+    fuel_remaining_laps: float | None
+    fuel_margin_laps: float | None
+    neighbors: dict[str, Any]
+
+    @property
+    def compound(self) -> str | None:
+        return self.tyres.get("compound") if self.tyres is not None else None
+
+    @property
+    def age_laps(self) -> int | None:
+        return self.tyres.get("age_laps") if self.tyres is not None else None
+
+    @classmethod
+    def of(cls, frame: CanonicalFrame, rule: PitRule) -> _PitSnapshot:
+        own = frame.own_car
+        pos = int(own.position) if (own is not None and own.position is not None and own.position > 0) else None
+        total_laps, laps_remaining = rule._laps_remaining(frame)
+        fuel = frame.fuel
+        return cls(
+            lap=own.current_lap if own is not None else None,
+            position=pos,
+            total_laps=total_laps,
+            laps_remaining=laps_remaining,
+            pit_stops=rule._player_pit_stops(frame),
+            tyres=rule._tyre_snapshot(frame),
+            fuel_remaining_laps=_rounded(fuel.fuel_remaining_laps if fuel is not None else None),
+            fuel_margin_laps=_rounded(fuel.fuel_margin_laps if fuel is not None else None),
+            neighbors=neighbor_context(frame, pos),
+        )
+
+    def payload(self, raw: dict[str, Any]) -> dict[str, Any]:
+        payload = {k: v for k, v in raw.items() if v is not None}
+        payload.update(self.neighbors)
+        return payload
