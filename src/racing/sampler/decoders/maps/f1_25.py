@@ -20,7 +20,8 @@ from racing.common.canonical import (
     StandingsState,
 )
 from racing.sampler.buffers.base import RawEvent, RawSnapshot
-from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec, SlotTiming
+from racing.sampler.decoders.components.game_clock import GameClock, SlotTiming
+from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
 from racing.sampler.decoders.maps.f1_penalties import describe_penalty
 
 MAX_MARSHAL_ZONES = 21
@@ -896,7 +897,7 @@ class F125Spec:
             overrides=self.overrides(),
             override_channels=self.override_channels(),
             native_override_fields=self.native_override_fields(),
-            slot_timing_extractor=self.extract_slot_timing,
+            clock=GameClock(self.extract_slot_timing),
         )
 
     # ------------------------------------------------------------------

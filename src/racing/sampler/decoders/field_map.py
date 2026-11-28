@@ -12,11 +12,9 @@ from racing.common.canonical import (
     CanonicalFrame,
     FlagsState,
     FuelState,
-    NativeCode,
     NativeEvent,
     OwnCarState,
     Provenance,
-    RewindInfo,
     SessionState,
     StandingsState,
     TyresState,
@@ -24,24 +22,12 @@ from racing.common.canonical import (
 )
 from racing.sampler.buffers.base import RawEvent, RawSnapshot
 from racing.sampler.decoders.base import GameDecoder
+from racing.sampler.decoders.components.game_clock import GameClock
 
 ExtractorFn = Callable[[bytes, Mapping[str, Any]], Any]
 TransformFn = Callable[[Any], Any]
 EventDecoderFn = Callable[[RawEvent], NativeEvent | None]
 OverrideFn = Callable[[RawSnapshot, CanonicalFrame, set[str]], None]
-
-
-@dataclass(frozen=True)
-class SlotTiming:
-    """Per-slot simulation clock and frame counters extracted from a raw packet header."""
-
-    session_uid: str | None
-    game_time_s: float
-    frame_id: int | None = None
-    overall_frame_id: int | None = None
-
-
-SlotTimingFn = Callable[[str, bytes], SlotTiming | None]
 
 
 @dataclass(frozen=True)
@@ -118,7 +104,7 @@ class FieldMapDecoder(GameDecoder):
         override_channels: Mapping[str, tuple[str, ...]] | None = None,
         native_override_fields: Iterable[str] = (),
         extra_channels: Iterable[str] = (),
-        slot_timing_extractor: SlotTimingFn | None = None,
+        clock: GameClock | None = None,
     ) -> None:
         self.game_id = game_id
         self.field_map = dict(field_map)
@@ -128,7 +114,7 @@ class FieldMapDecoder(GameDecoder):
         self._override_channels = dict(override_channels or {})
         self._native_override_fields = set(native_override_fields)
         self._extra_channels = set(extra_channels)
-        self._slot_timing_extractor = slot_timing_extractor
+        self._clock = clock
 
         self._channel_fields: dict[str, list[tuple[str, FieldSpec]]] = {}
         for field_path, spec in self.field_map.items():
@@ -139,11 +125,6 @@ class FieldMapDecoder(GameDecoder):
         self._parsed_cache: dict[str, Any] = {}
         self._cached_frame: CanonicalFrame | None = None
         self._last_session_uid: str | None = None
-        self._last_timing_session_uid: str | None = None
-        self._last_game_time_s: float | None = None
-        self._last_frame_id: int | None = None
-        self._min_valid_overall_frame: int | None = None
-        self._pending_flbk: NativeEvent | None = None
 
     @property
     def last_seq(self) -> dict[str, int]:
@@ -154,162 +135,57 @@ class FieldMapDecoder(GameDecoder):
         return dict(self._capabilities)
 
     def decode(self, raw: RawSnapshot) -> CanonicalFrame:
-        decoded_events = self._decode_raw_events(raw)
-        for ev in decoded_events:
-            if ev.code == NativeCode.FLASHBACK:
-                self._pending_flbk = ev
+        events = self._decode_raw_events(raw)
+        changed = self._changed_channels(raw)
+        reading = self._clock.observe(raw.slots, changed, events) if self._clock is not None else None
+        slots = reading.valid_slots if reading is not None else raw.slots
+        rewind = reading.rewind if reading is not None else None
+        if rewind is not None:
+            self._cached_frame = None  # the cached state is from the future now
 
-        changed_channels: set[str] = set()
-        for channel, slot in raw.slots.items():
-            if self._last_seq.get(channel) != slot.seq:
-                changed_channels.add(channel)
-                self._last_seq[channel] = slot.seq
-
-        slot_timings: dict[str, SlotTiming] = {}
-        if self._slot_timing_extractor is not None:
-            for ch, slot in raw.slots.items():
-                timing = self._slot_timing_extractor(ch, slot.data)
-                if timing is not None:
-                    slot_timings[ch] = timing
-
-        rewind_info: RewindInfo | None = None
-        changed_timed = [ch for ch in changed_channels if ch in slot_timings]
-        if changed_timed:
-            newest_ch = max(changed_timed, key=lambda ch: raw.slots[ch].seq)
-            nt = slot_timings[newest_ch]
-            if (
-                nt.session_uid
-                and self._last_timing_session_uid
-                and nt.session_uid != self._last_timing_session_uid
-            ):
-                self._last_game_time_s = None
-                self._last_frame_id = None
-                self._min_valid_overall_frame = None
-                self._pending_flbk = None
-            if nt.session_uid:
-                self._last_timing_session_uid = nt.session_uid
-
-            clock_regressed = (
-                self._last_game_time_s is not None
-                and nt.game_time_s < self._last_game_time_s - 0.5
-                and (
-                    nt.frame_id is None
-                    or self._last_frame_id is None
-                    or nt.frame_id < self._last_frame_id
-                )
-            )
-            flbk_triggered = self._pending_flbk is not None and (
-                (
-                    self._last_game_time_s is not None
-                    and nt.game_time_s < self._last_game_time_s - 0.05
-                )
-                or (
-                    nt.frame_id is not None
-                    and self._last_frame_id is not None
-                    and nt.frame_id < self._last_frame_id
-                )
-                or (self._last_game_time_s in (None, 0.0) and nt.game_time_s == 0.0)
-            )
-            if clock_regressed or flbk_triggered:
-                source = "native_event" if self._pending_flbk is not None else "clock_regression"
-                from_gt = (
-                    self._last_game_time_s
-                    if self._last_game_time_s is not None
-                    else nt.game_time_s
-                )
-                flbk_payload = self._pending_flbk.payload if self._pending_flbk is not None else {}
-                to_gt = (
-                    nt.game_time_s
-                    if (nt.game_time_s > 0.0 or "flashback_session_time_s" not in flbk_payload)
-                    else float(flbk_payload["flashback_session_time_s"])
-                )
-                to_fid = (
-                    nt.frame_id
-                    if (nt.game_time_s > 0.0 or "flashback_frame_identifier" not in flbk_payload)
-                    else int(flbk_payload["flashback_frame_identifier"])
-                )
-                rewind_info = RewindInfo(
-                    from_game_time_s=from_gt,
-                    to_game_time_s=to_gt,
-                    to_frame_id=to_fid,
-                    source=source,
-                )
-                self._pending_flbk = None
-                self._min_valid_overall_frame = nt.overall_frame_id
-                self._cached_frame = None
-                self._last_game_time_s = to_gt
-                self._last_frame_id = nt.frame_id
-
-        if self._min_valid_overall_frame is not None:
-            valid_slots = {
-                ch: slot
-                for ch, slot in raw.slots.items()
-                if ch not in slot_timings
-                or slot_timings[ch].overall_frame_id is None
-                or slot_timings[ch].overall_frame_id >= self._min_valid_overall_frame
-            }
-        else:
-            valid_slots = raw.slots
-        active_changed = {ch for ch in changed_channels if ch in valid_slots}
-
-        if rewind_info is None:
-            valid_timed = [ch for ch in active_changed if ch in slot_timings]
-            if valid_timed:
-                newest_valid_ch = max(valid_timed, key=lambda ch: valid_slots[ch].seq)
-                nt_valid = slot_timings[newest_valid_ch]
-                if not (
-                    nt_valid.game_time_s == 0.0
-                    and self._last_game_time_s is not None
-                    and self._last_game_time_s > 0.0
-                ):
-                    self._last_game_time_s = nt_valid.game_time_s
-                self._last_frame_id = nt_valid.frame_id
-
-        if self._cached_frame is None:
-            frame = CanonicalFrame(
-                timestamp_s=raw.timestamp_s,
-                provenance=dict(self._capabilities),
-            )
-        else:
-            frame = deepcopy(self._cached_frame)
-            frame.timestamp_s = raw.timestamp_s
-            frame.native_events = []
-            frame.rewind = None
-
-        for channel in active_changed:
-            slot = valid_slots[channel]
+        frame = self._next_frame(raw.timestamp_s)
+        active = {ch for ch in changed if ch in slots}
+        for channel in active:
+            slot = slots[channel]
             self._decode_channel_fields(frame, channel, slot.data, slot.timestamp_s)
-
-        if active_changed and self._overrides:
-            override_raw = RawSnapshot(
-                timestamp_s=raw.timestamp_s,
-                slots=valid_slots,
-                events=raw.events,
-            )
-            for override in self._overrides:
-                override(override_raw, frame, active_changed)
-            for domain, channels in self._override_channels.items():
-                timestamps = [
-                    valid_slots[ch].timestamp_s
-                    for ch in channels
-                    if ch in valid_slots and ch in active_changed
-                ]
-                if timestamps:
-                    frame.freshness[domain] = max(
-                        frame.freshness.get(domain, 0.0), max(timestamps)
-                    )
-
-        if rewind_info is None:
+        if active:
+            self._apply_overrides(RawSnapshot(timestamp_s=raw.timestamp_s, slots=slots, events=raw.events), frame, active)
+        if rewind is None:
             self._apply_sanity_checks(frame)
-        frame.native_events = decoded_events
-        frame.game_time_s = self._last_game_time_s
-        frame.rewind = rewind_info
 
+        frame.native_events = events
+        frame.game_time_s = reading.game_time_s if reading is not None else None
+        frame.rewind = rewind
         cached = deepcopy(frame)
         cached.native_events = []
         cached.rewind = None
         self._cached_frame = cached
         return frame
+
+    def _changed_channels(self, raw: RawSnapshot) -> set[str]:
+        """Channels whose slot sequence moved since the last decode."""
+        changed = set()
+        for channel, slot in raw.slots.items():
+            if self._last_seq.get(channel) != slot.seq:
+                changed.add(channel)
+                self._last_seq[channel] = slot.seq
+        return changed
+
+    def _next_frame(self, timestamp_s: float) -> CanonicalFrame:
+        """A copy of the last frame (fields keep their value until a slot updates them)."""
+        if self._cached_frame is None:
+            return CanonicalFrame(timestamp_s=timestamp_s, provenance=dict(self._capabilities))
+        frame = deepcopy(self._cached_frame)
+        frame.timestamp_s = timestamp_s
+        return frame
+
+    def _apply_overrides(self, raw: RawSnapshot, frame: CanonicalFrame, active: set[str]) -> None:
+        for override in self._overrides:
+            override(raw, frame, active)
+        for domain, channels in self._override_channels.items():
+            timestamps = [raw.slots[ch].timestamp_s for ch in channels if ch in raw.slots and ch in active]
+            if timestamps:
+                frame.freshness[domain] = max(frame.freshness.get(domain, 0.0), max(timestamps))
 
     def _compute_capabilities(self) -> dict[str, Provenance]:
         native_fields = set(self.field_map.keys()) | self._native_override_fields
