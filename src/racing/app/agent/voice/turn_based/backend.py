@@ -17,8 +17,7 @@ from racing.app.agent.voice.events import (
     to_llm_json,
 )
 from racing.app.agent.voice.turn_based.pipeline import VoicePipeline
-from racing.app.harness import Harness
-from racing.common.canonical import EventRecord
+from racing.app.harness import EventRecord, Harness
 from racing.common.config import TurnBasedConfig
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any, Callable
 
+from racing.app.harness.records import ToolResult
 from racing.app.harness.repositories.base import RaceRepository
 from racing.app.harness.services.capabilities import (
     enrich_capabilities,
@@ -15,7 +16,7 @@ from racing.app.harness.services.events import EventQueryService
 from racing.app.harness.services.fuel import FuelService
 from racing.app.harness.services.gap import GapService
 from racing.app.harness.services.tyres import TyreService
-from racing.common.canonical import DomainName, Provenance, ToolResult
+from racing.common.canonical import DomainName, Provenance
 
 if TYPE_CHECKING:
     from racing.app.harness.subscriptions.service import SubscriptionService

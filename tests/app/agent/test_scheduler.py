@@ -38,7 +38,7 @@ from racing.app.agent.voice import (
     synthesize_tone_pcm,
 )
 from racing.app.harness import LocalHarness
-from racing.common.canonical import EventRecord
+from racing.app.harness.records import EventRecord
 from racing.common.config import PushToTalkConfig, load_config
 from tests.support.fakes import FakeClock
 

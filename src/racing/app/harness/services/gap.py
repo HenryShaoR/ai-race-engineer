@@ -6,20 +6,13 @@ import re
 import time
 from typing import Any, Callable
 
+from racing.app.harness.records import ToolResult
 from racing.app.harness.repositories.base import RaceRepository
 from racing.app.harness.services.capabilities import (
     enrich_capabilities,
     telemetry_health,
 )
-from racing.common.canonical import (
-    DomainName,
-    DriverStanding,
-    OwnCarState,
-    Provenance,
-    SessionState,
-    StandingsState,
-    ToolResult,
-)
+from racing.common.canonical import DomainName, DriverStanding, OwnCarState, Provenance, SessionState, StandingsState
 
 _POS_PATTERN = re.compile(r"^p?(\d+)$", re.IGNORECASE)
 

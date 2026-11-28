@@ -6,6 +6,7 @@ import json
 import sqlite3
 from typing import Any, Iterable, Mapping, Sequence
 
+from racing.app.harness.records import ConversationTurnRecord, EventRecord
 from racing.app.harness.repositories.base import (
     ConversationRepository,
     DomainSnapshot,
@@ -18,9 +19,7 @@ from racing.app.harness.repositories.base import (
     SubscriptionRepository,
 )
 from racing.common.canonical import (
-    ConversationTurnRecord,
     DomainName,
-    EventRecord,
     FlagsState,
     FuelState,
     OwnCarState,

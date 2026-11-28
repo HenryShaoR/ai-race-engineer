@@ -5,13 +5,14 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
+from racing.app.harness.records import ToolResult
 from racing.app.harness.repositories.base import RaceRepository
 from racing.app.harness.services.capabilities import (
     enrich_capabilities,
     latest_telemetry_timestamp,
     telemetry_health,
 )
-from racing.common.canonical import DomainName, Provenance, ToolResult
+from racing.common.canonical import DomainName, Provenance
 
 
 def _j_to_mj(joules: float | None) -> float | None:

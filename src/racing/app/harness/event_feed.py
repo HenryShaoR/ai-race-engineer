@@ -5,9 +5,9 @@ from __future__ import annotations
 import time
 from typing import Callable
 
+from racing.app.harness.records import EventRecord
 from racing.app.harness.repositories.base import RaceRepository
 from racing.app.harness.subscriptions.service import SubscriptionService
-from racing.common.canonical import EventRecord
 from racing.common.events.catalog import EVENT_CATALOG, EventType
 
 

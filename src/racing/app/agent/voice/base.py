@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Callable, Mapping, Sequence
 
 from racing.app.agent.audio.player import AudioFrame
-from racing.common.canonical import EventRecord
+from racing.app.harness import EventRecord
 
 
 @dataclass(frozen=True)

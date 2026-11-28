@@ -42,7 +42,8 @@ from racing.app.agent.voice import (
     synthesize_tone_pcm,
 )
 from racing.app.harness import LocalHarness
-from racing.common.canonical import EventRecord, Provenance
+from racing.app.harness.records import EventRecord
+from racing.common.canonical import Provenance
 from racing.common.config import AudioConfig, PushToTalkConfig
 from racing.common.db import apply_migrations, connect_db
 

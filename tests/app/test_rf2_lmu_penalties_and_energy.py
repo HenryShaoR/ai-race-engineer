@@ -63,7 +63,7 @@ def test_lmu_time_penalty_served_during_the_stop() -> None:
 
 def test_served_while_stopped_prompt_does_not_name_the_type() -> None:
     from racing.app.agent.voice.events import format_proactive_event_prompt
-    from racing.common.canonical import EventRecord
+    from racing.app.harness.records import EventRecord
 
     ev = EventRecord(id=1, session_id=1, type="penalty_served", priority=2, lap=3, created_at=0.0,
                      payload={"penalty": "served_while_stopped", "is_player": True})

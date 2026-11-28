@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from racing.app.harness.records import EventRecord
 from racing.app.harness.repositories.base import (
     RaceRepository,
     SessionRecord,
@@ -11,14 +12,7 @@ from racing.app.harness.repositories.base import (
     SubscriptionRepository,
 )
 from racing.app.harness.services.capabilities import enrich_capabilities
-from racing.common.canonical import (
-    DomainName,
-    EventRecord,
-    FlagType,
-    Provenance,
-    SafetyCarStatus,
-    SessionType,
-)
+from racing.common.canonical import DomainName, FlagType, Provenance, SafetyCarStatus, SessionType
 from racing.common.events.catalog import (
     EVENT_CATALOG,
     EventType,

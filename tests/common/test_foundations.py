@@ -11,10 +11,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from racing.app.harness.records import EventRecord, ToolResult
 from racing.common.canonical import (
     CanonicalFrame,
     DriverStanding,
-    EventRecord,
     FlagsState,
     FlagType,
     FuelState,
@@ -26,7 +26,6 @@ from racing.common.canonical import (
     SessionState,
     SessionType,
     StandingsState,
-    ToolResult,
     TyreCorner,
     TyresState,
     WeatherState,

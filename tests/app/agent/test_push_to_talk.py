@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import contextlib
 import io
 import json
@@ -42,7 +41,6 @@ from racing.common.config import (
     update_ptt_config,
 )
 from tests.support.fakes import FakeClock
-from tests.support.paths import REPO_ROOT
 
 
 class FakeKeyboardBackend(KeyboardBackend):
@@ -778,31 +776,6 @@ class CliAndBoundaryTests(unittest.TestCase):
             bound = json.loads(stdout.getvalue())
             self.assertEqual(bound["key_binding"], "F7")
             self.assertEqual(load_config(cfg).voice.push_to_talk.key_binding, "F7")
-
-    def test_agent_package_boundary_rule(self) -> None:
-        agent_dir = REPO_ROOT / "src" / "racing" / "app" / "agent"
-        for py_file in agent_dir.rglob("*.py"):
-            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        self.assertFalse(
-                            alias.name.startswith("racing.sampler"),
-                            f"Forbidden sampler import in {py_file}: {alias.name}",
-                        )
-                        self.assertFalse(
-                            alias.name.startswith("racing.app.harness."),
-                            f"Agent must import Harness interface only in {py_file}: {alias.name}",
-                        )
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    self.assertFalse(
-                        node.module.startswith("racing.sampler"),
-                        f"Forbidden sampler import in {py_file}: {node.module}",
-                    )
-                    self.assertFalse(
-                        node.module.startswith("racing.app.harness."),
-                        f"Agent must import Harness interface only in {py_file}: {node.module}",
-                    )
 
 
 if __name__ == "__main__":

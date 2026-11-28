@@ -8,8 +8,7 @@ import re
 from typing import Any
 
 from racing.app.agent.voice.base import Turn
-from racing.app.harness import Harness
-from racing.common.canonical import EventRecord
+from racing.app.harness import EventRecord, Harness
 from racing.common.events.catalog import EventType
 from racing.common.games import is_refueling_allowed
 from racing.common.laps import lap_completed_highlights

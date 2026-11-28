@@ -85,11 +85,22 @@ def test_app_does_not_import_sampler() -> None:
 
 
 def test_agent_uses_only_the_harness_interface() -> None:
-    allowed = ("racing.app.harness.Harness", "racing.app.harness.base")
-    found = [
-        v for v in _violations("racing.app.agent", "racing.app.harness")
-        if not v.endswith(("imports racing.app.harness", *(f"imports {a}" for a in allowed)))
-    ]
+    allowed = {"racing.app.harness"}
+    found = []
+    for mod in MODULES:
+        if not mod.name.startswith("racing.app.agent"):
+            continue
+        for node in ast.walk(mod.tree):
+            targets = []
+            if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                targets = [node.module]
+            elif isinstance(node, ast.Import):
+                targets = [a.name for a in node.names]
+            found += [
+                f"{mod.path}:{node.lineno} imports {m}"
+                for m in targets
+                if m.startswith("racing.app.harness") and m not in allowed
+            ]
     assert found == []
 
 

@@ -6,7 +6,8 @@ from abc import ABC, abstractmethod
 from copy import deepcopy
 from typing import Any, Mapping
 
-from racing.common.canonical import Provenance, ToolResult
+from racing.app.harness.records import ToolResult
+from racing.common.canonical import Provenance
 
 
 class Tool(ABC):

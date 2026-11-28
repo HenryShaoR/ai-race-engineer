@@ -176,7 +176,7 @@ def _write_lmu_timed_race(path: Path) -> None:
 
 
 def _penalty_event(**payload: object):
-    from racing.common.canonical import EventRecord
+    from racing.app.harness.records import EventRecord
 
     return EventRecord(id=1, session_id=1, type="penalty_issued", priority=2, lap=2, created_at=0.0,
                        payload={"is_player": True, **payload})

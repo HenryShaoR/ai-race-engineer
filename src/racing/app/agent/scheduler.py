@@ -14,7 +14,7 @@ from racing.app.agent.audio.callouts import CalloutLibrary
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import Turn, VoiceBackend
-from racing.common.canonical import EventRecord
+from racing.app.harness import EventRecord
 
 logger = logging.getLogger("racing.app.agent.scheduler")
 

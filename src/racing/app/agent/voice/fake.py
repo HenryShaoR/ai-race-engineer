@@ -22,8 +22,7 @@ from racing.app.agent.voice.base import (
     VoiceBackend,
 )
 from racing.app.agent.voice.events import event_turn_tag
-from racing.app.harness import Harness
-from racing.common.canonical import EventRecord, ToolResult
+from racing.app.harness import EventRecord, Harness, ToolResult
 
 
 def synthesize_tone_pcm(

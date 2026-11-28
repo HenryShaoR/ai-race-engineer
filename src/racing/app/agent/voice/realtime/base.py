@@ -29,8 +29,7 @@ from racing.app.agent.voice.realtime.transport import (
     TransportFactory,
     WebSocketTransport,
 )
-from racing.app.harness import Harness
-from racing.common.canonical import EventRecord, ToolResult
+from racing.app.harness import EventRecord, Harness, ToolResult
 from racing.common.config import RealtimeConfig
 
 logger = logging.getLogger("racing.app.agent.voice.realtime")

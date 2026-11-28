@@ -200,7 +200,7 @@ class AccDecoderTests(unittest.TestCase):
 
     def test_penalty_becomes_pena_native_event_once(self) -> None:
         from racing.app.agent.voice.events import format_proactive_event_prompt
-        from racing.common.canonical import EventRecord
+        from racing.app.harness.records import EventRecord
 
         dec = decode_acc()
         dec(0.0, static=acc_static(), graphics=acc_graphics(packet_id=1))

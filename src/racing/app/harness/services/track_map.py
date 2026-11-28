@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
+from racing.app.harness.records import ToolResult
 from racing.app.harness.repositories.base import RaceRepository
 from racing.app.harness.services.capabilities import (
     enrich_capabilities,
@@ -14,15 +15,7 @@ from racing.app.harness.services.gap import (
     _resolve_player_entry,
     _resolve_reference_speed_mps,
 )
-from racing.common.canonical import (
-    DomainName,
-    FlagsState,
-    FlagType,
-    Provenance,
-    SafetyCarStatus,
-    StandingsState,
-    ToolResult,
-)
+from racing.common.canonical import DomainName, FlagsState, FlagType, Provenance, SafetyCarStatus, StandingsState
 
 _HAZARD_FLAGS = frozenset(
     {FlagType.YELLOW, FlagType.DOUBLE_YELLOW, FlagType.RED, FlagType.BLUE}

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from racing.app.harness.records import ToolResult
 from racing.app.harness.registry import Tool, ToolRegistry
 from racing.app.harness.services.capabilities import CapabilityService
-from racing.common.canonical import ToolResult
 
 
 class CapabilitiesTool(Tool):

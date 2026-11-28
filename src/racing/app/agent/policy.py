@@ -11,7 +11,7 @@ from enum import Enum
 from typing import Callable, Collection
 
 from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES
-from racing.common.canonical import EventRecord
+from racing.app.harness import EventRecord
 from racing.common.events.catalog import EventType, is_mandatory
 from racing.common.laps import lap_completed_highlights
 

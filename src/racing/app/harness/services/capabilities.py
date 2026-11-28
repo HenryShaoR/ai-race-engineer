@@ -5,8 +5,9 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, Mapping, Sequence
 
+from racing.app.harness.records import ToolResult
 from racing.app.harness.repositories.base import RaceRepository, SessionRecord
-from racing.common.canonical import Provenance, ToolResult
+from racing.common.canonical import Provenance
 from racing.common.events.catalog import filter_supported_events
 
 

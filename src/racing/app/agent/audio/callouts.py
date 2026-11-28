@@ -11,7 +11,7 @@ from typing import Mapping
 import numpy as np
 
 from racing.app.agent.audio.player import AudioFrame
-from racing.common.canonical import EventRecord
+from racing.app.harness import EventRecord
 from racing.common.events.catalog import EventType
 
 logger = logging.getLogger("racing.app.agent.callouts")

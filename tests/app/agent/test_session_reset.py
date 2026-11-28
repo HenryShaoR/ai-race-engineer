@@ -11,7 +11,7 @@ from racing.app.agent import RaceEngineerAgent
 from racing.app.agent.voice.fake import FakeVoiceBackend
 from racing.app.agent.voice.turn_based.backend import TurnBasedBackend
 from racing.app.harness.harness import Harness
-from racing.common.canonical import EventRecord, ToolResult
+from racing.app.harness.records import EventRecord, ToolResult
 
 
 class _SessionHarness(Harness):
