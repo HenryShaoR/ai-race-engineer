@@ -9,6 +9,7 @@ from racing.common.events.catalog import EventType
 from racing.common.race_math import lap_fraction, race_laps_remaining
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
+from racing.sampler.rules.debounce import Debouncer
 
 
 class FuelRule(EventRule):
@@ -21,150 +22,124 @@ class FuelRule(EventRule):
         debounce_samples: int = 2,
     ) -> None:
         self.thresholds_laps = tuple(sorted((float(t) for t in thresholds_laps), reverse=True))
-        self.margin_thresholds_laps = tuple(
-            sorted((float(t) for t in margin_thresholds_laps), reverse=True)
-        )
-        self.debounce_samples = max(1, int(debounce_samples))
+        self.margin_thresholds_laps = tuple(sorted((float(t) for t in margin_thresholds_laps), reverse=True))
+        self._debounce: Debouncer[tuple[str, float] | None] = Debouncer(None, debounce_samples)
         self._emitted_thresholds: set[float] = set()
         self._emitted_margin_thresholds: set[float] = set()
-        self._pending_key: tuple[str, float] | None = None
-        self._streak = 0
         self._reconcile_after_rewind: bool = False
 
     def reset(self) -> None:
         self._emitted_thresholds.clear()
         self._emitted_margin_thresholds.clear()
-        self._pending_key = None
-        self._streak = 0
+        self._debounce.drop_candidate()
         self._reconcile_after_rewind = False
 
     def on_rewind(self, to_game_time_s: float | None) -> None:
         # Keep the thresholds already announced; re-check them against the rewound fuel level.
-        self._pending_key = None
-        self._streak = 0
+        self._debounce.drop_candidate()
         self._reconcile_after_rewind = True
 
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
         if frame.fuel is None:
             return []
-
-        remaining = (
-            float(frame.fuel.fuel_remaining_laps)
-            if frame.fuel.fuel_remaining_laps is not None
-            else None
-        )
-        margin: float | None = None
-        if frame.fuel.fuel_margin_laps is not None:
-            margin = float(frame.fuel.fuel_margin_laps)
-        elif (
-            remaining is not None
-            and frame.session is not None
-            and frame.session.session_type == SessionType.RACE
-            and frame.session.total_laps is not None
-            and frame.session.total_laps > 0
-            and frame.own_car is not None
-            and frame.own_car.current_lap is not None
-        ):
-            fraction = lap_fraction(frame.own_car.lap_distance_m, frame.session.track_length_m)
-            margin = remaining - race_laps_remaining(frame.session.total_laps, frame.own_car.current_lap, fraction)
-
+        remaining = float(frame.fuel.fuel_remaining_laps) if frame.fuel.fuel_remaining_laps is not None else None
+        margin = _race_margin(frame, remaining)
         if remaining is None and margin is None:
             return []
-
         if self._reconcile_after_rewind:
-            if margin is not None and margin >= 0.0:
-                self._emitted_thresholds.clear()
-                self._emitted_margin_thresholds.clear()
-            else:
-                if remaining is not None:
-                    self._emitted_thresholds = {
-                        t for t in self._emitted_thresholds if remaining <= t
-                    }
-                if margin is not None:
-                    self._emitted_margin_thresholds = {
-                        m for m in self._emitted_margin_thresholds if margin <= m
-                    }
-            self._reconcile_after_rewind = False
-
+            self._reconcile(remaining, margin)
         if margin is not None and margin >= 0.0:
-            self._pending_key = None
-            self._streak = 0
+            self._debounce.drop_candidate()
             return []
 
-        crossed_tank = [
-            t
-            for t in self.thresholds_laps
-            if remaining is not None
-            and remaining <= t
-            and t not in self._emitted_thresholds
-        ]
-        crossed_margin = [
-            m
-            for m in self.margin_thresholds_laps
-            if margin is not None
-            and margin <= m
-            and m not in self._emitted_margin_thresholds
-        ]
-
-        candidate_key: tuple[str, float] | None
+        crossed_tank = _crossed(self.thresholds_laps, remaining, self._emitted_thresholds)
+        crossed_margin = _crossed(self.margin_thresholds_laps, margin, self._emitted_margin_thresholds)
         if crossed_tank:
-            candidate_key = ("tank", min(crossed_tank))
+            candidate = ("tank", min(crossed_tank))
         elif crossed_margin:
-            candidate_key = ("margin", min(crossed_margin))
+            candidate = ("margin", min(crossed_margin))
         else:
-            candidate_key = None
-
-        if candidate_key is None:
-            self._pending_key = None
-            self._streak = 0
+            self._debounce.drop_candidate()
             return []
-
-        if candidate_key == self._pending_key:
-            self._streak += 1
-        else:
-            self._pending_key = candidate_key
-            self._streak = 1
-
-        if self._streak < self.debounce_samples:
+        if not self._debounce.confirmed(candidate):
             return []
+        self._debounce.drop_candidate()
 
-        self._pending_key = None
-        self._streak = 0
-
-        lap = frame.own_car.current_lap if frame.own_car is not None else None
-
-        kind, tightest = candidate_key
+        kind, tightest = candidate
+        self._emitted_margin_thresholds.update(crossed_margin)
         if kind == "tank":
-            for t in crossed_tank:
-                self._emitted_thresholds.add(t)
-            for m in crossed_margin:
-                self._emitted_margin_thresholds.add(m)
-            payload: dict[str, Any] = {
+            self._emitted_thresholds.update(crossed_tank)
+        return [self._event(frame, kind, tightest, remaining, margin)]
+
+    def _reconcile(self, remaining: float | None, margin: float | None) -> None:
+        """After a rewind, forget the thresholds the rewound fuel level is back above."""
+        if margin is not None and margin >= 0.0:
+            self._emitted_thresholds.clear()
+            self._emitted_margin_thresholds.clear()
+        else:
+            if remaining is not None:
+                self._emitted_thresholds = {t for t in self._emitted_thresholds if remaining <= t}
+            if margin is not None:
+                self._emitted_margin_thresholds = {m for m in self._emitted_margin_thresholds if margin <= m}
+        self._reconcile_after_rewind = False
+
+    @staticmethod
+    def _event(
+        frame: CanonicalFrame, kind: str, tightest: float, remaining: float | None, margin: float | None
+    ) -> EmittedEvent:
+        in_tank_kg = frame.fuel.fuel_in_tank_kg if frame.fuel is not None else None
+        payload: dict[str, Any]
+        if kind == "tank":
+            payload = {
                 "threshold_laps": tightest,
-                "fuel_remaining_laps": round(remaining, 2) if remaining is not None else None,
-                "fuel_in_tank_kg": frame.fuel.fuel_in_tank_kg,
+                "fuel_remaining_laps": _round2(remaining),
+                "fuel_in_tank_kg": in_tank_kg,
             }
             if margin is not None:
                 payload["fuel_margin_laps"] = round(margin, 2)
             dedupe_key = f"low_fuel:{tightest}"
         else:
-            for m in crossed_margin:
-                self._emitted_margin_thresholds.add(m)
             payload = {
                 "threshold_margin_laps": tightest,
-                "fuel_margin_laps": round(margin, 2) if margin is not None else None,
-                "fuel_in_tank_kg": frame.fuel.fuel_in_tank_kg,
+                "fuel_margin_laps": _round2(margin),
+                "fuel_in_tank_kg": in_tank_kg,
             }
             if remaining is not None:
                 payload["fuel_remaining_laps"] = round(remaining, 2)
             dedupe_key = f"low_fuel:margin:{tightest}"
+        return EmittedEvent.from_catalog(
+            event_type=EventType.LOW_FUEL,
+            lap=frame.own_car.current_lap if frame.own_car is not None else None,
+            created_at=frame.timestamp_s,
+            dedupe_key=dedupe_key,
+            payload=payload,
+        )
 
-        return [
-            EmittedEvent.from_catalog(
-                event_type=EventType.LOW_FUEL,
-                lap=lap,
-                created_at=frame.timestamp_s,
-                dedupe_key=dedupe_key,
-                payload=payload,
-            )
-        ]
+
+def _round2(value: float | None) -> float | None:
+    return round(value, 2) if value is not None else None
+
+
+def _crossed(thresholds: tuple[float, ...], value: float | None, emitted: set[float]) -> list[float]:
+    if value is None:
+        return []
+    return [t for t in thresholds if value <= t and t not in emitted]
+
+
+def _race_margin(frame: CanonicalFrame, remaining: float | None) -> float | None:
+    """The game's fuel margin, or one computed from the race laps left."""
+    if frame.fuel is not None and frame.fuel.fuel_margin_laps is not None:
+        return float(frame.fuel.fuel_margin_laps)
+    session, own = frame.session, frame.own_car
+    if (
+        remaining is None
+        or session is None
+        or session.session_type != SessionType.RACE
+        or session.total_laps is None
+        or session.total_laps <= 0
+        or own is None
+        or own.current_lap is None
+    ):
+        return None
+    fraction = lap_fraction(own.lap_distance_m, session.track_length_m)
+    return remaining - race_laps_remaining(session.total_laps, own.current_lap, fraction)
