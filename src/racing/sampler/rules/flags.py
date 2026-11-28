@@ -14,6 +14,7 @@ from racing.common.canonical import (
 from racing.common.events.catalog import EventType
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
+from racing.sampler.rules.debounce import Debouncer
 
 
 def _yellow_location_details(flags: FlagsState) -> dict[str, Any]:
@@ -54,7 +55,7 @@ def _yellow_location_details(flags: FlagsState) -> dict[str, Any]:
     return details
 
 
-_ONCE_PER_LAP: dict[FlagType, str] = {
+_ONCE_PER_LAP: dict[FlagType, EventType] = {
     FlagType.BLUE: EventType.BLUE_FLAG,
     FlagType.WHITE: EventType.LAST_LAP,
     FlagType.BLACK: EventType.BLACK_FLAG,
@@ -66,6 +67,89 @@ _YELLOWS = (FlagType.YELLOW, FlagType.DOUBLE_YELLOW)
 # States that end a yellow only after the clear hold; red, black, orange, chequered and penalty
 # flags are never held back behind a yellow.
 _CLEARING = (FlagType.GREEN, FlagType.NONE, FlagType.BLUE, FlagType.WHITE)
+_SC_ACTIVE = (SafetyCarStatus.VIRTUAL, SafetyCarStatus.FULL)
+
+
+def _event(
+    event_type: EventType,
+    ts: float,
+    lap: int | None,
+    dedupe_key: str,
+    payload: dict[str, Any],
+    expire_types: tuple[EventType, ...] = (),
+) -> EmittedEvent:
+    return EmittedEvent.from_catalog(
+        event_type, lap=lap, created_at=ts, dedupe_key=dedupe_key, payload=payload, expire_types=expire_types
+    )
+
+
+def _green(ts: float, lap: int | None, payload: dict[str, Any], expire: tuple[EventType, ...]) -> EmittedEvent:
+    return _event(EventType.GREEN_FLAG, ts, lap, f"flag:green:{lap}", payload, expire)
+
+
+class RaceStart:
+    """Whether the race has started, and the green that starts it.
+
+    The start is F1's lights out after start lights (F1 also sends a lights out before the
+    formation lap, which does not count), or the first green after a formation lap or grid.
+    """
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self.formation_seen = False
+        self.start_lights_seen = False
+        self.started = False
+
+    def observe(self, frame: CanonicalFrame, lap: int | None) -> EmittedEvent | None:
+        """Track formation and start lights; returns the lights-out green."""
+        if frame.flags is not None and frame.flags.safety_car == SafetyCarStatus.FORMATION:
+            self.formation_seen = True
+        if lap is not None and lap >= 2:
+            self.formation_seen = False  # the race is clearly running; no late "race start"
+        start: EmittedEvent | None = None
+        for native in frame.native_events:
+            if native.code == NativeCode.START_LIGHTS:
+                self.start_lights_seen = True
+            elif native.code == NativeCode.LIGHTS_OUT and self.start_lights_seen and not self.started:
+                self.start_lights_seen = False
+                self.formation_seen = False
+                self.started = True
+                start = _green(frame.timestamp_s, lap, {"cleared": "start_lights", "race_start": True},
+                               (EventType.YELLOW_FLAG,))
+        return start
+
+    def awaiting_green(self, flags: FlagsState) -> bool:
+        """A green now would be the start: after a formation lap, once it has ended."""
+        return self.formation_seen and not self.started and flags.safety_car != SafetyCarStatus.FORMATION
+
+    def start_by_green(self) -> None:
+        self.started = True
+        self.formation_seen = False
+
+
+class SafetyCarTracker:
+    """Debounced safety car deployment and its end."""
+
+    def __init__(self, samples: int) -> None:
+        self.state = Debouncer(SafetyCarStatus.NONE, samples)
+
+    def reset(self) -> None:
+        self.state.reset()
+
+    def observe(self, status: SafetyCarStatus, ts: float, lap: int | None) -> EmittedEvent | None:
+        change = self.state.observe(status)
+        if change is None:
+            return None
+        if change.current in _SC_ACTIVE:
+            return _event(EventType.SAFETY_CAR, ts, lap, f"sc:{change.current.value}:{lap}",
+                          {"status": change.current.value, "active": True})
+        if change.current == SafetyCarStatus.NONE and change.previous in _SC_ACTIVE:
+            return _event(EventType.SAFETY_CAR, ts, lap, f"sc:ending:{lap}",
+                          {"status": "ending", "previous": change.previous.value, "active": False},
+                          (EventType.SAFETY_CAR,))
+        return None
 
 
 class FlagRule(EventRule):
@@ -73,261 +157,95 @@ class FlagRule(EventRule):
 
     A yellow only clears (to green or none) after it has stayed clear for ``clear_hold_s``.
     Local yellows flicker as cars pass a stopped car (seen in ACC), and an engineer would not
-    call "green" and "yellow" again every second either.
+    call "green" and "yellow" again every second either. Blue, white (last lap), black and
+    orange are announced once per lap.
     """
 
     def __init__(self, debounce_samples: int = 2, clear_hold_s: float = 3.0) -> None:
-        self.debounce_samples = max(1, int(debounce_samples))
         self.clear_hold_s = max(0.0, float(clear_hold_s))
+        self.flag = Debouncer(FlagType.NONE, debounce_samples)
+        self.safety_car = SafetyCarTracker(debounce_samples)
+        self.race_start = RaceStart()
         self._clear_since: float | None = None
-        self._formation_seen: bool = False
-        self._start_lights_seen: bool = False
-        self._race_started: bool = False
-        self._active_flag: FlagType = FlagType.NONE
-        self._candidate_flag: FlagType | None = None
-        self._flag_streak: int = 0
         # event_type -> lap it was last announced on (once-per-lap flags)
         self._announced_lap: dict[str, int | None] = {}
 
-        self._active_sc: SafetyCarStatus = SafetyCarStatus.NONE
-        self._candidate_sc: SafetyCarStatus | None = None
-        self._sc_streak: int = 0
-
     def reset(self) -> None:
-        self._active_flag = FlagType.NONE
-        self._candidate_flag = None
-        self._flag_streak = 0
-        self._announced_lap = {}
+        self.flag.reset()
+        self.safety_car.reset()
+        self.race_start.reset()
         self._clear_since = None
-        self._formation_seen = False
-        self._start_lights_seen = False
-        self._race_started = False
-        self._active_sc = SafetyCarStatus.NONE
-        self._candidate_sc = None
-        self._sc_streak = 0
+        self._announced_lap = {}
 
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
         if ctx.session_changed or ctx.rewound:
             self.reset()
         if frame.flags is None:
             return []
-
         lap = frame.own_car.current_lap if frame.own_car is not None else None
-        emitted: list[EmittedEvent] = []
-        if frame.flags.safety_car == SafetyCarStatus.FORMATION:
-            self._formation_seen = True
-        if lap is not None and lap >= 2:
-            self._formation_seen = False  # the race is clearly running; no late "race start"
+        ts = frame.timestamp_s
+        events = [
+            self.race_start.observe(frame, lap),
+            self._evaluate_flag(frame.flags, ts, lap),
+            self.safety_car.observe(frame.flags.safety_car, ts, lap),
+        ]
+        return [ev for ev in events if ev is not None]
 
-        # F1: start lights (STLG) then lights out (LGOT). An LGOT without start lights before
-        # it (F1 also sends one before the formation lap) is not the race start.
-        for native in frame.native_events:
-            if native.code == NativeCode.START_LIGHTS:
-                self._start_lights_seen = True
-            elif native.code == NativeCode.LIGHTS_OUT and self._start_lights_seen and not self._race_started:
-                self._start_lights_seen = False
-                self._formation_seen = False
-                self._race_started = True
-                emitted.append(
-                    self._green_event(frame.timestamp_s, lap, {"cleared": "start_lights", "race_start": True})
-                )
-
-        self._evaluate_flag(frame.flags, frame.timestamp_s, lap, emitted)
-        self._evaluate_safety_car(frame.flags.safety_car, frame.timestamp_s, lap, emitted)
-        return emitted
-
-    def _evaluate_flag(
-        self,
-        flags: FlagsState,
-        ts: float,
-        lap: int | None,
-        out: list[EmittedEvent],
-    ) -> None:
-        curr_flag = flags.flag
-        if self._active_flag in _YELLOWS and curr_flag in _CLEARING:
-            if self._clear_since is None:
-                self._clear_since = ts
-            if ts - self._clear_since < self.clear_hold_s:
-                # The yellow stays open, but a blue/white shown meanwhile is still announced
-                # (debounced, once per lap) without ending the yellow.
-                if curr_flag in _ONCE_PER_LAP:
-                    if curr_flag == self._candidate_flag:
-                        self._flag_streak += 1
-                    else:
-                        self._candidate_flag = curr_flag
-                        self._flag_streak = 1
-                    if self._flag_streak >= self.debounce_samples:
-                        self._announce_once(curr_flag, ts, lap, out)
-                else:
-                    self._candidate_flag = None
-                    self._flag_streak = 0
-                return
-        else:
+    def _held_yellow(self, flag: FlagType, ts: float) -> bool:
+        """True while a clearing flag must wait for the yellow's clear hold."""
+        if not (self.flag.active in _YELLOWS and flag in _CLEARING):
             self._clear_since = None
+            return False
+        if self._clear_since is None:
+            self._clear_since = ts
+        return ts - self._clear_since < self.clear_hold_s
 
-        if curr_flag == self._active_flag:
-            self._candidate_flag = None
-            self._flag_streak = 0
-            return
+    def _evaluate_flag(self, flags: FlagsState, ts: float, lap: int | None) -> EmittedEvent | None:
+        curr = flags.flag
+        if self._held_yellow(curr, ts):
+            # The yellow stays open, but a blue/white shown meanwhile is still announced
+            # (debounced, once per lap) without ending the yellow.
+            if curr in _ONCE_PER_LAP:
+                return self._announce_once(curr, ts, lap) if self.flag.confirmed(curr) else None
+            self.flag.drop_candidate()
+            return None
 
-        if curr_flag == self._candidate_flag:
-            self._flag_streak += 1
-        else:
-            self._candidate_flag = curr_flag
-            self._flag_streak = 1
+        change = self.flag.observe(curr)
+        if change is None:
+            return None
+        prev = change.previous
+        if curr in _YELLOWS:
+            payload = {"flag": curr.value, **_yellow_location_details(flags)}
+            return _event(EventType.YELLOW_FLAG, ts, lap, f"flag:{curr.value}:{lap}", payload)
+        if curr == FlagType.GREEN:
+            return self._green_after(prev, flags, ts, lap)
+        if curr == FlagType.RED:
+            return _event(EventType.RED_FLAG, ts, lap, f"flag:red:{lap}", {"flag": "red"}, (EventType.YELLOW_FLAG,))
+        if curr in _ONCE_PER_LAP:
+            return self._announce_once(curr, ts, lap)
+        if curr == FlagType.CHEQUERED:
+            return _event(EventType.RACE_FINISHED, ts, lap, "flag:chequered", {"flag": "chequered"})
+        return None
 
-        if self._flag_streak < self.debounce_samples:
-            return
+    def _green_after(self, prev: FlagType, flags: FlagsState, ts: float, lap: int | None) -> EmittedEvent | None:
+        """Green ends a yellow, restarts after a red, or starts the race after the formation."""
+        if prev in _YELLOWS or prev == FlagType.RED:
+            payload: dict[str, Any] = {"cleared": prev.value}
+            if prev == FlagType.RED:
+                payload["restart"] = True
+            expire = (EventType.YELLOW_FLAG, EventType.RED_FLAG) if prev == FlagType.RED else (EventType.YELLOW_FLAG,)
+            self.race_start.formation_seen = False
+            return _green(ts, lap, payload, expire)
+        if self.race_start.awaiting_green(flags):
+            self.race_start.start_by_green()
+            return _green(ts, lap, {"cleared": "formation", "race_start": True}, (EventType.YELLOW_FLAG,))
+        return None
 
-        prev_flag = self._active_flag
-        self._active_flag = curr_flag
-        self._candidate_flag = None
-        self._flag_streak = 0
-
-        if curr_flag in _YELLOWS:
-            payload = {"flag": curr_flag.value, **_yellow_location_details(flags)}
-            out.append(
-                EmittedEvent.from_catalog(
-                    event_type=EventType.YELLOW_FLAG,
-                    lap=lap,
-                    created_at=ts,
-                    dedupe_key=f"flag:{curr_flag.value}:{lap}",
-                    payload=payload,
-                )
-            )
-        elif curr_flag == FlagType.GREEN and (
-            prev_flag in _YELLOWS
-            or prev_flag == FlagType.RED
-            or (
-                self._formation_seen
-                and not self._race_started
-                and flags.safety_car != SafetyCarStatus.FORMATION
-            )
-        ):
-            if prev_flag in _YELLOWS or prev_flag == FlagType.RED:
-                payload: dict[str, Any] = {"cleared": prev_flag.value}
-                if prev_flag == FlagType.RED:
-                    payload["restart"] = True
-            else:  # first green after the formation lap / grid: the race has started
-                payload = {"cleared": "formation", "race_start": True}
-                self._race_started = True
-            self._formation_seen = False
-            out.append(
-                EmittedEvent.from_catalog(
-                    event_type=EventType.GREEN_FLAG,
-                    lap=lap,
-                    created_at=ts,
-                    dedupe_key=f"flag:green:{lap}",
-                    payload=payload,
-                    expire_types=(EventType.YELLOW_FLAG, EventType.RED_FLAG) if prev_flag == FlagType.RED else (EventType.YELLOW_FLAG,),
-                )
-            )
-        elif curr_flag == FlagType.RED:
-            out.append(
-                EmittedEvent.from_catalog(
-                    event_type=EventType.RED_FLAG,
-                    lap=lap,
-                    created_at=ts,
-                    dedupe_key=f"flag:red:{lap}",
-                    payload={"flag": "red"},
-                    expire_types=(EventType.YELLOW_FLAG,),
-                )
-            )
-        elif curr_flag in _ONCE_PER_LAP:
-            self._announce_once(curr_flag, ts, lap, out)
-        elif curr_flag == FlagType.CHEQUERED:
-            out.append(
-                EmittedEvent.from_catalog(
-                    event_type=EventType.RACE_FINISHED,
-                    lap=lap,
-                    created_at=ts,
-                    dedupe_key="flag:chequered",
-                    payload={"flag": "chequered"},
-                )
-            )
-
-    def _green_event(self, ts: float, lap: int | None, payload: dict[str, Any]) -> EmittedEvent:
-        return EmittedEvent.from_catalog(
-            event_type=EventType.GREEN_FLAG,
-            lap=lap,
-            created_at=ts,
-            dedupe_key=f"flag:green:{lap}",
-            payload=payload,
-            expire_types=(EventType.YELLOW_FLAG,),
-        )
-
-    def _announce_once(self, flag: FlagType, ts: float, lap: int | None, out: list[EmittedEvent]) -> None:
-        """Emit a once-per-lap flag event (blue flickers while being lapped and white stays up
-        for the whole final lap, so interruptions must not re-announce them within a lap)."""
+    def _announce_once(self, flag: FlagType, ts: float, lap: int | None) -> EmittedEvent | None:
+        """A once-per-lap flag event (blue flickers while being lapped and white stays up for the
+        whole final lap, so interruptions must not re-announce them within a lap)."""
         event_type = _ONCE_PER_LAP[flag]
         if event_type in self._announced_lap and self._announced_lap[event_type] == lap:
-            return
+            return None
         self._announced_lap[event_type] = lap
-        out.append(self._simple_flag_event(event_type, ts, lap, f"flag:{flag.value}:{lap}", {"flag": flag.value}))
-
-    @staticmethod
-    def _simple_flag_event(
-        event_type: str,
-        ts: float,
-        lap: int | None,
-        dedupe_key: str,
-        payload: dict[str, Any],
-    ) -> EmittedEvent:
-        return EmittedEvent.from_catalog(
-            event_type=event_type,
-            lap=lap,
-            created_at=ts,
-            dedupe_key=dedupe_key,
-            payload=payload,
-        )
-
-    def _evaluate_safety_car(
-        self,
-        curr_sc: SafetyCarStatus,
-        ts: float,
-        lap: int | None,
-        out: list[EmittedEvent],
-    ) -> None:
-        if curr_sc == self._active_sc:
-            self._candidate_sc = None
-            self._sc_streak = 0
-            return
-
-        if curr_sc == self._candidate_sc:
-            self._sc_streak += 1
-        else:
-            self._candidate_sc = curr_sc
-            self._sc_streak = 1
-
-        if self._sc_streak < self.debounce_samples:
-            return
-
-        prev_sc = self._active_sc
-        self._active_sc = curr_sc
-        self._candidate_sc = None
-        self._sc_streak = 0
-
-        if curr_sc in (SafetyCarStatus.VIRTUAL, SafetyCarStatus.FULL):
-            out.append(
-                EmittedEvent.from_catalog(
-                    event_type=EventType.SAFETY_CAR,
-                    lap=lap,
-                    created_at=ts,
-                    dedupe_key=f"sc:{curr_sc.value}:{lap}",
-                    payload={"status": curr_sc.value, "active": True},
-                )
-            )
-        elif curr_sc == SafetyCarStatus.NONE and prev_sc in (
-            SafetyCarStatus.VIRTUAL,
-            SafetyCarStatus.FULL,
-        ):
-            out.append(
-                EmittedEvent.from_catalog(
-                    event_type=EventType.SAFETY_CAR,
-                    lap=lap,
-                    created_at=ts,
-                    dedupe_key=f"sc:ending:{lap}",
-                    payload={"status": "ending", "previous": prev_sc.value, "active": False},
-                    expire_types=(EventType.SAFETY_CAR,),
-                )
-            )
+        return _event(event_type, ts, lap, f"flag:{flag.value}:{lap}", {"flag": flag.value})
