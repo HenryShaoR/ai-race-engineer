@@ -6,8 +6,8 @@ Verified against ACC 1.7 (sm 1.9). Differences from AC seen in the recordings:
 - graphics.isValidLap stays 1 even when the lap time is deleted -> lap validity unavailable
   (comes later from the UDP broadcast API).
 - physics.brakeBias needs a per-car offset to match the in-car display (720S GT3 Evo: raw 0.75
-  shown as 58 %). Only verified offsets are listed in ACC_BRAKE_BIAS_OFFSETS; other cars report
-  no brake bias rather than a wrong one.
+  shown as 58 %). Offsets live in acc_brake_bias.yaml next to this file (editable); cars not listed there
+  report no brake bias rather than a wrong one.
 - The player's own flag never shows yellow; yellows come from GlobalYellow / GlobalYellow1..3.
 - graphics.lastSectorTime is the cumulative split (AC: the sector's own time).
 - GlobalRed is set during the start procedure (grid and formation lap) until the race goes
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import logging
+from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from racing.common.canonical import (
@@ -44,10 +45,33 @@ from racing.sampler.decoders.maps.ac_structs import ACC_STRUCTS, parse_block, ws
 logger = logging.getLogger("racing.sampler.acc")
 
 # carModel -> percentage points added to physics.brakeBias * 100 to match the in-car display.
-# Add a car only after checking it against the display (raw value from `record probe`).
-ACC_BRAKE_BIAS_OFFSETS: dict[str, float] = {
-    "mclaren_720s_gt3_evo": -17.0,  # raw 0.75 -> 58 % (verified in game)
-}
+BRAKE_BIAS_FILE = Path(__file__).with_name("acc_brake_bias.yaml")
+
+
+def load_brake_bias_offsets(path: Path | str | None = None) -> dict[str, float]:
+    """Read per-car brake bias offsets from YAML; invalid entries are skipped with a warning."""
+    import yaml
+
+    file = Path(path) if path is not None else BRAKE_BIAS_FILE
+    try:
+        data = yaml.safe_load(file.read_text(encoding="utf-8")) or {}
+    except FileNotFoundError:
+        logger.warning("ACC brake bias offsets file %s not found; brake bias unavailable", file)
+        return {}
+    except yaml.YAMLError as exc:
+        logger.error("Cannot parse ACC brake bias offsets file %s: %s", file, exc)
+        return {}
+    raw = data.get("offsets") if isinstance(data, dict) else None
+    if not isinstance(raw, dict):
+        logger.error("%s: expected an 'offsets:' mapping of carModel -> offset", file)
+        return {}
+    offsets: dict[str, float] = {}
+    for car, value in raw.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not -50 <= value <= 50:
+            logger.warning("%s: ignoring brake bias offset %r for %r (expected a number)", file, value, car)
+            continue
+        offsets[str(car)] = float(value)
+    return offsets
 
 ACC_SESSION_TYPES: dict[int, SessionType] = {
     **AC_SESSION_TYPES,
@@ -150,6 +174,7 @@ class AccSpec(AcSpec):
     structs: Mapping[str, type] = field(default_factory=lambda: dict(ACC_STRUCTS))
     session_types: Mapping[int, SessionType] = field(default_factory=lambda: dict(ACC_SESSION_TYPES))
     flags: Mapping[int, FlagType] = field(default_factory=lambda: dict(ACC_FLAGS))
+    brake_bias_file: Path | None = None  # None -> acc_brake_bias.yaml next to this module
 
     def build_field_map(self) -> dict[str, FieldSpec]:
         m = {k: v for k, v in super().build_field_map().items() if k not in ACC_REMOVED_FIELDS}
@@ -195,16 +220,21 @@ class AccSpec(AcSpec):
         p_struct = self.structs["physics"]
         s_struct = self.structs["static"]
         unknown_logged: set[str] = set()
+        offsets = load_brake_bias_offsets(self.brake_bias_file)
 
         def brake_bias(raw: RawSnapshot, frame: CanonicalFrame, changed: set[str]) -> None:
             if "physics" not in raw.slots or "static" not in raw.slots or not ({"physics", "static"} & changed):
                 return
             car = wstr(parse_block(s_struct, raw.slots["static"].data).carModel)
-            offset = ACC_BRAKE_BIAS_OFFSETS.get(car)
+            offset = offsets.get(car)
             if offset is None:
                 if car and car not in unknown_logged:
                     unknown_logged.add(car)
-                    logger.info("No verified brake bias offset for ACC car %r; brake bias unavailable", car)
+                    logger.info(
+                        "No brake bias offset for ACC car %r in %s; brake bias unavailable",
+                        car,
+                        self.brake_bias_file or BRAKE_BIAS_FILE,
+                    )
                 return
             raw_bias = float(parse_block(p_struct, raw.slots["physics"].data).brakeBias)
             if raw_bias <= 0.0:

@@ -42,6 +42,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "racing.common" = ["schema.sql", "migrations/*.sql"]
+"racing.sampler.decoders.maps" = ["*.yaml"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

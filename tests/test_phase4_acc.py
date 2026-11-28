@@ -195,6 +195,23 @@ class AccDecoderTests(unittest.TestCase):
         wet = dec(31.0, graphics=acc_graphics(packet_id=2, rain=3, grip=4))
         self.assertEqual((wet.weather.weather_condition, wet.weather.track_grip), ("medium_rain", "damp"))
 
+    def test_brake_bias_offsets_file_loads_and_is_editable(self) -> None:
+        from racing.sampler.decoders.maps.acc import AccSpec, load_brake_bias_offsets
+
+        bundled = load_brake_bias_offsets()
+        self.assertEqual(bundled["mclaren_720s_gt3_evo"], -17.0)
+        self.assertGreaterEqual(len(bundled), 40)
+        with tempfile.TemporaryDirectory() as tmp:
+            custom = Path(tmp) / "bias.yaml"
+            custom.write_text(
+                "offsets:\n  mclaren_720s_gt3_evo: -16.5\n  broken_car: fast\n", encoding="utf-8"
+            )
+            self.assertEqual(load_brake_bias_offsets(custom), {"mclaren_720s_gt3_evo": -16.5})
+            dec = _Decode(AccSpec(brake_bias_file=custom))
+            f = dec(1.0, static=acc_static(), physics=acc_physics(packet_id=1), graphics=acc_graphics(packet_id=1))
+            self.assertEqual(f.own_car.brake_bias_pct, 58.5)
+            self.assertEqual(load_brake_bias_offsets(Path(tmp) / "missing.yaml"), {})
+
     def test_brake_bias_unknown_car_is_not_guessed(self) -> None:
         st = AccStatic.from_buffer_copy(acc_static())
         for i in range(len(st.carModel)):
