@@ -23,6 +23,7 @@ from typing import Any, Mapping
 from racing.common.config import SamplerConfig
 from racing.sampler.buffers.base import TelemetryBuffer
 from racing.sampler.buffers.shm import ShmBlockSpec, ShmBuffer
+from racing.sampler.buffers.shm_consistency import ContentCompare, WriteGuard
 from racing.sampler.decoders.field_map import FieldSpec
 from racing.sampler.decoders.maps.rf2 import (
     RF2_BLOCK_NAMES,
@@ -88,16 +89,16 @@ class LmuSpec(Rf2FamilySpec):
     def block_specs(self) -> dict[str, ShmBlockSpec]:
         if self.source == "rf2_plugin":
             return {
-                name: ShmBlockSpec(spec.name, spec.size, 0, version_block=True, missing_hint=LMU_PLUGIN_MISSING_HINT)
+                name: replace(spec, missing_hint=LMU_PLUGIN_MISSING_HINT)
                 for name, spec in super().block_specs().items()
             }
         return {
             LMU_DATA_CHANNEL: ShmBlockSpec(
                 LMU_BLOCK_NAME,
                 LMU_BUILTIN_LAYOUT.scoring_size,
-                counter_offset=None,
-                guard_name=LMU_LOCK_NAME,
-                reopen_when_unchanged=True,
+                # No counter: new data is new content; a restarted game is picked up by re-opening.
+                ContentCompare(reopen_on_stall=True),
+                guard=WriteGuard(LMU_LOCK_NAME),
                 missing_hint=LMU_MISSING_HINT,
             )
         }

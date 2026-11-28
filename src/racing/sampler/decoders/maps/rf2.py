@@ -49,6 +49,7 @@ from racing.common.units import (
 )
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
+from racing.sampler.buffers.shm_consistency import VersionBlock
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
 from racing.sampler.decoders.maps.rf2_structs import (
@@ -429,10 +430,10 @@ class Rf2FamilySpec(ShmGameSpec):
     def block_specs(self) -> dict[str, ShmBlockSpec]:
         layout = RF2_PLUGIN_LAYOUT
         return {
-            TELEMETRY: ShmBlockSpec(RF2_BLOCK_NAMES[TELEMETRY], layout.telemetry_size, 0,
-                                    version_block=True, missing_hint=RF2_MISSING_HINT),
-            SCORING: ShmBlockSpec(RF2_BLOCK_NAMES[SCORING], layout.scoring_size, 0,
-                                  version_block=True, missing_hint=RF2_MISSING_HINT),
+            TELEMETRY: ShmBlockSpec(RF2_BLOCK_NAMES[TELEMETRY], layout.telemetry_size, VersionBlock(),
+                                    missing_hint=RF2_MISSING_HINT),
+            SCORING: ShmBlockSpec(RF2_BLOCK_NAMES[SCORING], layout.scoring_size, VersionBlock(),
+                                  missing_hint=RF2_MISSING_HINT),
         }
 
     # ------------------------------------------------------------------ field map

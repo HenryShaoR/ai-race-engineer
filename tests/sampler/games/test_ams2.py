@@ -13,6 +13,7 @@ from racing.app.harness import LocalHarness
 from racing.common.canonical import FlagType, Provenance, SafetyCarStatus, SessionType
 from racing.common.db import apply_migrations, connect_db
 from racing.sampler.buffers.replay import ReplayBuffer
+from racing.sampler.buffers.shm_consistency import Seqlock
 from racing.sampler.decoders.maps.ams2 import AMS2_SPEC
 from racing.sampler.decoders.maps.ams2_structs import (
     SEQUENCE_OFFSET,
@@ -60,7 +61,7 @@ def test_struct_offsets_match_header_layout() -> None:
 
 def test_block_spec_uses_the_seqlock() -> None:
     (spec,) = AMS2_SPEC.block_specs().values()
-    assert (spec.name, spec.size, spec.counter_offset, spec.seqlock) == ("$pcars2$", 20700, 7320, True)
+    assert (spec.name, spec.size, spec.consistency) == ("$pcars2$", 20700, Seqlock(offset=7320))
 
 
 # ------------------------------------------------------------------------------ decoding

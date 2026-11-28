@@ -45,6 +45,7 @@ from racing.common.units import (
 )
 from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
+from racing.sampler.buffers.shm_consistency import Seqlock
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
 from racing.sampler.decoders.maps.ams2_structs import (
@@ -436,8 +437,8 @@ class Ams2Spec(ShmGameSpec):
     game_id: str = "ams2"
 
     def block_specs(self) -> dict[str, ShmBlockSpec]:
-        return {CHANNEL: ShmBlockSpec(BLOCK_NAME, SHARED_MEMORY_SIZE, counter_offset=SEQUENCE_OFFSET,
-                                      seqlock=True, missing_hint=MISSING_HINT)}
+        return {CHANNEL: ShmBlockSpec(BLOCK_NAME, SHARED_MEMORY_SIZE, Seqlock(offset=SEQUENCE_OFFSET),
+                                      missing_hint=MISSING_HINT)}
 
     def build_field_map(self) -> dict[str, FieldSpec]:
         game_id = self.game_id

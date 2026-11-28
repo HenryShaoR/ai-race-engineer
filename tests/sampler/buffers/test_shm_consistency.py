@@ -10,12 +10,13 @@ import pytest
 from racing.devtools.record import SHM_GAME_BLOCKS, probe_shm, record_shm
 from racing.sampler.buffers.replay import RecordingReader
 from racing.sampler.buffers.shm import ShmBlockSpec
+from racing.sampler.buffers.shm_consistency import ContentCompare, VersionBlock, WriteGuard
 from tests.support.fakes import FakeShm
 from tests.support.shm import _buffer, _lock, _versioned
 
-RF2_SPEC = {"scoring": ShmBlockSpec("$rFactor2SMMP_Scoring$", 32, 0, version_block=True)}
-LMU_SPEC = {"data": ShmBlockSpec("LMU_Data", 32, None, guard_name="LMU_SharedMemoryLockData",
-                                 reopen_when_unchanged=True)}
+RF2_SPEC = {"scoring": ShmBlockSpec("$rFactor2SMMP_Scoring$", 32, VersionBlock())}
+LMU_SPEC = {"data": ShmBlockSpec("LMU_Data", 32, ContentCompare(reopen_on_stall=True),
+                                 guard=WriteGuard("LMU_SharedMemoryLockData"))}
 
 
 def test_version_block_accepts_consistent_copy() -> None:
@@ -50,11 +51,6 @@ def test_version_block_rejects_copy_overtaken_by_a_write() -> None:
     slot = buf.snapshot().slots["scoring"]
     assert buf.torn_reads == 1
     assert struct.unpack_from("<i", slot.data, 8)[0] == 2  # the retry got the newer frame
-
-
-def test_version_block_requires_counter_at_zero() -> None:
-    with pytest.raises(ValueError, match="counter_offset=0"):
-        ShmBlockSpec("$rFactor2SMMP_Scoring$", 32, 4, version_block=True)
 
 
 def test_guard_busy_skips_copies_until_idle() -> None:
@@ -110,7 +106,7 @@ def test_unchanged_content_block_reopens_after_stall() -> None:
 def test_static_content_block_does_not_reopen() -> None:
     shm, mono = FakeShm(), [0.0]
     shm.data["stat"] = bytes(8)
-    buf = _buffer(shm, {"static": ShmBlockSpec("stat", 8, None)}, mono)
+    buf = _buffer(shm, {"static": ShmBlockSpec("stat", 8)}, mono)
     buf.snapshot()
     mono[0] = 10.0
     buf.snapshot()

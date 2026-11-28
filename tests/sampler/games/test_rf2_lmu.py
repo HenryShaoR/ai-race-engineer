@@ -17,6 +17,7 @@ from racing.common.config import load_config
 from racing.common.db import apply_migrations, connect_db
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.replay import ReplayBuffer
+from racing.sampler.buffers.shm_consistency import ContentCompare, VersionBlock, WriteGuard
 from racing.sampler.decoders.maps.lmu import LMU_PLUGIN_SPEC, LMU_SPEC, LmuSpec
 from racing.sampler.decoders.maps.rf2 import RF2_SPEC, session_type_for
 from racing.sampler.decoders.maps.rf2_structs import (
@@ -194,10 +195,11 @@ def test_lmu_decoder_reads_the_rf2_plugin_blocks_too() -> None:
 
 def test_lmu_block_specs_per_source() -> None:
     (builtin,) = LMU_SPEC.block_specs().values()
-    assert (builtin.name, builtin.counter_offset, builtin.guard_name, builtin.reopen_when_unchanged) == (
-        "LMU_Data", None, "LMU_SharedMemoryLockData", True)
+    assert (builtin.name, builtin.consistency, builtin.guard) == (
+        "LMU_Data", ContentCompare(reopen_on_stall=True), WriteGuard("LMU_SharedMemoryLockData"))
     plugin = LMU_PLUGIN_SPEC.block_specs()
-    assert set(plugin) == {"scoring", "telemetry"} and all(s.version_block for s in plugin.values())
+    assert set(plugin) == {"scoring", "telemetry"}
+    assert all(s.consistency == VersionBlock() for s in plugin.values())
     with pytest.raises(ValueError):
         LmuSpec(source="nope")
 

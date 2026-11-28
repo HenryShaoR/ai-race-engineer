@@ -17,6 +17,7 @@ from racing.common.db import apply_migrations, connect_db
 from racing.common.units import INT32_MAX
 from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.buffers.shm import ShmBlockSpec, ShmBuffer
+from racing.sampler.buffers.shm_consistency import Counter
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
 from tests.support.ac import (
@@ -174,7 +175,7 @@ class ShmBufferTests(unittest.TestCase):
         self.shm = FakeShm()
         self.mono = [0.0]
         self.buf = ShmBuffer(
-            {"physics": ShmBlockSpec("phys", 16, 0), "static": ShmBlockSpec("stat", 8, None)},
+            {"physics": ShmBlockSpec("phys", 16, Counter()), "static": ShmBlockSpec("stat", 8)},
             opener=self.shm.opener,
             clock=lambda: 100.0 + self.mono[0],
             monotonic=lambda: self.mono[0],

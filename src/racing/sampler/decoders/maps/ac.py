@@ -29,6 +29,7 @@ from racing.common.config import SamplerConfig
 from racing.common.units import CORNERS, lap_ms, litres_to_kg
 from racing.sampler.buffers.base import RawSlot, RawSnapshot, TelemetryBuffer
 from racing.sampler.buffers.shm import ShmBlockSpec
+from racing.sampler.buffers.shm_consistency import Counter, Seqlock
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
@@ -438,9 +439,9 @@ class AcSpec(ShmGameSpec):
 
     def block_specs(self) -> dict[str, ShmBlockSpec]:
         return {
-            "physics": ShmBlockSpec(SHM_BLOCK_NAMES["physics"], ctypes.sizeof(self.structs["physics"]), 0),
-            "graphics": ShmBlockSpec(SHM_BLOCK_NAMES["graphics"], ctypes.sizeof(self.structs["graphics"]), 0),
-            "static": ShmBlockSpec(SHM_BLOCK_NAMES["static"], ctypes.sizeof(self.structs["static"]), None),
+            "physics": ShmBlockSpec(SHM_BLOCK_NAMES["physics"], ctypes.sizeof(self.structs["physics"]), Counter()),
+            "graphics": ShmBlockSpec(SHM_BLOCK_NAMES["graphics"], ctypes.sizeof(self.structs["graphics"]), Counter()),
+            "static": ShmBlockSpec(SHM_BLOCK_NAMES["static"], ctypes.sizeof(self.structs["static"])),
             **({APP_CHANNEL: APP_BLOCK_SPEC} if self.app else {}),
         }
 
@@ -448,8 +449,7 @@ class AcSpec(ShmGameSpec):
 APP_BLOCK_SPEC = ShmBlockSpec(
     AC_APP_BLOCK_NAME,
     ctypes.sizeof(AcAppBlock),
-    counter_offset=4,
-    seqlock=True,
+    Seqlock(offset=4),
     missing_hint="AiRaceEngineer AC app not running: install it with "
     "'python -m racing.devtools.install_ac_app' and enable it in-game",
 )

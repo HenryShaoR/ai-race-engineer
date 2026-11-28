@@ -20,6 +20,7 @@ from racing.common.config import load_config
 from racing.common.db import apply_migrations, connect_db
 from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
 from racing.sampler.buffers.shm import ShmBlockSpec, ShmBuffer
+from racing.sampler.buffers.shm_consistency import Seqlock
 from racing.sampler.decoders.maps.ac import AC_SPEC
 from racing.sampler.decoders.maps.ac_standings import app_cars
 from racing.sampler.decoders.maps.ac_structs import (
@@ -144,7 +145,7 @@ class AppSourceTests(unittest.TestCase):
 class SeqlockTests(unittest.TestCase):
     def test_odd_sequence_is_a_torn_read(self) -> None:
         shm = FakeShm()
-        buf = ShmBuffer({"cars": ShmBlockSpec("app", 16, 4, seqlock=True)}, opener=shm.opener, clock=lambda: 1.0)
+        buf = ShmBuffer({"cars": ShmBlockSpec("app", 16, Seqlock(offset=4))}, opener=shm.opener, clock=lambda: 1.0)
         shm.data["app"] = struct.pack("<4i", 1, 3, 0, 0)  # writing
         buf.open()
         self.assertNotIn("cars", buf.snapshot().slots)

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import logging
-import struct
 import time
-from dataclasses import dataclass
-from typing import Callable, Mapping, Protocol
+from dataclasses import dataclass, field
+from typing import Callable, Hashable, Mapping, Protocol
 
 from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot, TelemetryBuffer
+from racing.sampler.buffers.shm_consistency import Consistency, ContentCompare, WriteGuard
 
 logger = logging.getLogger("racing.sampler.shm")
 
@@ -28,30 +28,14 @@ BlockOpener = Callable[[str, int], Block]
 
 @dataclass(frozen=True)
 class ShmBlockSpec:
-    """One named block: OS mapping name, bytes to copy, and optional int32 update-counter offset."""
+    """One named block: OS mapping name, bytes to copy, and how to copy it consistently."""
 
     name: str
     size: int
-    counter_offset: int | None = 0
-    # Seqlock writer (our AC app): the counter is odd while a write is in progress, so a
-    # copy taken with an odd counter is torn even if the counter did not change.
-    seqlock: bool = False
+    consistency: Consistency = field(default_factory=ContentCompare)
+    guard: WriteGuard | None = None
     # Shown once when the mapping is missing (default: the game is not running yet).
     missing_hint: str | None = None
-    # rF2 plugin style: uint32 mVersionUpdateBegin at 0 and mVersionUpdateEnd at 4. A copy is
-    # consistent only if begin == end in the copy and both are unchanged right after it.
-    version_block: bool = False
-    # Separate read-only mapping whose int32 at ``guard_busy_offset`` is non-zero while the
-    # game writes (LMU's LMU_SharedMemoryLockData {waiters, busy}). We never take the lock.
-    guard_name: str | None = None
-    guard_busy_offset: int = 4
-    # Content-compared blocks (no counter) re-open after ``stall_s`` without a change, so a
-    # restarted game is picked up. Leave off for truly static blocks.
-    reopen_when_unchanged: bool = False
-
-    def __post_init__(self) -> None:
-        if self.version_block and self.counter_offset != 0:
-            raise ValueError(f"{self.name}: version_block needs counter_offset=0 (mVersionUpdateBegin)")
 
 
 def _default_opener(name: str, min_size: int) -> Block:
@@ -64,14 +48,12 @@ class ShmBuffer(TelemetryBuffer):
     """Copies named shared-memory blocks into slots, one slot per channel.
 
     - A missing mapping means "game not running"; opening is retried every ``reopen_interval_s``.
-    - Blocks with a counter are accepted only if the counter is unchanged before and after the
-      copy (torn-read check, retried ``max_read_retries`` times); an unchanged counter keeps the
-      previous slot so ``seq`` only advances on new data.
-    - A counter that does not change for ``stall_s`` closes and re-opens the block, which picks
-      up a restarted game. Blocks without a counter are compared by content (and re-opened the
-      same way when ``reopen_when_unchanged``).
-    - ``version_block`` (rF2 plugin): begin == end in the copy and both unchanged after it.
-    - ``guard_name`` (LMU): skip a copy while the game's lock mapping reports busy, before or
+    - Each block's ``Consistency`` strategy accepts or rejects a copy (a rejected copy is a torn
+      read, retried ``max_read_retries`` times) and says whether it holds new data; a copy with
+      no new data keeps the previous slot, so ``seq`` only advances on new data.
+    - No new data for ``stall_s`` closes and re-opens the block (when the strategy asks for it),
+      which picks up a restarted game.
+    - A ``WriteGuard`` (LMU): skip a copy while the game's lock mapping reports busy, before or
       after copying. The guard is only read, never taken; if it is missing, reads go unguarded.
     """
 
@@ -100,7 +82,7 @@ class ShmBuffer(TelemetryBuffer):
         self._guard_missing_logged: set[str] = set()
         self._next_open_attempt: dict[str, float] = {}
         self._slots: dict[str, RawSlot] = {}
-        self._last_counter: dict[str, int] = {}
+        self._last_key: dict[str, Hashable] = {}
         self._last_change_mono: dict[str, float] = {}
         self._missing_logged: set[str] = set()
         self._seq = 0
@@ -142,24 +124,15 @@ class ShmBuffer(TelemetryBuffer):
             return
 
         mono = self._monotonic()
-        if spec.counter_offset is not None:
-            counter = struct.unpack_from("<i", data, spec.counter_offset)[0]
-            if self._last_counter.get(channel) == counter:
-                if mono - self._last_change_mono.get(channel, mono) >= self.stall_s:
-                    logger.info("Block %s stalled for %.1fs; re-opening", spec.name, self.stall_s)
-                    self._close_block(channel)
-                    self._last_change_mono[channel] = mono
-                return
-            self._last_counter[channel] = counter
-        else:
-            prev = self._slots.get(channel)
-            if prev is not None and prev.data == data:
-                if spec.reopen_when_unchanged and mono - self._last_change_mono.get(channel, mono) >= self.stall_s:
-                    logger.info("Block %s unchanged for %.1fs; re-opening", spec.name, self.stall_s)
-                    self._close_block(channel)
-                    self._last_change_mono[channel] = mono
-                return
-
+        key = spec.consistency.change_key(data)
+        if channel in self._last_key and self._last_key[channel] == key:
+            stalled = mono - self._last_change_mono.get(channel, mono) >= self.stall_s
+            if spec.consistency.reopen_on_stall and stalled:
+                logger.info("Block %s unchanged for %.1fs; re-opening", spec.name, self.stall_s)
+                self._close_block(channel)
+                self._last_change_mono[channel] = mono
+            return
+        self._last_key[channel] = key
         self._last_change_mono[channel] = mono
         self._seq += 1
         self._slots[channel] = RawSlot(channel=channel, data=data, timestamp_s=now, seq=self._seq)
@@ -175,18 +148,7 @@ class ShmBuffer(TelemetryBuffer):
                 if guard is not None and self._guard_busy(channel, guard, spec):
                     self.torn_reads += 1
                     continue
-                if spec.counter_offset is None:
-                    return data
-                if spec.version_block:
-                    begin, end = struct.unpack_from("<II", data, 0)
-                    if begin == end and block.read(8)[:8] == data[:8]:
-                        return data
-                    self.torn_reads += 1
-                    continue
-                before = struct.unpack_from("<i", data, spec.counter_offset)[0]
-                after_raw = block.read(spec.counter_offset + 4)
-                after = struct.unpack_from("<i", after_raw, spec.counter_offset)[0]
-                if before == after and not (spec.seqlock and before % 2):
+                if spec.consistency.consistent(data, block.read):
                     return data
                 self.torn_reads += 1
         except Exception:
@@ -200,7 +162,7 @@ class ShmBuffer(TelemetryBuffer):
 
     def _guard_for(self, channel: str, spec: ShmBlockSpec) -> Block | None:
         """Open the block's write-guard mapping lazily; read unguarded while it is missing."""
-        if spec.guard_name is None:
+        if spec.guard is None:
             return None
         guard = self._guards.get(channel)
         if guard is not None:
@@ -210,12 +172,12 @@ class ShmBuffer(TelemetryBuffer):
             return None
         self._next_guard_attempt[channel] = mono + self.reopen_interval_s
         try:
-            guard = self._opener(spec.guard_name, spec.guard_busy_offset + 4)
+            guard = self._opener(spec.guard.name, spec.guard.size)
         except (FileNotFoundError, ValueError) as exc:
             if channel not in self._guard_missing_logged:
                 self._guard_missing_logged.add(channel)
                 logger.warning("Write guard %s for %s unavailable (%s); reading unguarded",
-                               spec.guard_name, spec.name, exc)
+                               spec.guard.name, spec.name, exc)
             return None
         self._guard_missing_logged.discard(channel)
         self._guards[channel] = guard
@@ -223,10 +185,9 @@ class ShmBuffer(TelemetryBuffer):
 
     def _guard_busy(self, channel: str, guard: Block, spec: ShmBlockSpec) -> bool:
         try:
-            raw = guard.read(spec.guard_busy_offset + 4)
-            return struct.unpack_from("<i", raw, spec.guard_busy_offset)[0] != 0
+            return spec.guard.busy(guard.read(spec.guard.size))
         except Exception:
-            logger.debug("Write guard %s read failed; re-opening later", spec.guard_name, exc_info=True)
+            logger.debug("Write guard %s read failed; re-opening later", spec.guard.name, exc_info=True)
             self._close_guard(channel)
             return False
 
@@ -270,5 +231,6 @@ class ShmBuffer(TelemetryBuffer):
                 block.close()
             except Exception:
                 logger.debug("Error closing block %s", channel, exc_info=True)
-        self._last_counter.pop(channel, None)
+        if self.blocks[channel].consistency.forget_on_reopen:
+            self._last_key.pop(channel, None)
         self._close_guard(channel)  # a restarted game recreates its lock mapping too
