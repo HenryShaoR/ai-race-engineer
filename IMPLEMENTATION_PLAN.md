@@ -707,8 +707,8 @@ race-engineer/
       sinks/       base.py, current_state.py, samples.py, laps.py, events.py
       rules/       base.py, debounce.py, flags.py, fuel.py, laps.py, pit.py, position.py,
                    native.py, flashback.py, race_finish.py, neighbors.py
+    cli/           harness.py (racing-harness: tools, events and the agent, optionally over a replay)
     app/
-      main.py
       harness/     harness.py, records.py, registry.py, event_feed.py,
                    repositories/, services/ (base.py TelemetryService, bundle.py HarnessServices, health.py, ...),
                    tools/, subscriptions/
