@@ -245,6 +245,52 @@ class AccDecoderTests(unittest.TestCase):
         late = dec(501.2, graphics=acc_graphics(packet_id=6, completed_laps=3, sector=0))
         self.assertEqual(late.own_car.sector, 1)
 
+    def test_own_white_is_slow_car_not_last_lap(self) -> None:
+        dec = _Decode()
+        dec(0.0, static=acc_static(), graphics=acc_graphics(packet_id=1))
+        f = dec(70.68, graphics=acc_graphics(packet_id=2, flag=4, global_flags={"GlobalGreen": 1}))
+        self.assertEqual(f.flags.flag, FlagType.GREEN)
+        f = dec(343.5, graphics=acc_graphics(packet_id=3, flag=0, global_flags={"GlobalWhite": 1}))
+        self.assertEqual(f.flags.flag, FlagType.WHITE)
+
+    def test_penalty_becomes_pena_native_event_once(self) -> None:
+        from racing.app.agent.voice.events import format_proactive_event_prompt
+        from racing.common.canonical import EventRecord
+
+        dec = _Decode()
+        dec(0.0, static=acc_static(), graphics=acc_graphics(packet_id=1))
+        g = AccGraphics.from_buffer_copy(acc_graphics(packet_id=2, completed_laps=1))
+        g.penalty = 11  # observed: DSQ for pit-lane speeding with penalties enabled
+        f = dec(163.1, graphics=bytes(g))
+        self.assertEqual(len(f.native_events), 1)
+        ev = f.native_events[0]
+        self.assertEqual(ev.code, "PENA")
+        self.assertEqual(
+            {k: ev.payload[k] for k in ("penalty", "infringement", "category", "is_player", "lap")},
+            {
+                "penalty": "disqualified",
+                "infringement": "pit_lane_speeding",
+                "category": "disqualification",
+                "is_player": True,
+                "lap": 2,
+            },
+        )
+        self.assertEqual(ev.payload["summary"], "Disqualified for pit lane speeding")
+        g.packetId = 3
+        self.assertEqual(dec(164.0, graphics=bytes(g)).native_events, [])  # still active: no repeat
+
+        g.packetId, g.penalty = 4, 8
+        stop_go = dec(165.0, graphics=bytes(g)).native_events[0].payload
+        self.assertEqual((stop_go["penalty"], stop_go["stop_go_seconds"]), ("stop_go", 10))
+        self.assertNotIn("penalty_seconds", stop_go)
+        record = EventRecord(
+            id=None, session_id=1, type="penalty_issued", priority=2, lap=2, created_at=165.0,
+            valid_until=None, dedupe_key=None, payload=stop_go,
+        )
+        prompt = format_proactive_event_prompt(record, harness=None)  # type: ignore[arg-type]
+        self.assertIn("10 second stop-and-go", prompt)
+        self.assertNotIn("NO time penalty", prompt)
+
     def test_session_index_changes_uid(self) -> None:
         dec = _Decode()
         race1 = dec(0.0, static=acc_static(), graphics=acc_graphics(packet_id=1, session_index=0)).session.session_uid

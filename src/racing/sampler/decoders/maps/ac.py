@@ -17,7 +17,15 @@ from dataclasses import dataclass, field
 import hashlib
 from typing import Any, Callable, Mapping
 
-from racing.common.canonical import CanonicalFrame, FlagsState, FlagType, OwnCarState, SessionState, SessionType
+from racing.common.canonical import (
+    CanonicalFrame,
+    FlagsState,
+    FlagType,
+    NativeEvent,
+    OwnCarState,
+    SessionState,
+    SessionType,
+)
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
@@ -57,6 +65,8 @@ AC_FLAGS: dict[int, FlagType] = {
 }
 
 Extractor = Callable[[bytes, Mapping[str, Any]], Any]
+# (previous accepted graphics or None, current graphics, timestamp) -> native events
+GraphicsEventFn = Callable[[Any, Any, float], list[NativeEvent]]
 
 
 def lap_ms(value: int) -> int | None:
@@ -136,11 +146,14 @@ class AcDecoder(FieldMapDecoder):
         *,
         graphics_struct: type[ctypes.Structure],
         physics_struct: type[ctypes.Structure],
+        graphics_event_fn: GraphicsEventFn | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self._graphics_struct = graphics_struct
         self._physics_struct = physics_struct
+        self._graphics_event_fn = graphics_event_fn
+        self._event_graphics: RawSlot | None = None
         self._accepted_graphics: RawSlot | None = None
         self._hold_since: float | None = None
 
@@ -159,7 +172,17 @@ class AcDecoder(FieldMapDecoder):
             slots["graphics"] = self._consistent_graphics(slots["graphics"], raw.timestamp_s)
         if slots != raw.slots:
             raw = RawSnapshot(timestamp_s=raw.timestamp_s, slots=slots, events=raw.events)
-        return super().decode(raw)
+        frame = super().decode(raw)
+
+        current = slots.get("graphics")
+        if self._graphics_event_fn is not None and current is not None:
+            prev = self._event_graphics
+            if prev is None or prev.seq != current.seq:
+                prev_g = parse_block(self._graphics_struct, prev.data) if prev is not None else None
+                curr_g = parse_block(self._graphics_struct, current.data)
+                frame.native_events.extend(self._graphics_event_fn(prev_g, curr_g, raw.timestamp_s))
+                self._event_graphics = current
+        return frame
 
     def _consistent_graphics(self, slot: RawSlot, ts: float) -> RawSlot:
         accepted = self._accepted_graphics
@@ -368,11 +391,16 @@ class AcSpec:
 
     # ------------------------------------------------------------------ factories
 
+    def graphics_events(self, prev: Any, curr: Any, ts: float) -> list[NativeEvent]:
+        """Native events derived from graphics changes (AC has none)."""
+        return []
+
     def build_decoder(self) -> AcDecoder:
         state = _DecoderState(session=_SessionTracker(self.game_id))
         return AcDecoder(
             graphics_struct=self.structs["graphics"],
             physics_struct=self.structs["physics"],
+            graphics_event_fn=self.graphics_events,
             game_id=self.game_id,
             field_map=self.build_field_map(),
             overrides=self.build_overrides(state),

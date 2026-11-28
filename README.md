@@ -34,7 +34,7 @@ AC publishes telemetry through Windows shared memory (`Local\acpmf_physics`, `_g
 
 #### Assetto Corsa Competizione (`game_id: acc`)
 
-ACC uses the same shared-memory block names and setup as AC (no in-game setting needed). Over shared memory ACC does not report other cars, lap validity (`isValidLap` stays 1 even when the lap time is deleted), tyre wear, surface temperatures, track length or a usable brake bias, so those are unavailable. It adds TC/ABS/engine map, brake pad life, rain intensity, track grip and race-control flags (including per-sector yellows). The UDP broadcasting API (leaderboard, gaps, lap validity) is planned for a later phase.
+ACC uses the same shared-memory block names and setup as AC (no in-game setting needed). Penalties issued by race control (drive-through, stop-and-go, disqualification) are announced. Over shared memory ACC does not report other cars, lap validity (`isValidLap` stays 1 even on track-limits laps), tyre wear, surface temperatures, track length or a usable brake bias, so those are unavailable. It adds TC/ABS/engine map, brake pad life, rain intensity, track grip and race-control flags (including per-sector yellows). The UDP broadcasting API (leaderboard, gaps, lap validity) is planned for a later phase.
 
 ### 2. Record & Replay Raw Telemetry
 

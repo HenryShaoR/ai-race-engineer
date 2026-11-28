@@ -190,11 +190,17 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
         summary = event.payload.get("summary")
         category = event.payload.get("category")
         seconds = event.payload.get("penalty_seconds")
+        stop_go = event.payload.get("stop_go_seconds")
         lines = [f"{header} Race control decision on lap {event.lap}."]
         if summary:
             lines.append(f"Decision: {summary} (category={category}).")
         if seconds is not None:
             lines.append(f"This IS a {seconds} second time penalty.")
+        elif stop_go is not None:
+            lines.append(
+                f"This IS a {stop_go} second stop-and-go penalty, served by stopping in the pit box; "
+                "it is not a time penalty added to the result."
+            )
         else:
             lines.append(
                 "There is NO time penalty in this decision: never mention seconds or a time "
@@ -204,6 +210,8 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
             lines.append("It is only a warning; say so and advise how to avoid further warnings.")
         elif category == "lap_invalidated":
             lines.append("Only the lap time is deleted; it is not a penalty.")
+        elif category == "disqualification":
+            lines.append("The driver is disqualified from the session; say so plainly and calmly.")
         lines.append(f"Inform the driver clearly and concisely. Event: {ev_json}")
         return " ".join(lines)
     if event.type == "drs_state_changed":

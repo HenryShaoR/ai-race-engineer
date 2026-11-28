@@ -8,6 +8,11 @@ Verified against ACC 1.7 (sm 1.9). Differences from AC seen in the recordings:
 - physics.brakeBias is reported with a per-car offset -> unavailable until verified per car.
 - The player's own flag never shows yellow; yellows come from GlobalYellow / GlobalYellow1..3.
 - graphics.lastSectorTime is the cumulative split (AC: the sector's own time).
+- The player's own white flag (4) means "slow car ahead" (seen on lap 1 right after sector
+  yellows); the last-lap white is GlobalWhite only.
+- graphics.penalty holds the active penalty (ACC_PENALTY_TYPE; 11 = DSQ for pit speeding was
+  observed with penalties enabled). A new non-zero value becomes a PENA native event, which
+  the event sink turns into penalty_issued.
 - Extra data: TC/ABS/engine map levels, brake pad life, rain intensity, track grip, sessionIndex.
 """
 
@@ -16,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from racing.common.canonical import FlagsState, FlagType, SessionType
+from racing.common.canonical import FlagsState, FlagType, NativeEvent, SessionType
 from racing.sampler.decoders.field_map import FieldSpec
 from racing.sampler.decoders.maps.ac import AC_FLAGS, AC_SESSION_TYPES, CORNERS, AcSpec
 from racing.sampler.decoders.maps.ac_structs import ACC_STRUCTS, wstr
@@ -28,7 +33,60 @@ ACC_SESSION_TYPES: dict[int, SessionType] = {
     5: SessionType.QUALIFYING,  # superpole
 }
 
-ACC_FLAGS: dict[int, FlagType] = {**AC_FLAGS, 7: FlagType.GREEN, 8: FlagType.ORANGE}
+# Own flag 4 is "slow car ahead" in ACC, not the last-lap white (that is GlobalWhite).
+ACC_FLAGS: dict[int, FlagType] = {**AC_FLAGS, 4: FlagType.NONE, 7: FlagType.GREEN, 8: FlagType.ORANGE}
+
+# ACC_PENALTY_TYPE -> (penalty, infringement, category, stop_go_seconds)
+ACC_PENALTIES: dict[int, tuple[str, str, str, int | None]] = {
+    1: ("drive_through", "track_limits_cutting", "penalty", None),
+    2: ("stop_go", "track_limits_cutting", "penalty", 10),
+    3: ("stop_go", "track_limits_cutting", "penalty", 20),
+    4: ("stop_go", "track_limits_cutting", "penalty", 30),
+    5: ("disqualified", "track_limits_cutting", "disqualification", None),
+    6: ("best_lap_time_removed", "track_limits_cutting", "lap_invalidated", None),
+    7: ("drive_through", "pit_lane_speeding", "penalty", None),
+    8: ("stop_go", "pit_lane_speeding", "penalty", 10),
+    9: ("stop_go", "pit_lane_speeding", "penalty", 20),
+    10: ("stop_go", "pit_lane_speeding", "penalty", 30),
+    11: ("disqualified", "pit_lane_speeding", "disqualification", None),
+    12: ("best_lap_time_removed", "pit_lane_speeding", "lap_invalidated", None),
+    13: ("disqualified", "ignored_mandatory_pit_stop", "disqualification", None),
+    14: ("post_race_time_penalty", "post_race_time", "penalty", None),
+    15: ("disqualified", "trolling", "disqualification", None),
+    16: ("disqualified", "pit_entry_violation", "disqualification", None),
+    17: ("disqualified", "pit_exit_violation", "disqualification", None),
+    18: ("disqualified", "wrong_way_driving", "disqualification", None),
+    19: ("drive_through", "ignored_driver_stint", "penalty", None),
+    20: ("disqualified", "ignored_driver_stint", "disqualification", None),
+    21: ("disqualified", "exceeded_driver_stint_limit", "disqualification", None),
+}
+
+
+def describe_acc_penalty(code: int, penalty_time_s: float) -> dict[str, Any]:
+    """Decoded penalty payload in the same shape as F1's PENA events."""
+    penalty, infringement, category, stop_go_s = ACC_PENALTIES.get(
+        code, (f"unknown_{code}", "unknown", "other", None)
+    )
+    out: dict[str, Any] = {
+        "penalty": penalty,
+        "infringement": infringement,
+        "category": category,
+        "penalty_type": int(code),
+        "is_player": True,
+    }
+    infr = infringement.replace("_", " ")
+    if stop_go_s is not None:
+        out["stop_go_seconds"] = stop_go_s
+        summary = f"{stop_go_s} second stop-and-go penalty for {infr}"
+    elif penalty == "post_race_time_penalty" and penalty_time_s > 0:
+        out["penalty_seconds"] = round(float(penalty_time_s), 1)
+        summary = f"{out['penalty_seconds']:g} second post-race time penalty"
+    elif category == "disqualification":
+        summary = f"Disqualified for {infr}"
+    else:
+        summary = f"{penalty.replace('_', ' ').capitalize()} for {infr}"
+    out["summary"] = summary
+    return out
 
 # rainIntensity: 0 none, 1 drizzle, 2 light, 3 medium, 4 heavy, 5 thunderstorm
 ACC_RAIN: dict[int, tuple[str, float]] = {
@@ -136,6 +194,16 @@ class AccSpec(AcSpec):
         if graphics.GlobalGreen or own == FlagType.GREEN:
             return FlagType.GREEN
         return FlagType.NONE
+
+    def graphics_events(self, prev: Any, curr: Any, ts: float) -> list[NativeEvent]:
+        """Emit a PENA native event whenever a new non-zero penalty becomes active."""
+        code = int(curr.penalty)
+        prev_code = int(prev.penalty) if prev is not None else 0
+        if code == 0 or code == prev_code:
+            return []
+        payload = describe_acc_penalty(code, float(curr.penaltyTime))
+        payload["lap"] = int(curr.completedLaps) + 1
+        return [NativeEvent(code="PENA", timestamp_s=ts, payload=payload)]
 
     def apply_flags(self, graphics: Any, flags: FlagsState) -> None:
         flags.flag = self.resolve_flag(graphics)
