@@ -168,6 +168,11 @@ SHM_GAME_BLOCKS: dict[str, dict[str, str]] = {
     }
     for game in ("ac", "acc")
 }
+# AC: our in-game app's block (other cars); recorded when present.
+AC_APP_CHANNEL = "cars"
+SHM_GAME_BLOCKS["ac"][AC_APP_CHANNEL] = "Local\\acpmf_airaceengineer"
+# Blocks written with a seqlock (counter odd while writing): channel -> counter offset.
+_SEQLOCK_CHANNELS = {AC_APP_CHANNEL: 4}
 
 
 def _wstr(data: bytes, offset: int, chars: int) -> str:
@@ -200,6 +205,9 @@ def probe_shm(
             if channel == "static":
                 info["smVersion"] = _wstr(data, 0, 15)
                 info["acVersion"] = _wstr(data, 30, 15)
+            if channel == AC_APP_CHANNEL and len(data) >= 16:
+                version, sequence, num_cars, focused = struct.unpack_from("<4i", data, 0)
+                info.update(version=version, sequence=sequence, num_cars=num_cars, focused_car=focused)
             report[channel] = info
     finally:
         closer = getattr(read_block, "close", None)
@@ -239,7 +247,8 @@ def record_shm(
     lock = threading.Lock()  # the broadcast hook writes from its own thread
 
     missing_logged: set[str] = set()
-    transport = "composite" if broadcast is not None else "shm"
+    # "composite": a second source next to the game's own blocks (ACC broadcast, AC app).
+    transport = "composite" if broadcast is not None or AC_APP_CHANNEL in channels else "shm"
     try:
         with RecordingWriter(output_path, game_id=game_id, transport=transport) as writer:
 
@@ -287,6 +296,10 @@ def record_shm(
                                 )
                         if limit is not None:
                             payload = payload[:limit]
+                        seq_offset = _SEQLOCK_CHANNELS.get(channel)
+                        if seq_offset is not None and len(payload) >= seq_offset + 4:
+                            if struct.unpack_from("<i", payload, seq_offset)[0] % 2:
+                                continue  # the app is mid-write: take the next copy
                         if last_payloads.get(channel) == payload:
                             continue
                         last_payloads[channel] = payload
@@ -429,8 +442,13 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Keep only the first N bytes of each block (default: the game's struct size per block)",
     )
+    shm_parser.add_argument(
+        "--no-app", action="store_true", help="AC: skip the AiRaceEngineer app block (other cars)"
+    )
     shm_parser.add_argument("--hz", type=float, default=60.0, help="Polling frequency in Hz")
-    shm_parser.add_argument("--duration", type=float, default=10.0, help="Capture duration in seconds")
+    shm_parser.add_argument(
+        "--duration", type=float, default=10.0, help="Capture duration in seconds (0 = until Ctrl+C)"
+    )
     shm_parser.add_argument("-o", "--output", required=True, type=Path, help="Output .rec file")
 
     acc_parser = subparsers.add_parser(
@@ -474,7 +492,9 @@ def _block_sizes(game: str, blocks: dict[str, str], max_bytes: int | None) -> di
         return {ch: max_bytes for ch in blocks}
     from racing.sampler.decoders.maps.ac_structs import AC_STRUCTS, ACC_STRUCTS
 
-    structs = {"ac": AC_STRUCTS, "acc": ACC_STRUCTS}.get(game)
+    from racing.sampler.decoders.maps.ac_structs import AcAppBlock
+
+    structs = {"ac": {**AC_STRUCTS, AC_APP_CHANNEL: AcAppBlock}, "acc": ACC_STRUCTS}.get(game)
     if structs is None:
         return None
     return {ch: ctypes.sizeof(structs[ch]) for ch in blocks if ch in structs}
@@ -531,9 +551,12 @@ def main(argv: list[str] | None = None) -> int:
             broadcast=None if args.no_broadcast else _broadcast_buffer_from_config(),
         )
     else:
+        blocks = _resolve_blocks(args.game, args.blocks)
+        if args.no_app:
+            blocks.pop(AC_APP_CHANNEL, None)
         count = record_shm(
-            block_names=_resolve_blocks(args.game, args.blocks),
-            block_sizes=_block_sizes(args.game, _resolve_blocks(args.game, args.blocks), args.max_bytes),
+            block_names=blocks,
+            block_sizes=_block_sizes(args.game, blocks, args.max_bytes),
             output_path=args.output,
             game_id=args.game,
             hz=args.hz,

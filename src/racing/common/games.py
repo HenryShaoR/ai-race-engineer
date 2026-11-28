@@ -33,10 +33,6 @@ _F1_NO_REFUEL_RULE = (
     "(lift-and-coast, short-shifting, or lean fuel mix) to reach the finish."
 )
 
-_NO_OTHER_CARS = (
-    " Telemetry covers only the player's car: there is no leaderboard, gaps to other cars or "
-    "lap validity, so never guess rivals' positions or gaps — say the data is not available."
-)
 
 # ACC has other cars only when the UDP broadcasting API is enabled; the leaderboard and gap
 # tools are offered exactly when that data exists.
@@ -44,6 +40,13 @@ _ACC_OTHER_CARS = (
     " Other cars and lap validity come from ACC's broadcasting API: use the leaderboard and gap "
     "tools when they are offered. If they are not offered (broadcasting disabled), there is no "
     "data about rivals, so never guess their positions or gaps — say the data is not available."
+)
+
+# AC has other cars only with the AiRaceEngineer in-game app running.
+_AC_OTHER_CARS = (
+    " Other cars and lap validity come from the AiRaceEngineer in-game app: use the leaderboard "
+    "and gap tools when they are offered. If they are not offered or report no data, there is "
+    "no data about rivals, so never guess their positions or gaps — say the data is not available."
 )
 
 GAMES: dict[str, GameRules] = {
@@ -94,7 +97,7 @@ GAMES: dict[str, GameRules] = {
             "Game-specific context (Assetto Corsa): cars and series vary, so use neutral racing "
             "terminology. Refuelling is allowed during pit stops. Tyre wear is reported as percent "
             "worn on AC's scale, where about 5 % means the tyres are finished."
-            + _NO_OTHER_CARS
+            + _AC_OTHER_CARS
         ),
     ),
     "acc": GameRules(

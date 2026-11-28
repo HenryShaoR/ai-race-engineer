@@ -83,6 +83,13 @@ class AccBroadcastConfig:
 
 
 @dataclass
+class AcAppConfig:
+    """AC only: read the AiRaceEngineer in-game app's shared-memory block (other cars)."""
+
+    enabled: bool = True
+
+
+@dataclass
 class SamplerConfig:
     """Sampler loop and transport configuration."""
 
@@ -92,6 +99,7 @@ class SamplerConfig:
     udp_port: int = 20777
     shm_stall_s: float = 2.0
     acc_broadcast: AccBroadcastConfig = field(default_factory=AccBroadcastConfig)
+    ac_app: AcAppConfig = field(default_factory=AcAppConfig)
 
 
 @dataclass
@@ -391,6 +399,10 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     shm_data = sampler_data.get("shm", {}) if isinstance(sampler_data.get("shm"), dict) else {}
     shm_stall_s = float(shm_data.get("stall_s", 2.0))
     acc_broadcast = _parse_acc_broadcast(sampler_data.get("acc_broadcast"))
+    ac_app_data = sampler_data.get("ac_app")
+    if ac_app_data is not None and not isinstance(ac_app_data, dict):
+        raise ValueError("sampler.ac_app must be a mapping")
+    ac_app = AcAppConfig(enabled=bool((ac_app_data or {}).get("enabled", True)))
     log_level = str(data.get("log_level", "INFO")).upper()
 
     voice_strategy = str(voice_data.get("strategy", "realtime")).strip().lower()
@@ -606,6 +618,7 @@ def load_config(path: Path | str | None = None) -> AppConfig:
             udp_port=udp_port,
             shm_stall_s=shm_stall_s,
             acc_broadcast=acc_broadcast,
+            ac_app=ac_app,
         ),
         voice=VoiceConfig(
             strategy=voice_strategy,

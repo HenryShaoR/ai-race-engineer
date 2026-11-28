@@ -325,6 +325,53 @@ class AccStatic(AcStatic):
     ]
 
 
+# --------------------------------------------------------------------------- AiRaceEngineer AC app
+# Written by integrations/assettocorsa/apps/python/AiRaceEngineer (Local\acpmf_airaceengineer).
+# Must stay identical to that app's airaceengineer_block.py (checked by a test).
+
+AC_APP_BLOCK_NAME = "Local\\acpmf_airaceengineer"
+AC_APP_BLOCK_VERSION = 1
+AC_APP_MAX_CARS = 64
+
+
+class AcAppCar(ctypes.Structure):
+    _pack_ = 4
+    _fields_ = [
+        ("carId", _i),
+        ("driverName", ctypes.c_char * 64),
+        ("carModel", ctypes.c_char * 64),
+        ("lapCount", _i),
+        ("currentLapMs", _i),
+        ("lastLapMs", _i),
+        ("bestLapMs", _i),
+        ("lapInvalid", ctypes.c_uint8),
+        ("inPitline", ctypes.c_uint8),
+        ("inPit", ctypes.c_uint8),
+        ("connected", ctypes.c_uint8),
+        ("leaderboardPos", _i),
+        ("realtimePos", _i),
+        ("spline", _f),
+        ("speedMs", _f),
+        ("world", F3),
+    ]
+
+
+class AcAppBlock(ctypes.Structure):
+    _pack_ = 4
+    _fields_ = [
+        ("version", _i),
+        ("sequence", _i),  # seqlock: odd while the app writes
+        ("numCars", _i),
+        ("focusedCar", _i),
+        ("cars", AcAppCar * AC_APP_MAX_CARS),
+    ]
+
+
+def cstr(raw: bytes) -> str:
+    """Decode a NUL-padded UTF-8 char array."""
+    return raw.split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+
+
 AC_STRUCTS: dict[str, type[ctypes.Structure]] = {
     "physics": AcPhysics,
     "graphics": AcGraphics,

@@ -34,6 +34,10 @@ sampler:
     command_password: auto
     # How often ACC sends realtime updates (ms)
     update_ms: 250
+  # AC only: other cars (leaderboard, gaps) and lap validity come from our in-game app.
+  # Install it with `python -m racing.devtools.install_ac_app` and enable it in-game.
+  ac_app:
+    enabled: true
 
 voice:
   # Voice agent architecture: realtime | turn_based

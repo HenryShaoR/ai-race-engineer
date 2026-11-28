@@ -13,7 +13,7 @@ Verified against AC 1.16.4 (sm 1.7). Notes from the recordings:
 from __future__ import annotations
 
 import ctypes
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import hashlib
 from typing import Any, Callable, Mapping
 
@@ -29,7 +29,14 @@ from racing.common.canonical import (
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
-from racing.sampler.decoders.maps.ac_structs import AC_STRUCTS, parse_block, wstr
+from racing.sampler.decoders.maps.ac_standings import APP_CHANNEL, APP_NATIVE_FIELDS, build_app_override
+from racing.sampler.decoders.maps.ac_structs import (
+    AC_APP_BLOCK_NAME,
+    AC_STRUCTS,
+    AcAppBlock,
+    parse_block,
+    wstr,
+)
 
 FUEL_KG_PER_L = 0.75
 INT32_MAX = 2147483647
@@ -169,8 +176,11 @@ class AcDecoder(FieldMapDecoder):
             p > 0.0 for p in parse_block(self._physics_struct, physics.data).wheelsPressure
         )
         keep = {"static"} | ({"graphics"} if live else set()) | ({"physics"} if live and physics_ready else set())
-        # Other transports' channels (ACC broadcasting: udp.*) are not affected by shm status.
-        slots = {ch: s for ch, s in raw.slots.items() if ch in keep or ch.startswith("udp.")}
+        # Second-source channels (ACC broadcasting udp.*, our AC app's "cars") are not affected
+        # by the native blocks' status.
+        slots = {
+            ch: s for ch, s in raw.slots.items() if ch in keep or ch == APP_CHANNEL or ch.startswith("udp.")
+        }
         if "graphics" in slots:
             slots["graphics"] = self._consistent_graphics(slots["graphics"], raw.timestamp_s)
         if slots != raw.slots:
@@ -216,6 +226,11 @@ class AcSpec:
     structs: Mapping[str, type[ctypes.Structure]] = field(default_factory=lambda: dict(AC_STRUCTS))
     session_types: Mapping[int, SessionType] = field(default_factory=lambda: dict(AC_SESSION_TYPES))
     flags: Mapping[int, FlagType] = field(default_factory=lambda: dict(AC_FLAGS))
+    # AC only: also read the AiRaceEngineer in-game app's block (channel "cars": other cars).
+    app: bool = False
+
+    def with_app(self, enabled: bool = True) -> AcSpec:
+        return replace(self, app=enabled)
 
     # ------------------------------------------------------------------ extractors
 
@@ -322,13 +337,14 @@ class AcSpec:
         return (wstr(static.track), wstr(static.carModel), int(graphics.session))
 
     def native_override_fields(self) -> tuple[str, ...]:
-        return (
+        fields = (
             "session.session_uid",
             "own_car.sector1_time_ms",
             "own_car.sector2_time_ms",
             "own_car.lap_distance_m",
             "flags.flag",
         )
+        return (*fields, *APP_NATIVE_FIELDS) if self.app else fields
 
     def override_channels(self) -> dict[str, tuple[str, ...]]:
         return {"session": ("graphics", "static"), "own_car": ("graphics",), "flags": ("graphics",)}
@@ -390,7 +406,10 @@ class AcSpec:
             self.apply_flags(g, flags)
             frame.flags = flags
 
-        return [override]
+        overrides = [override]
+        if self.app:
+            overrides.append(build_app_override(graphics_struct=g_struct, session_types=self.session_types))
+        return overrides
 
     # ------------------------------------------------------------------ factories
 
@@ -416,7 +435,17 @@ class AcSpec:
             "physics": ShmBlockSpec(SHM_BLOCK_NAMES["physics"], ctypes.sizeof(self.structs["physics"]), 0),
             "graphics": ShmBlockSpec(SHM_BLOCK_NAMES["graphics"], ctypes.sizeof(self.structs["graphics"]), 0),
             "static": ShmBlockSpec(SHM_BLOCK_NAMES["static"], ctypes.sizeof(self.structs["static"]), None),
+            **({APP_CHANNEL: APP_BLOCK_SPEC} if self.app else {}),
         }
 
+
+APP_BLOCK_SPEC = ShmBlockSpec(
+    AC_APP_BLOCK_NAME,
+    ctypes.sizeof(AcAppBlock),
+    counter_offset=4,
+    seqlock=True,
+    missing_hint="AiRaceEngineer AC app not running: install it with "
+    "'python -m racing.devtools.install_ac_app' and enable it in-game",
+)
 
 AC_SPEC = AcSpec()

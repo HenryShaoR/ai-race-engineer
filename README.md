@@ -30,7 +30,13 @@ Replays use the `game_id` stored in the recording, so `config.yaml` does not nee
 
 #### Assetto Corsa (`game_id: ac`)
 
-AC publishes telemetry through Windows shared memory (`Local\acpmf_physics`, `_graphics`, `_static`), so the sampler must run on the same PC, as the same user (and elevated only if AC is). No in-game setting is needed. Set `sampler.game_id: ac`; the sampler waits until the game is running and re-opens the blocks if AC restarts. AC has no data for other cars, lap validity, DRS/ERS or wing damage, so the leaderboard and gap tools report them as unavailable. AC's white flag is ignored: depending on the Content Manager setting it means either last lap or slow car ahead.
+AC publishes telemetry through Windows shared memory (`Local\acpmf_physics`, `_graphics`, `_static`), so the sampler must run on the same PC, as the same user (and elevated only if AC is). No in-game setting is needed. Set `sampler.game_id: ac`; the sampler waits until the game is running and re-opens the blocks if AC restarts. AC's shared memory has no data for other cars, lap validity, DRS/ERS or wing damage. Other cars and lap validity come from our small in-game Python app, which copies every car into an extra shared-memory block (`Local\acpmf_airaceengineer`):
+
+1. Install it: `python -m racing.devtools.install_ac_app` (finds AC in your Steam libraries; or pass `--ac-path`).
+2. Enable it once: Content Manager > Settings > Assetto Corsa > Python apps (original launcher: Options > General > UI Modules), tick **AiRaceEngineer**.
+3. In a session its small window shows how many cars it writes. Check with `python -m racing.devtools.record probe --game ac` (the `cars` block should be found).
+
+With the app the leaderboard, driver names, cars in the pits, gaps and own lap validity become available (`sampler.ac_app.enabled`, default true). Without it AC falls back to shared memory only and those tools are unavailable. AC's white flag is ignored: depending on the Content Manager setting it means either last lap or slow car ahead.
 
 #### Assetto Corsa Competizione (`game_id: acc`)
 
@@ -54,7 +60,7 @@ For shared-memory games, check the blocks first, then record (block sizes defaul
 
 ```powershell
 python -m racing.devtools.record probe --game ac
-python -m racing.devtools.record shm --game ac --duration 120 -o data/ac_capture.rec
+python -m racing.devtools.record shm --game ac --duration 0 -o data/ac_capture.rec
 ```
 
 For ACC, `record acc` captures shared memory and the broadcasting API into one file (until `Ctrl+C`; `--no-broadcast` for shared memory only):

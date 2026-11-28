@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     if profile.transport == "shm":
         transport_desc = "shared memory (game must run on this PC; waiting until it starts)"
         if composite:
-            transport_desc += " + UDP broadcasting"
+            transport_desc += " + UDP broadcasting" if game_id == "acc" else " + AiRaceEngineer app"
     else:
         transport_desc = f"udp={cfg.sampler.udp_host}:{cfg.sampler.udp_port}"
     logger.info(

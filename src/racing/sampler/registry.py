@@ -80,7 +80,7 @@ def default_registry() -> GameRegistry:
                 ),
             )
         )
-    registry.register(shm_profile(AC_SPEC))
+    registry.register(ac_profile(AC_SPEC))
     registry.register(acc_profile(ACC_SPEC))
     return registry
 
@@ -112,6 +112,22 @@ def build_acc_broadcast_buffer(cfg: SamplerConfig) -> AccBroadcastBuffer:
         connection_password=password,
         command_password=command_password,
         update_interval_ms=bc.update_ms,
+    )
+
+
+def ac_profile(spec: AcSpec) -> GameProfile:
+    """AC: shared memory, plus our in-game app's block (other cars) when enabled."""
+
+    def live_buffer(cfg: SamplerConfig) -> TelemetryBuffer:
+        return ShmBuffer(spec.with_app(cfg.ac_app.enabled).block_specs(), stall_s=cfg.shm_stall_s)
+
+    return GameProfile(
+        game_id=spec.game_id,
+        build_decoder=spec.build_decoder,
+        build_live_buffer=live_buffer,
+        transport="shm",
+        build_composite_decoder=spec.with_app().build_decoder,
+        composite_enabled=lambda cfg: cfg.ac_app.enabled,
     )
 
 
