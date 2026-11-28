@@ -36,7 +36,7 @@ from racing.app.agent.voice import (
 from racing.app.agent.voice.realtime.transport import redact_ws_url
 from racing.app.harness import LocalHarness
 from racing.app.harness.records import EventRecord
-from racing.app.main import main as app_cli
+from racing.cli.harness import main as app_cli
 from racing.common.canonical import Provenance
 from racing.common.config import PushToTalkConfig, RealtimeConfig
 from racing.common.db import apply_migrations, connect_db

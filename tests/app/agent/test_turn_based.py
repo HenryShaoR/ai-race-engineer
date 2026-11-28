@@ -47,7 +47,7 @@ from racing.app.agent.voice import (
 from racing.app.agent.voice.base import AudioFrame
 from racing.app.harness import LocalHarness
 from racing.app.harness.records import EventRecord
-from racing.app.main import _describe_voice_backend
+from racing.cli.harness import _describe_voice_backend
 from racing.common.canonical import (
     DriverStanding,
     FuelState,

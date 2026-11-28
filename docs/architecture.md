@@ -10,7 +10,7 @@ app:     SQLite -> harness (repositories -> services -> tools, event feed) -> ag
 Only `racing/sampler/decoders/` knows any game's data layout. Everything after the decoder works on the canonical model in `racing/common/canonical.py`. `tests/test_architecture.py` enforces the layering:
 
 - buffers do not import decoders;
-- the sampler and the app do not import each other (except `app/main.py`'s replay command, still an xfail);
+- the sampler and the app do not import each other; CLIs that wire both together live in `racing/cli/`;
 - the agent imports only `racing.app.harness`;
 - game ids are compared only in game modules, the registry, `common/games.py` and devtools.
 

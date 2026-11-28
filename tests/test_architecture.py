@@ -9,8 +9,6 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 
-import pytest
-
 from tests.support.paths import REPO_ROOT
 
 SRC = REPO_ROOT / "src"
@@ -78,7 +76,6 @@ def test_common_imports_neither_process() -> None:
     assert _violations("racing.common", "racing.sampler") + _violations("racing.common", "racing.app") == []
 
 
-@pytest.mark.xfail(strict=True, reason="app/main.py replays through the sampler (Stage 8)")
 def test_app_does_not_import_sampler() -> None:
     assert _violations("racing.app", "racing.sampler") == []
 

@@ -33,7 +33,7 @@ local-voice = [
 
 [project.scripts]
 racing-sampler = "racing.sampler.main:main"
-racing-harness = "racing.app.main:main"
+racing-harness = "racing.cli.harness:main"
 racing-ptt = "racing.app.agent.audio.cli:main"
 racing-record = "racing.devtools.record:main"
 racing-replay = "racing.devtools.replay:main"

@@ -30,7 +30,7 @@ from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
 
-logger = logging.getLogger("racing.app.main")
+logger = logging.getLogger("racing.cli.harness")
 
 
 def _parse_arg_pair(raw: str) -> tuple[str, Any]:

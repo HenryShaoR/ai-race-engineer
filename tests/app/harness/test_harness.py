@@ -14,7 +14,7 @@ from racing.app.harness import Harness, LocalHarness
 from racing.app.harness.repositories.sqlite import (
     SqliteRaceRepository,
 )
-from racing.app.main import main as harness_cli
+from racing.cli.harness import main as harness_cli
 from racing.common.canonical import (
     DomainName,
     DriverStanding,

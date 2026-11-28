@@ -88,11 +88,11 @@ python -m racing.devtools.inspect_db data/race_engineer.db --session-id 1 --json
 List capability-filtered tools, call semantic tools, or stream filtered events against a live DB or `.rec` replay:
 
 ```powershell
-python -m racing.app.main --replay data/capture.rec --max-ticks 500 tools --provider canonical
-python -m racing.app.main --replay data/capture.rec --max-ticks 500 --json call get_race_summary
-python -m racing.app.main --replay data/capture.rec --max-ticks 500 events
-python -m racing.app.main call get_gap_to --arg target=ahead
-python -m racing.app.main events --follow --poll-ms 100
+python -m racing.cli.harness --replay data/capture.rec --max-ticks 500 tools --provider canonical
+python -m racing.cli.harness --replay data/capture.rec --max-ticks 500 --json call get_race_summary
+python -m racing.cli.harness --replay data/capture.rec --max-ticks 500 events
+python -m racing.cli.harness call get_gap_to --arg target=ahead
+python -m racing.cli.harness events --follow --poll-ms 100
 ```
 
 Incrementally simulate a captured SQLite database from an empty DB across race stages:
@@ -118,14 +118,14 @@ python -m racing.app.agent.audio.cli test --save-wav tmp/ptt_test.wav
 Runs with `config.yaml` using either `strategy: realtime` (WebSocket speech-to-speech in PTT or always-on `source: none` mode) or `strategy: turn_based` (PTT `STT -> streaming LLM with tool calling -> sentence-chunked TTS` pipeline), wiring `EventFeed` through `EventPolicy` (fixed WAV callouts, proactive LLM alerts, silent context injection, dedup/cooldown/burst throttling) and `TurnScheduler`:
 
 ```powershell
-python -m racing.app.main agent
-python -m racing.app.main agent --fake --duration 5
-python -m racing.app.main --replay data/capture.rec agent --fake --duration 2
+python -m racing.cli.harness agent
+python -m racing.cli.harness agent --fake --duration 5
+python -m racing.cli.harness --replay data/capture.rec agent --fake --duration 2
 ```
 
 ## Configuration
 
-Copy [`config.example.yaml`](config.example.yaml) to `config.yaml`. All CLIs (`racing.sampler.main`, `racing.app.main`, `racing.app.agent.audio.cli`) always read and update the centralised `config.yaml` at the repository root (falling back to built-in defaults if `config.yaml` is absent). All settings (`db.*`, `sampler.*`, `voice.*`, `log_level`) come from `config.yaml` or built-in defaults with no CLI or environment variable overrides. See [`config.example.yaml`](config.example.yaml) for the full schema and all valid options:
+Copy [`config.example.yaml`](config.example.yaml) to `config.yaml`. All CLIs (`racing.sampler.main`, `racing.cli.harness`, `racing.app.agent.audio.cli`) always read and update the centralised `config.yaml` at the repository root (falling back to built-in defaults if `config.yaml` is absent). All settings (`db.*`, `sampler.*`, `voice.*`, `log_level`) come from `config.yaml` or built-in defaults with no CLI or environment variable overrides. See [`config.example.yaml`](config.example.yaml) for the full schema and all valid options:
 
 ```yaml
 log_level: INFO
