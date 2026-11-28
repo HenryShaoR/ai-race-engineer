@@ -29,6 +29,7 @@ from racing.common.canonical import (
 )
 from racing.common.units import cstr, lap_ms
 from racing.sampler.buffers.base import RawSnapshot
+from racing.sampler.decoders.components.lap_validity import LapValidity
 from racing.sampler.decoders.maps.ac_structs import (
     AC_APP_BLOCK_VERSION,
     AcAppBlock,
@@ -85,7 +86,7 @@ def app_cars(block: Any, *, use_realtime: bool) -> dict[int, CarSample]:
     return out
 
 
-class AcLapValidity:
+class AcLapValidity(LapValidity):
     """The player's lap validity in AC.
 
     AC's ``acsys.CS.LapInvalidated`` stayed 0 in recordings where the game showed "cut
@@ -101,34 +102,31 @@ class AcLapValidity:
     """
 
     def __init__(self, tyres_allowed: int = AC_TYRES_OUT_ALLOWED) -> None:
+        super().__init__()
         self.tyres_allowed = tyres_allowed
-        self._invalid: dict[int, bool] = {}
         self._laps: int | None = None
         self._best: int | None = None  # app BestLap as last seen
         self._best_before: int | None = None  # app BestLap before the latest lap completed
 
     def reset(self) -> None:
-        self.__init__(self.tyres_allowed)
+        super().reset()
+        self._laps = self._best = self._best_before = None
 
     def update(self, *, laps: int, last_ms: int | None, best_ms: int | None, tyres_out: int | None,
                flagged: bool = False) -> None:
         if self._laps is not None and laps > self._laps:
             self._best_before = self._best
         self._laps = laps
-        current = laps + 1
         off = tyres_out is not None and tyres_out > self.tyres_allowed
-        self._invalid[current] = self._invalid.get(current, False) or off or flagged
+        self.mark(laps + 1, off or flagged)
         if laps > 0 and last_ms:
             if best_ms == last_ms and best_ms != self._best_before:
-                self._invalid[laps] = False  # AC took it as its new best
+                self.settle(laps, False)  # AC took it as its new best
             elif best_ms == last_ms:
                 pass  # ties the previous best to the ms: cannot tell, keep the live verdict
             elif self._best_before is None or last_ms < self._best_before:
-                self._invalid[laps] = True  # would have been the best, AC refused it
+                self.settle(laps, True)  # would have been the best, AC refused it
         self._best = best_ms
-
-    def is_invalid(self, lap: int | None) -> bool | None:
-        return None if lap is None else self._invalid.get(lap)
 
 
 class AppOverride(FrameOverride[Any]):
@@ -209,6 +207,4 @@ class AppOverride(FrameOverride[Any]):
             )
             if cars[player].position > 0:
                 own.position = cars[player].position
-        lap = own.current_lap
-        own.current_lap_invalid = self.own_validity.is_invalid(lap)
-        own.last_lap_invalid = self.own_validity.is_invalid(lap - 1) if lap is not None and lap > 1 else None
+        self.own_validity.fill(own, own.current_lap)

@@ -25,11 +25,9 @@ from racing.sampler.buffers.acc_broadcast import (
 from racing.sampler.buffers.composite import ChannelCollisionError, CompositeBuffer
 from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
 from racing.sampler.buffers.shm import ShmBlockSpec
+from racing.sampler.decoders.components.lap_validity import LapValidityLatch
 from racing.sampler.decoders.maps.acc import ACC_SPEC
-from racing.sampler.decoders.maps.acc_standings import (
-    LapValidityLatch,
-    SplineGapTracker,
-)
+from racing.sampler.decoders.maps.acc_standings import SplineGapTracker, car_sample
 from racing.sampler.protocols import acc_broadcast as bc
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
@@ -379,10 +377,10 @@ class GapTrackerTests(unittest.TestCase):
 
 class ValidityLatchTests(unittest.TestCase):
     def car(self, laps: int, current_invalid: bool, last_invalid: bool = False, last: int | None = 90000):
-        return bc.parse_message(
+        return car_sample(bc.parse_message(
             car_update(PLAYER, position=1, laps=laps, spline=0.5, current_invalid=current_invalid,
                        last=last, last_invalid=last_invalid)
-        )
+        ))
 
     def test_invalid_sticks_and_is_keyed_by_broadcast_lap(self) -> None:
         latch = LapValidityLatch()

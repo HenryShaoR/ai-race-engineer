@@ -45,6 +45,7 @@ from racing.common.units import (
 from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.buffers.shm_consistency import Seqlock
+from racing.sampler.decoders.components.lap_validity import LapValidityLatch
 from racing.sampler.decoders.components.penalties import PenaltyCategory, PenaltyTracker, penalty_issued, penalty_served
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
@@ -58,7 +59,6 @@ from racing.sampler.decoders.maps.ams2_structs import (
 from racing.sampler.decoders.overrides import FrameOverride
 from racing.sampler.decoders.standings import (
     CarSample,
-    LapValidityLatch,
     StandingsTracker,
 )
 from racing.sampler.game_spec import ShmGameSpec
@@ -399,8 +399,7 @@ class TimingOverride(_Ams2Override):
         if me is not None:
             validity.update(CarSample(car_index=me.car_index, position=me.position, laps=me.laps, spline=me.spline,
                                       last_ms=own.last_lap_time_ms, current_invalid=bool(sm.mLapInvalidated)))
-            own.current_lap_invalid = validity.is_invalid(me.laps + 1)
-            own.last_lap_invalid = validity.is_invalid(me.laps) if me.laps > 0 else None
+            validity.fill(own, me.laps + 1)
 
 
 class Ams2Decoder(FieldMapDecoder):

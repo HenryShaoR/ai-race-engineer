@@ -33,9 +33,6 @@ from racing.sampler.decoders.standings import (
     SplineGapTracker,
     StandingsTracker,
 )
-from racing.sampler.decoders.standings import (
-    LapValidityLatch as _LapValidityLatch,
-)
 from racing.sampler.protocols.acc_broadcast import (
     BroadcastParseError,
     CarUpdate,
@@ -49,7 +46,6 @@ from racing.sampler.protocols.acc_broadcast import (
 __all__ = [
     "BROADCAST_NATIVE_FIELDS",
     "BroadcastOverride",
-    "LapValidityLatch",
     "SplineGapTracker",
     "car_sample",
 ]
@@ -94,13 +90,6 @@ def car_sample(car: CarUpdate, entry: EntryListCar | None = None) -> CarSample:
     )
 
 
-class LapValidityLatch(_LapValidityLatch):
-    """The shared latch, also accepting a broadcast CarUpdate directly."""
-
-    def update(self, car: CarSample | CarUpdate) -> None:  # type: ignore[override]
-        super().update(car_sample(car) if isinstance(car, CarUpdate) else car)
-
-
 class BroadcastOverride(FrameOverride[Any]):
     """Fills the broadcast-sourced fields (see the module docstring).
 
@@ -113,7 +102,7 @@ class BroadcastOverride(FrameOverride[Any]):
     freshness: ClassVar[Mapping[str, tuple[str, ...]]] = {}
 
     def __init__(self) -> None:
-        self.standings = StandingsTracker(validity=LapValidityLatch())
+        self.standings = StandingsTracker()
         self.session_key: tuple[int, int] | None = None
 
     def triggered_by(self, changed: set[str]) -> bool:
@@ -180,4 +169,4 @@ class BroadcastOverride(FrameOverride[Any]):
             st.validity.update(player_car)
             if track_m is not None:
                 own.lap_distance_m = round(player_car.spline * track_m, 1)
-        own.current_lap_invalid = st.validity.is_invalid(own.current_lap)
+        st.validity.fill(own, own.current_lap, last_lap=False)

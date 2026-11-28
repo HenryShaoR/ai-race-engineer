@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from racing.common.canonical import DriverStanding
+from racing.sampler.decoders.components.lap_validity import LapValidityLatch
 
 
 @dataclass(frozen=True)
@@ -143,38 +144,6 @@ class SplineGapTracker:
         for trace in self._cars.values():
             for b in [b for b in trace.crossings if b < cutoff]:
                 del trace.crossings[b]
-
-
-# --------------------------------------------------------------------------------------
-# Lap validity
-# --------------------------------------------------------------------------------------
-
-
-class LapValidityLatch:
-    """Remembers whether each lap of the player's car was invalidated.
-
-    ``laps`` is the source's completed-lap count, so the lap in progress is ``laps + 1``.
-    A lap is invalid once ``current_invalid`` was seen during it, or ``last_invalid`` after
-    it. Once invalid it stays invalid. Keying by the source's own lap counter means another
-    transport's lap counter may be a frame ahead or behind without mixing up laps.
-    """
-
-    def __init__(self) -> None:
-        self._invalid: dict[int, bool] = {}
-
-    def reset(self) -> None:
-        self._invalid.clear()
-
-    def update(self, car: CarSample) -> None:
-        current = car.laps + 1
-        self._invalid[current] = self._invalid.get(current, False) or car.current_invalid
-        if car.laps > 0 and car.last_ms is not None:
-            self._invalid[car.laps] = self._invalid.get(car.laps, False) or car.last_invalid
-
-    def is_invalid(self, lap: int | None) -> bool | None:
-        if lap is None:
-            return None
-        return self._invalid.get(lap)
 
 
 # --------------------------------------------------------------------------------------
