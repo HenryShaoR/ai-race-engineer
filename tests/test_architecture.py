@@ -66,7 +66,6 @@ def _violations(source_prefix: str, forbidden_prefix: str, allowed: tuple[str, .
     return sorted(set(found))
 
 
-@pytest.mark.xfail(strict=True, reason="the ACC broadcast buffer imports the protocol from decoders (Stage 4)")
 def test_buffers_do_not_import_decoders() -> None:
     assert _violations("racing.sampler.buffers", "racing.sampler.decoders") == []
 

@@ -6,9 +6,10 @@ from pathlib import Path
 
 from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot, TelemetryBuffer
 from racing.sampler.buffers.replay import RecordingWriter
-from racing.sampler.decoders.maps import acc_broadcast as bc
 from racing.sampler.decoders.maps.ac_structs import AccGraphics
 from racing.sampler.decoders.maps.acc import ACC_SPEC
+from racing.sampler.protocols import acc_broadcast as bc
+from tests.support import acc_broadcast_server as srv
 from tests.support.acc import acc_graphics, acc_physics, acc_static
 from tests.support.decode import DecodeDriver
 
@@ -34,7 +35,7 @@ def car_update(
     last_invalid: bool = False,
     current_invalid: bool = False,
 ) -> bytes:
-    return bc.encode_car_update(
+    return srv.encode_car_update(
         bc.CarUpdate(
             car_index=idx,
             driver_index=0,
@@ -59,7 +60,7 @@ def car_update(
 
 
 def entry_car(idx: int, first: str, last: str, short: str = "") -> bytes:
-    return bc.encode_entry_list_car(
+    return srv.encode_entry_list_car(
         bc.EntryListCar(
             car_index=idx,
             car_model=35,
@@ -74,7 +75,7 @@ def entry_car(idx: int, first: str, last: str, short: str = "") -> bytes:
 
 
 def realtime(session_index: int = 0, session_type: int = 10, focused: int = PLAYER) -> bytes:
-    return bc.encode_realtime_update(
+    return srv.encode_realtime_update(
         bc.RealtimeUpdate(
             event_index=0,
             session_index=session_index,
@@ -99,11 +100,11 @@ def realtime(session_index: int = 0, session_type: int = 10, focused: int = PLAY
 
 
 def track(meters: int = TRACK_M) -> bytes:
-    return bc.encode_track_data(bc.TrackData(1, "brands_hatch", 7, meters))
+    return srv.encode_track_data(bc.TrackData(1, "brands_hatch", 7, meters))
 
 
 def entry_list(*cars: int) -> bytes:
-    return bc.encode_entry_list(bc.EntryList(1, tuple(cars)))
+    return srv.encode_entry_list(bc.EntryList(1, tuple(cars)))
 
 
 def graphics_with_player(player: int = PLAYER, **kwargs) -> bytes:
@@ -183,7 +184,7 @@ def _write_composite_race(path: Path) -> None:
             w.write_slot(ch, data, ts, seq)
 
         put("static", acc_static(), 0.0)
-        put("udp.registration", bc.encode_registration_result(bc.RegistrationResult(1, True, False, "")), 0.0)
+        put("udp.registration", srv.encode_registration_result(bc.RegistrationResult(1, True, False, "")), 0.0)
         put("udp.track", track(), 0.05)
         put("udp.entry_list", entry_list(PLAYER, RIVAL, BACKMARKER), 0.05)
         for idx, (first, last) in ((PLAYER, ("Max", "Driver")), (RIVAL, ("Ana", "Silva")),

@@ -9,12 +9,9 @@ The game must have broadcasting enabled in
 
 from __future__ import annotations
 
-import json
-import os
 import struct
 from dataclasses import dataclass
 from enum import IntEnum
-from pathlib import Path
 
 from racing.common.units import INT32_MAX
 
@@ -279,37 +276,37 @@ def _time_or_none(value: int) -> int | None:
     return None if value == INT32_MAX or value < 0 else value
 
 
-class _Writer:
+class MessageWriter:
     def __init__(self) -> None:
         self.parts: list[bytes] = []
 
-    def u8(self, v: int) -> _Writer:
+    def u8(self, v: int) -> MessageWriter:
         self.parts.append(_U8.pack(v & 0xFF))
         return self
 
-    def i8(self, v: int) -> _Writer:
+    def i8(self, v: int) -> MessageWriter:
         self.parts.append(_I8.pack(v))
         return self
 
-    def u16(self, v: int) -> _Writer:
+    def u16(self, v: int) -> MessageWriter:
         self.parts.append(_U16.pack(v))
         return self
 
-    def i32(self, v: int) -> _Writer:
+    def i32(self, v: int) -> MessageWriter:
         self.parts.append(_I32.pack(v))
         return self
 
-    def f32(self, v: float) -> _Writer:
+    def f32(self, v: float) -> MessageWriter:
         self.parts.append(_F32.pack(v))
         return self
 
-    def string(self, s: str) -> _Writer:
+    def string(self, s: str) -> MessageWriter:
         raw = s.encode("utf-8")
         self.u16(len(raw))
         self.parts.append(raw)
         return self
 
-    def lap(self, lap: LapInfo) -> _Writer:
+    def lap(self, lap: LapInfo) -> MessageWriter:
         self.i32(INT32_MAX if lap.lap_time_ms is None else lap.lap_time_ms)
         self.u16(lap.car_index).u16(lap.driver_index).u8(len(lap.splits_ms))
         for split in lap.splits_ms:
@@ -479,7 +476,7 @@ def encode_register(
     display_name: str, connection_password: str, update_interval_ms: int, command_password: str = ""
 ) -> bytes:
     return (
-        _Writer()
+        MessageWriter()
         .u8(Outbound.REGISTER)
         .u8(PROTOCOL_VERSION)
         .string(display_name)
@@ -491,15 +488,15 @@ def encode_register(
 
 
 def encode_unregister(connection_id: int) -> bytes:
-    return _Writer().u8(Outbound.UNREGISTER).i32(connection_id).bytes()
+    return MessageWriter().u8(Outbound.UNREGISTER).i32(connection_id).bytes()
 
 
 def encode_request_entry_list(connection_id: int) -> bytes:
-    return _Writer().u8(Outbound.REQUEST_ENTRY_LIST).i32(connection_id).bytes()
+    return MessageWriter().u8(Outbound.REQUEST_ENTRY_LIST).i32(connection_id).bytes()
 
 
 def encode_request_track_data(connection_id: int) -> bytes:
-    return _Writer().u8(Outbound.REQUEST_TRACK_DATA).i32(connection_id).bytes()
+    return MessageWriter().u8(Outbound.REQUEST_TRACK_DATA).i32(connection_id).bytes()
 
 
 # --------------------------------------------------------------------------------------
@@ -507,178 +504,12 @@ def encode_request_track_data(connection_id: int) -> bytes:
 # --------------------------------------------------------------------------------------
 
 
-def encode_registration_result(msg: RegistrationResult) -> bytes:
-    return (
-        _Writer()
-        .u8(Inbound.REGISTRATION_RESULT)
-        .i32(msg.connection_id)
-        .u8(1 if msg.success else 0)
-        .u8(0 if msg.readonly else 1)
-        .string(msg.error)
-        .bytes()
-    )
-
-
-def encode_realtime_update(msg: RealtimeUpdate) -> bytes:
-    w = (
-        _Writer()
-        .u8(Inbound.REALTIME_UPDATE)
-        .u16(msg.event_index)
-        .u16(msg.session_index)
-        .u8(msg.session_type)
-        .u8(msg.phase)
-        .f32(msg.session_time_ms)
-        .f32(msg.session_end_time_ms)
-        .i32(msg.focused_car_index)
-        .string(msg.active_camera_set)
-        .string(msg.active_camera)
-        .string(msg.hud_page)
-        .u8(1 if msg.replay_playing else 0)
-    )
-    if msg.replay_playing:
-        w.f32(0.0).f32(0.0)
-    return (
-        w.f32(msg.time_of_day_ms)
-        .i8(msg.ambient_temp_c)
-        .i8(msg.track_temp_c)
-        .u8(round(msg.clouds * 10))
-        .u8(round(msg.rain_level * 10))
-        .u8(round(msg.wetness * 10))
-        .lap(msg.best_session_lap)
-        .bytes()
-    )
-
-
-def encode_car_update(msg: CarUpdate) -> bytes:
-    return (
-        _Writer()
-        .u8(Inbound.REALTIME_CAR_UPDATE)
-        .u16(msg.car_index)
-        .u16(msg.driver_index)
-        .u8(msg.driver_count)
-        .u8(msg.gear + 2)
-        .f32(msg.world_x)
-        .f32(msg.world_y)
-        .f32(msg.yaw)
-        .u8(msg.location)
-        .u16(msg.speed_kmh)
-        .u16(msg.position)
-        .u16(msg.cup_position)
-        .u16(msg.track_position)
-        .f32(msg.spline_position)
-        .u16(msg.laps)
-        .i32(msg.delta_ms)
-        .lap(msg.best_session_lap)
-        .lap(msg.last_lap)
-        .lap(msg.current_lap)
-        .bytes()
-    )
-
-
-def encode_entry_list(msg: EntryList) -> bytes:
-    w = _Writer().u8(Inbound.ENTRY_LIST).i32(msg.connection_id).u16(len(msg.car_indices))
-    for idx in msg.car_indices:
-        w.u16(idx)
-    return w.bytes()
-
-
-def encode_entry_list_car(msg: EntryListCar) -> bytes:
-    w = (
-        _Writer()
-        .u8(Inbound.ENTRY_LIST_CAR)
-        .u16(msg.car_index)
-        .u8(msg.car_model)
-        .string(msg.team_name)
-        .i32(msg.race_number)
-        .u8(msg.cup_category)
-        .u8(msg.current_driver_index)
-        .u16(msg.nationality)
-        .u8(len(msg.drivers))
-    )
-    for d in msg.drivers:
-        w.string(d.first_name).string(d.last_name).string(d.short_name).u8(d.category).u16(d.nationality)
-    return w.bytes()
-
-
-def encode_track_data(msg: TrackData) -> bytes:
-    return (
-        _Writer()
-        .u8(Inbound.TRACK_DATA)
-        .i32(msg.connection_id)
-        .string(msg.track_name)
-        .i32(msg.track_id)
-        .i32(msg.track_meters)
-        .u8(0)  # camera sets
-        .u8(0)  # hud pages
-        .bytes()
-    )
-
-
-def encode_broadcast_event(msg: BroadcastEvent) -> bytes:
-    return (
-        _Writer()
-        .u8(Inbound.BROADCASTING_EVENT)
-        .u8(msg.type)
-        .string(msg.message)
-        .i32(msg.time_ms)
-        .i32(msg.car_index)
-        .bytes()
-    )
-
-
-def empty_lap(car_index: int = 0) -> LapInfo:
-    return LapInfo(None, car_index, 0, (), False, True, False, False)
-
-
 # --------------------------------------------------------------------------------------
 # broadcasting.json
 # --------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class BroadcastingSettings:
-    port: int
-    connection_password: str
-    command_password: str
-    path: Path | None
 
 
 DEFAULT_BROADCASTING_PORT = 9000
 DEFAULT_CONNECTION_PASSWORD = "asd"
 
 
-def default_broadcasting_json() -> Path:
-    home = Path(os.environ.get("USERPROFILE") or Path.home())
-    return home / "Documents" / "Assetto Corsa Competizione" / "Config" / "broadcasting.json"
-
-
-def read_broadcasting_json(path: Path | None = None) -> BroadcastingSettings | None:
-    """Read ACC's broadcasting.json (usually UTF-16 LE). Returns None if missing or unreadable."""
-    target = path or default_broadcasting_json()
-    try:
-        raw = target.read_bytes()
-    except OSError:
-        return None
-    text = None
-    for encoding in ("utf-16", "utf-8-sig"):
-        try:
-            text = raw.decode(encoding)
-            json.loads(text)
-            break
-        except (UnicodeDecodeError, ValueError):
-            text = None
-    if text is None:
-        return None
-    data = json.loads(text)
-    if not isinstance(data, dict):
-        return None
-    try:
-        port = int(data.get("updListenerPort", 0))
-    except (TypeError, ValueError):
-        port = 0
-    return BroadcastingSettings(
-        port=port,
-        connection_password=str(data.get("connectionPassword", "")),
-        command_password=str(data.get("commandPassword", "")),
-        path=target,
-    )

@@ -28,20 +28,19 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot, TelemetryBuffer
-from racing.sampler.decoders.maps.acc_broadcast import (
+from racing.sampler.protocols.acc_broadcast import (
     DEFAULT_BROADCASTING_PORT,
     DEFAULT_CONNECTION_PASSWORD,
     BroadcastParseError,
     Inbound,
     RegistrationResult,
-    default_broadcasting_json,
     encode_register,
     encode_request_entry_list,
     encode_request_track_data,
     encode_unregister,
     parse_message,
-    read_broadcasting_json,
 )
+from racing.sampler.protocols.acc_broadcasting_settings import default_broadcasting_json, read_broadcasting_json
 
 logger = logging.getLogger("racing.sampler.acc_broadcast")
 

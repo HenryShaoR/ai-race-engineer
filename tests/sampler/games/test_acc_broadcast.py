@@ -25,14 +25,15 @@ from racing.sampler.buffers.acc_broadcast import (
 from racing.sampler.buffers.composite import ChannelCollisionError, CompositeBuffer
 from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
 from racing.sampler.buffers.shm import ShmBlockSpec
-from racing.sampler.decoders.maps import acc_broadcast as bc
 from racing.sampler.decoders.maps.acc import ACC_SPEC
 from racing.sampler.decoders.maps.acc_standings import (
     LapValidityLatch,
     SplineGapTracker,
 )
+from racing.sampler.protocols import acc_broadcast as bc
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
+from tests.support import acc_broadcast_server as srv
 from tests.support.acc import acc_physics, acc_static
 from tests.support.acc_broadcast import (
     BACKMARKER,
@@ -85,13 +86,13 @@ class ProtocolTests(unittest.TestCase):
             bc.BroadcastEvent(5, "lap done", 12345, RIVAL),
         ]
         encoders = {
-            bc.RegistrationResult: bc.encode_registration_result,
-            bc.RealtimeUpdate: bc.encode_realtime_update,
-            bc.CarUpdate: bc.encode_car_update,
-            bc.EntryList: bc.encode_entry_list,
-            bc.EntryListCar: bc.encode_entry_list_car,
-            bc.TrackData: bc.encode_track_data,
-            bc.BroadcastEvent: bc.encode_broadcast_event,
+            bc.RegistrationResult: srv.encode_registration_result,
+            bc.RealtimeUpdate: srv.encode_realtime_update,
+            bc.CarUpdate: srv.encode_car_update,
+            bc.EntryList: srv.encode_entry_list,
+            bc.EntryListCar: srv.encode_entry_list_car,
+            bc.TrackData: srv.encode_track_data,
+            bc.BroadcastEvent: srv.encode_broadcast_event,
         }
         for msg in messages:
             self.assertEqual(bc.parse_message(encoders[type(msg)](msg)), msg)
@@ -133,7 +134,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(classify_broadcast(entry_car(12, "a", "b")), ("udp.entry.12", False))
         self.assertEqual(classify_broadcast(realtime()), ("udp.realtime", False))
         self.assertEqual(
-            classify_broadcast(bc.encode_broadcast_event(bc.BroadcastEvent(5, "", 0, 1))), ("udp.event", True)
+            classify_broadcast(srv.encode_broadcast_event(bc.BroadcastEvent(5, "", 0, 1))), ("udp.event", True)
         )
         self.assertIsNone(classify_broadcast(b"\x63abc"))
 
@@ -210,7 +211,7 @@ class ClientTests(unittest.TestCase):
         return [d[0] for d in self.sock.sent]
 
     def register(self) -> None:
-        self.buf.handle_datagram(bc.encode_registration_result(bc.RegistrationResult(42, True, False, "")))
+        self.buf.handle_datagram(srv.encode_registration_result(bc.RegistrationResult(42, True, False, "")))
 
     def test_register_retry_then_requests(self) -> None:
         self.buf.open()
@@ -264,7 +265,7 @@ class ClientTests(unittest.TestCase):
 
     def test_refused_registration_logs_once(self) -> None:
         self.buf.open()
-        refused = bc.encode_registration_result(bc.RegistrationResult(0, False, True, "wrong password"))
+        refused = srv.encode_registration_result(bc.RegistrationResult(0, False, True, "wrong password"))
         with self.assertLogs("racing.sampler.acc_broadcast", level=logging.ERROR) as logs:
             self.buf.handle_datagram(refused)
             self.buf.handle_datagram(refused)
@@ -278,7 +279,7 @@ class ClientTests(unittest.TestCase):
         self.buf.open()
         self.register()
         self.buf.handle_datagram(car_update(PLAYER, position=1, laps=0, spline=0.1))
-        self.buf.handle_datagram(bc.encode_broadcast_event(bc.BroadcastEvent(5, "lap", 1, PLAYER)))
+        self.buf.handle_datagram(srv.encode_broadcast_event(bc.BroadcastEvent(5, "lap", 1, PLAYER)))
         self.buf.handle_datagram(b"\x03\x00")  # truncated: dropped, not stored
         snap = self.buf.snapshot()
         self.assertEqual(set(snap.slots), {"udp.registration", f"udp.car.{PLAYER}"})
@@ -517,7 +518,7 @@ class DecoderTests(unittest.TestCase):
         for i in range(1, 1340):
             t = i * 0.25
             rt = bc.parse_message(realtime())
-            rt = bc.encode_realtime_update(type(rt)(**{**rt.__dict__, "phase": 6 if t >= 190.0 else 5}))
+            rt = srv.encode_realtime_update(type(rt)(**{**rt.__dict__, "phase": 6 if t >= 190.0 else 5}))
             cars = {}
             for idx, pos in ((RIVAL, 1), (PLAYER, 2), (BACKMARKER, 3)):
                 p = progress(idx, t)
@@ -598,10 +599,10 @@ class RecorderTests(unittest.TestCase):
         broadcast = AccBroadcastBuffer(socket_factory=lambda: sock, start_thread=False)
         datagrams = iter(
             [
-                bc.encode_registration_result(bc.RegistrationResult(1, True, False, "")),
+                srv.encode_registration_result(bc.RegistrationResult(1, True, False, "")),
                 realtime(),
                 car_update(PLAYER, position=1, laps=0, spline=0.1),
-                bc.encode_broadcast_event(bc.BroadcastEvent(5, "", 0, PLAYER)),
+                srv.encode_broadcast_event(bc.BroadcastEvent(5, "", 0, PLAYER)),
             ]
         )
         blocks = {"graphics": graphics_with_player(packet_id=1), "static": acc_static()}

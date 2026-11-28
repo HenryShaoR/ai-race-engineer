@@ -364,7 +364,7 @@ def record_shm(
 
 def probe_broadcast(buffer: AccBroadcastBuffer, *, wait_s: float = 5.0) -> dict[str, object]:
     """Register with ACC's broadcasting API and summarise what it sends within ``wait_s``."""
-    from racing.sampler.decoders.maps.acc_broadcast import (
+    from racing.sampler.protocols.acc_broadcast import (
         BroadcastParseError,
         CarUpdate,
         EntryList,
