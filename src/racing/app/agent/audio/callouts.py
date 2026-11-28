@@ -43,7 +43,21 @@ DEFAULT_CALLOUT_PHRASES: dict[str, str] = {
     "last_lap": "White flag, last lap. Bring it home.",
     "black_flag": "Black flag, black flag. Box this lap.",
     "orange_flag": "Meatball flag, mechanical problem. Box to repair.",
+    "race_start": "Green flag, green flag. Race is on, go, go, go!",
 }
+
+# Optional clips for a variant of an event; when the WAV is missing the base event's clip plays.
+VARIANT_CLIP_FALLBACKS: dict[str, str] = {
+    "race_start": "green_flag",
+}
+
+
+def clip_key(event: EventRecord) -> str:
+    """Clip name for an event: a variant such as ``race_start`` or the event type itself."""
+    if event.type == "green_flag" and event.payload.get("race_start"):
+        return "race_start"
+    return event.type
+
 
 STANDARD_CALLOUT_FILES: tuple[str, ...] = (
     "red_flag.wav",
@@ -157,6 +171,18 @@ class CalloutLibrary:
         logger.debug("Synthesized fallback alert tone (%d bytes)", len(self._alert_cache.pcm_bytes))
         return self._alert_cache
 
+    def clip_for_event(self, event: EventRecord) -> AudioFrame:
+        """Return the clip for an event, using its variant clip (e.g. race start) when present."""
+        key = clip_key(event)
+        base = VARIANT_CLIP_FALLBACKS.get(key)
+        if base is None:
+            return self.get_clip(key)
+        if key in self._overrides or key in self._cache:
+            return self.get_clip(key)
+        if self.callouts_dir is not None and (self.callouts_dir / f"{key}.wav").exists():
+            return self.get_clip(key)
+        return self.get_clip(base)
+
     def get_clip(self, event_type: str) -> AudioFrame:
         """Return the WAV clip for event_type, falling back to deterministic chime PCM."""
         if event_type in self._overrides:
@@ -189,7 +215,7 @@ class CalloutLibrary:
         if event.type == "yellow_flag" and "sector" in event.payload:
             return f"Yellow flag sector {event.payload['sector']}."
         if event.type == "green_flag" and event.payload.get("race_start"):
-            return "Green flag, race is on. Go, go, go."
+            return DEFAULT_CALLOUT_PHRASES["race_start"]
         if event.type == "green_flag" and event.payload.get("restart"):
             return "Green flag, race restarted."
         return DEFAULT_CALLOUT_PHRASES.get(event.type, f"Event {event.type}.")

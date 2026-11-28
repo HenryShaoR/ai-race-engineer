@@ -440,7 +440,7 @@ class TurnScheduler:
         token: CancellationToken,
     ) -> Turn:
         assert item.event is not None
-        frame = item.callout_clip or self._callouts.get_clip(item.event.type)
+        frame = item.callout_clip or self._callouts.clip_for_event(item.event)
         pcm = frame.pcm_bytes
         chunk_bytes = max(frame.fmt.frame_bytes, frame.fmt.ms_to_bytes(self._callout_chunk_ms))
         played = bytearray()
