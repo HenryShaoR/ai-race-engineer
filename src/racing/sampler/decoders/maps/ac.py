@@ -29,12 +29,8 @@ from racing.common.units import CORNERS, lap_ms, litres_to_kg
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
-from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
-from racing.sampler.decoders.maps.ac_standings import (
-    APP_CHANNEL,
-    APP_NATIVE_FIELDS,
-    build_app_override,
-)
+from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
+from racing.sampler.decoders.maps.ac_standings import APP_CHANNEL, AppOverride
 from racing.sampler.decoders.maps.ac_structs import (
     AC_APP_BLOCK_NAME,
     AC_STRUCTS,
@@ -42,6 +38,7 @@ from racing.sampler.decoders.maps.ac_structs import (
     parse_block,
     wstr,
 )
+from racing.sampler.decoders.overrides import FrameOverride
 
 STATUS_OFF, STATUS_REPLAY, STATUS_LIVE, STATUS_PAUSE = 0, 1, 2, 3
 _LIVE_STATUSES = frozenset({STATUS_LIVE, STATUS_PAUSE})
@@ -74,24 +71,6 @@ AC_FLAGS: dict[int, FlagType] = {
     6: FlagType.PENALTY,
 }
 
-Extractor = Callable[[bytes, Mapping[str, Any]], Any]
-# (previous accepted graphics or None, current graphics, timestamp) -> native events
-GraphicsEventFn = Callable[[Any, Any, float], list[NativeEvent]]
-
-
-def _cached(channel: str, struct_type: type[ctypes.Structure], payload: bytes, cache: Mapping[str, Any]) -> Any:
-    cache_dict = cache if isinstance(cache, dict) else None
-    key = f"ac.{channel}"
-    if cache_dict is not None:
-        entry = cache_dict.get(key)
-        if entry is not None and entry[0] is payload:
-            return entry[1]
-    parsed = parse_block(struct_type, payload)
-    if cache_dict is not None:
-        cache_dict[key] = (payload, parsed)
-    return parsed
-
-
 class _SessionTracker(SessionUidTracker[tuple[int, float]]):
     """Restart: completedLaps decreasing or distanceTraveled dropping by more than 100 m.
 
@@ -111,11 +90,18 @@ class _SessionTracker(SessionUidTracker[tuple[int, float]]):
 
 
 @dataclass
-class _DecoderState:
-    session: _SessionTracker
-    last_sector_index: int | None = None
-    sector1_ms: int | None = None
-    sector2_ms: int | None = None
+class AcView:
+    """One tick's blocks, each parsed once (None when the block is missing or not live)."""
+
+    physics: Any | None
+    graphics: Any | None
+    static: Any | None
+    # The snapshot's slots, for overrides fed by a second source (AC app, ACC broadcast).
+    slots: Mapping[str, RawSlot]
+
+
+# (previous accepted graphics or None, current graphics, timestamp) -> native events
+GraphicsEventFn = Callable[[Any, Any, float], list[NativeEvent]]
 
 
 class AcDecoder(FieldMapDecoder):
@@ -137,28 +123,25 @@ class AcDecoder(FieldMapDecoder):
     def __init__(
         self,
         *,
-        graphics_struct: type[ctypes.Structure],
-        physics_struct: type[ctypes.Structure],
+        structs: Mapping[str, type[ctypes.Structure]],
         graphics_event_fn: GraphicsEventFn | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
-        self._graphics_struct = graphics_struct
-        self._physics_struct = physics_struct
+        self._structs = structs
         self._graphics_event_fn = graphics_event_fn
         self._event_graphics: RawSlot | None = None
         self._accepted_graphics: RawSlot | None = None
         self._hold_since: float | None = None
 
-    def decode(self, raw: RawSnapshot) -> CanonicalFrame:
-        graphics = raw.slots.get("graphics")
-        live = graphics is not None and int(
-            parse_block(self._graphics_struct, graphics.data).status
-        ) in _LIVE_STATUSES
-        physics = raw.slots.get("physics")
-        physics_ready = physics is not None and any(
-            p > 0.0 for p in parse_block(self._physics_struct, physics.data).wheelsPressure
-        )
+    def _parse(self, channel: str, slot: RawSlot | None) -> Any | None:
+        return parse_block(self._structs[channel], slot.data) if slot is not None else None
+
+    def prepare(self, raw: RawSnapshot) -> tuple[RawSnapshot, AcView]:
+        graphics = self._parse("graphics", raw.slots.get("graphics"))
+        physics = self._parse("physics", raw.slots.get("physics"))
+        live = graphics is not None and int(graphics.status) in _LIVE_STATUSES
+        physics_ready = physics is not None and any(p > 0.0 for p in physics.wheelsPressure)
         keep = {"static"} | ({"graphics"} if live else set()) | ({"physics"} if live and physics_ready else set())
         # Second-source channels (ACC broadcasting udp.*, our AC app's "cars") are not affected
         # by the native blocks' status.
@@ -169,23 +152,29 @@ class AcDecoder(FieldMapDecoder):
             slots["graphics"] = self._consistent_graphics(slots["graphics"], raw.timestamp_s)
         if slots != raw.slots:
             raw = RawSnapshot(timestamp_s=raw.timestamp_s, slots=slots, events=raw.events)
-        frame = self._decode_snapshot(raw)
+        view = AcView(
+            physics=physics if "physics" in slots else None,
+            graphics=self._parse("graphics", slots.get("graphics")),
+            static=self._parse("static", slots.get("static")),
+            slots=slots,
+        )
+        return raw, view
 
-        current = slots.get("graphics")
-        if self._graphics_event_fn is not None and current is not None:
-            prev = self._event_graphics
-            if prev is None or prev.seq != current.seq:
-                prev_g = parse_block(self._graphics_struct, prev.data) if prev is not None else None
-                curr_g = parse_block(self._graphics_struct, current.data)
-                frame.native_events.extend(self._graphics_event_fn(prev_g, curr_g, raw.timestamp_s))
-                self._event_graphics = current
-        return frame
+    def derive_events(self, view: AcView, frame: CanonicalFrame) -> list[NativeEvent]:
+        current = view.slots.get("graphics")
+        if self._graphics_event_fn is None or current is None:
+            return []
+        prev = self._event_graphics
+        if prev is not None and prev.seq == current.seq:
+            return []
+        self._event_graphics = current
+        return self._graphics_event_fn(self._parse("graphics", prev), view.graphics, frame.timestamp_s)
 
     def _consistent_graphics(self, slot: RawSlot, ts: float) -> RawSlot:
         accepted = self._accepted_graphics
         if accepted is not None and accepted.seq != slot.seq:
-            prev = parse_block(self._graphics_struct, accepted.data)
-            curr = parse_block(self._graphics_struct, slot.data)
+            prev = self._parse("graphics", accepted)
+            curr = self._parse("graphics", slot)
             wrapped_early = (
                 int(prev.currentSectorIndex) > 0
                 and int(curr.currentSectorIndex) == 0
@@ -200,6 +189,93 @@ class AcDecoder(FieldMapDecoder):
         self._hold_since = None
         self._accepted_graphics = slot
         return slot
+
+
+# ---------------------------------------------------------------------- overrides
+
+
+class _AcOverride(FrameOverride[AcView]):
+    channels = frozenset({"graphics"})
+
+    def __init__(self, spec: AcSpec) -> None:
+        self.spec = spec
+
+    def applies(self, view: AcView) -> bool:
+        return view.graphics is not None
+
+
+class SessionOverride(_AcOverride):
+    """Synthesised session uid: needs static for the track and car."""
+
+    channels = frozenset({"graphics", "static"})
+    provides = ("session.session_uid",)
+
+    def __init__(self, spec: AcSpec) -> None:
+        super().__init__(spec)
+        self.tracker = _SessionTracker(spec.game_id)
+
+    def applies(self, view: AcView) -> bool:
+        return view.graphics is not None and view.static is not None
+
+    def apply(self, view: AcView, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        g = view.graphics
+        key = self.spec.session_key(g, view.static)
+        uid = self.tracker.update(key, (int(g.completedLaps), float(g.distanceTraveled)), raw.timestamp_s)
+        if frame.session is None:
+            frame.session = SessionState(game_id=self.spec.game_id, session_uid=uid)
+        frame.session.session_uid = uid
+
+
+class LapDistanceOverride(_AcOverride):
+    """Lap distance from the normalised spline position and the static spline length."""
+
+    channels = frozenset({"graphics", "static"})
+    provides = ("own_car.lap_distance_m",)
+
+    def apply(self, view: AcView, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        st = view.static
+        own = frame.own_car = frame.own_car or OwnCarState()
+        if st is None or st.trackSPlineLength <= 0:
+            own.lap_distance_m = None
+            return
+        own.lap_distance_m = round(float(view.graphics.normalizedCarPosition) * float(st.trackSPlineLength), 1)
+
+
+class SectorOverride(_AcOverride):
+    """Sector 1 and 2 times, taken from lastSectorTime when the sector index moves on."""
+
+    provides = ("own_car.sector1_time_ms", "own_car.sector2_time_ms")
+
+    def __init__(self, spec: AcSpec) -> None:
+        super().__init__(spec)
+        self.last_index: int | None = None
+        self.sector1_ms: int | None = None
+        self.sector2_ms: int | None = None
+
+    def apply(self, view: AcView, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        g = view.graphics
+        idx = int(g.currentSectorIndex)
+        if idx != self.last_index:
+            last = lap_ms(g.lastSectorTime)
+            if idx == 0:
+                self.sector1_ms = self.sector2_ms = None
+            elif idx == 1 and self.last_index == 0:
+                self.sector1_ms = last
+            elif idx == 2 and self.last_index == 1:
+                self.sector2_ms = self.spec.sector2_time(last, self.sector1_ms)
+            self.last_index = idx
+        own = frame.own_car = frame.own_car or OwnCarState()
+        own.sector1_time_ms = self.sector1_ms
+        own.sector2_time_ms = self.sector2_ms
+
+
+class FlagsOverride(_AcOverride):
+    provides = ("flags.flag",)
+
+    def apply(self, view: AcView, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        flags = frame.flags or FlagsState()
+        self.spec.apply_flags(view.graphics, flags)
+        frame.flags = flags
 
 
 @dataclass(frozen=True)
@@ -218,25 +294,26 @@ class AcSpec:
 
     # ------------------------------------------------------------------ extractors
 
-    def p(self, attr: str, fn: Callable[[Any], Any] | None = None) -> Extractor:
+    def p(self, attr: str, fn: Callable[[Any], Any] | None = None) -> ExtractorFn:
         return self._extractor("physics", attr, fn)
 
-    def g(self, attr: str, fn: Callable[[Any], Any] | None = None) -> Extractor:
+    def g(self, attr: str, fn: Callable[[Any], Any] | None = None) -> ExtractorFn:
         return self._extractor("graphics", attr, fn)
 
-    def s(self, attr: str, fn: Callable[[Any], Any] | None = None) -> Extractor:
+    def s(self, attr: str, fn: Callable[[Any], Any] | None = None) -> ExtractorFn:
         return self._extractor("static", attr, fn)
 
-    def _extractor(self, channel: str, attr: str, fn: Callable[[Any], Any] | None) -> Extractor:
-        struct_type = self.structs[channel]
-
-        def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-            val = getattr(_cached(channel, struct_type, payload, cache), attr)
+    def _extractor(self, channel: str, attr: str, fn: Callable[[Any], Any] | None) -> ExtractorFn:
+        def read(view: AcView) -> Any:
+            block = getattr(view, channel)
+            if block is None:
+                return None
+            val = getattr(block, attr)
             return fn(val) if fn is not None else val
 
-        return extract
+        return view_field(read)
 
-    def corner(self, attr: str, idx: int, fn: Callable[[float], Any] = float) -> Extractor:
+    def corner(self, attr: str, idx: int, fn: Callable[[float], Any] = float) -> ExtractorFn:
         return self.p(attr, lambda arr: fn(arr[idx]))
 
     # ------------------------------------------------------------------ field map
@@ -272,7 +349,7 @@ class AcSpec:
                 "graphics", self.g("currentSectorIndex", lambda v: int(v) + 1), min_val=1, max_val=3
             ),
             "own_car.in_pits": FieldSpec(
-                "graphics", lambda p, c: bool(self.g("isInPit")(p, c) or self.g("isInPitLane")(p, c))
+                "graphics", view_field(lambda v: bool(v.graphics.isInPit or v.graphics.isInPitLane) if v.graphics else None)
             ),
             "own_car.mandatory_pit_done": FieldSpec("graphics", self.g("mandatoryPitDone", bool)),
             # own car: physics
@@ -320,19 +397,6 @@ class AcSpec:
     def session_key(self, graphics: Any, static: Any) -> tuple[Any, ...]:
         return (wstr(static.track), wstr(static.carModel), int(graphics.session))
 
-    def native_override_fields(self) -> tuple[str, ...]:
-        fields = (
-            "session.session_uid",
-            "own_car.sector1_time_ms",
-            "own_car.sector2_time_ms",
-            "own_car.lap_distance_m",
-            "flags.flag",
-        )
-        return (*fields, *APP_NATIVE_FIELDS) if self.app else fields
-
-    def override_channels(self) -> dict[str, tuple[str, ...]]:
-        return {"session": ("graphics", "static"), "own_car": ("graphics",), "flags": ("graphics",)}
-
     def resolve_flag(self, graphics: Any) -> FlagType:
         return self.flags.get(int(graphics.flag), FlagType.NONE)
 
@@ -343,63 +407,13 @@ class AcSpec:
         """AC reports lastSectorTime per sector."""
         return last_sector_ms
 
-    def lap_distance_m(self, graphics: Any, static: Any | None) -> float | None:
-        if static is None or static.trackSPlineLength <= 0:
-            return None
-        return round(float(graphics.normalizedCarPosition) * float(static.trackSPlineLength), 1)
-
-    def build_overrides(self, state: _DecoderState) -> list[Callable[[RawSnapshot, CanonicalFrame, set[str]], None]]:
-        g_struct = self.structs["graphics"]
-        s_struct = self.structs["static"]
-        game_id = self.game_id
-
-        def override(raw: RawSnapshot, frame: CanonicalFrame, changed: set[str]) -> None:
-            if "graphics" not in raw.slots or not ({"graphics", "static"} & changed):
-                return
-            g = parse_block(g_struct, raw.slots["graphics"].data)
-            st = parse_block(s_struct, raw.slots["static"].data) if "static" in raw.slots else None
-
-            # session uid (needs static for track/car)
-            if st is not None:
-                uid = state.session.update(
-                    self.session_key(g, st), (int(g.completedLaps), float(g.distanceTraveled)), raw.timestamp_s
-                )
-                if frame.session is None:
-                    frame.session = SessionState(game_id=game_id, session_uid=uid)
-                frame.session.session_uid = uid
-
-            own = frame.own_car or OwnCarState()
-            frame.own_car = own
-            own.lap_distance_m = self.lap_distance_m(g, st)
-
-            # sector times from lastSectorTime on sector transitions
-            idx = int(g.currentSectorIndex)
-            if idx != state.last_sector_index:
-                last = lap_ms(g.lastSectorTime)
-                if idx == 0:
-                    state.sector1_ms = state.sector2_ms = None
-                elif idx == 1 and state.last_sector_index == 0:
-                    state.sector1_ms = last
-                elif idx == 2 and state.last_sector_index == 1:
-                    state.sector2_ms = self.sector2_time(last, state.sector1_ms)
-                state.last_sector_index = idx
-            own.sector1_time_ms = state.sector1_ms
-            own.sector2_time_ms = state.sector2_ms
-
-            flags = frame.flags or FlagsState()
-            self.apply_flags(g, flags)
-            frame.flags = flags
-
-        overrides = [override]
+    def overrides(self) -> list[FrameOverride[AcView]]:
+        out: list[FrameOverride[AcView]] = [
+            SessionOverride(self), LapDistanceOverride(self), SectorOverride(self), FlagsOverride(self)
+        ]
         if self.app:
-            overrides.append(
-                build_app_override(
-                    graphics_struct=g_struct,
-                    physics_struct=self.structs["physics"],
-                    session_types=self.session_types,
-                )
-            )
-        return overrides
+            out.append(AppOverride(self.session_types))
+        return out
 
     # ------------------------------------------------------------------ factories
 
@@ -408,16 +422,12 @@ class AcSpec:
         return []
 
     def build_decoder(self) -> AcDecoder:
-        state = _DecoderState(session=_SessionTracker(self.game_id))
         return AcDecoder(
-            graphics_struct=self.structs["graphics"],
-            physics_struct=self.structs["physics"],
+            structs=self.structs,
             graphics_event_fn=self.graphics_events,
             game_id=self.game_id,
             field_map=self.build_field_map(),
-            overrides=self.build_overrides(state),
-            override_channels=self.override_channels(),
-            native_override_fields=self.native_override_fields(),
+            overrides=self.overrides(),
         )
 
     def block_specs(self) -> dict[str, ShmBlockSpec]:

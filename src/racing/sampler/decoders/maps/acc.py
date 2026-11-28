@@ -29,7 +29,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -48,13 +48,14 @@ from racing.sampler.decoders.maps.ac import (
     AC_FLAGS,
     AC_SESSION_TYPES,
     AcSpec,
-    _DecoderState,
+    AcView,
+    FlagsOverride,
+    SectorOverride,
+    SessionOverride,
 )
-from racing.sampler.decoders.maps.ac_structs import ACC_STRUCTS, parse_block, wstr
-from racing.sampler.decoders.maps.acc_standings import (
-    BROADCAST_NATIVE_FIELDS,
-    build_broadcast_override,
-)
+from racing.sampler.decoders.maps.ac_structs import ACC_STRUCTS, wstr
+from racing.sampler.decoders.maps.acc_standings import BroadcastOverride
+from racing.sampler.decoders.overrides import FrameOverride
 
 logger = logging.getLogger("racing.sampler.acc")
 
@@ -223,57 +224,15 @@ class AccSpec(AcSpec):
             )
         return m
 
-    def native_override_fields(self) -> tuple[str, ...]:
-        base = tuple(f for f in super().native_override_fields() if f != "own_car.lap_distance_m")
-        fields = (*base, "flags.sector_flags", "flags.safety_car", "own_car.brake_bias_pct")
-        return (*fields, *BROADCAST_NATIVE_FIELDS) if self.broadcast else fields
-
-    def override_channels(self) -> dict[str, tuple[str, ...]]:
-        channels = super().override_channels()
-        channels["own_car"] = ("graphics", "physics")
-        return channels
-
-    def build_overrides(
-        self, state: _DecoderState
-    ) -> list[Callable[[RawSnapshot, CanonicalFrame, set[str]], None]]:
-        p_struct = self.structs["physics"]
-        s_struct = self.structs["static"]
-        unknown_logged: set[str] = set()
-        offsets = load_brake_bias_offsets(self.brake_bias_file)
-
-        def brake_bias(raw: RawSnapshot, frame: CanonicalFrame, changed: set[str]) -> None:
-            if "physics" not in raw.slots or "static" not in raw.slots or not ({"physics", "static"} & changed):
-                return
-            car = wstr(parse_block(s_struct, raw.slots["static"].data).carModel)
-            offset = offsets.get(car)
-            if offset is None:
-                if car and car not in unknown_logged:
-                    unknown_logged.add(car)
-                    logger.info(
-                        "No brake bias offset for ACC car %r in %s; brake bias unavailable",
-                        car,
-                        self.brake_bias_file or BRAKE_BIAS_FILE,
-                    )
-                return
-            raw_bias = float(parse_block(p_struct, raw.slots["physics"].data).brakeBias)
-            if raw_bias <= 0.0:
-                return
-            frame.own_car = frame.own_car or OwnCarState()
-            frame.own_car.brake_bias_pct = round(raw_bias * 100.0 + offset, 1)
-
-        overrides = [*super().build_overrides(state), brake_bias]
+    def overrides(self) -> list[FrameOverride[AcView]]:
+        # ACC's shared memory has no usable lap distance (the spline length is 0).
+        out: list[FrameOverride[AcView]] = [
+            SessionOverride(self), SectorOverride(self), AccFlagsOverride(self),
+            BrakeBiasOverride(load_brake_bias_offsets(self.brake_bias_file), self.brake_bias_file),
+        ]
         if self.broadcast:
-            g_struct = self.structs["graphics"]
-
-            def player_car(raw: RawSnapshot) -> int | None:
-                slot = raw.slots.get("graphics")
-                return int(parse_block(g_struct, slot.data).playerCarID) if slot is not None else None
-
-            overrides.append(build_broadcast_override(player_car))
-        return overrides
-
-    def lap_distance_m(self, graphics: Any, static: Any | None) -> float | None:
-        return None
+            out.append(BroadcastOverride())
+        return out
 
     def sector2_time(self, last_sector_ms: int | None, sector1_ms: int | None) -> int | None:
         """ACC reports lastSectorTime as the cumulative split from the start of the lap."""
@@ -340,6 +299,43 @@ class AccSpec(AcSpec):
             FlagType.YELLOW if y else clear
             for y in (graphics.GlobalYellow1, graphics.GlobalYellow2, graphics.GlobalYellow3)
         )
+
+
+
+class AccFlagsOverride(FlagsOverride):
+    provides = ("flags.flag", "flags.sector_flags", "flags.safety_car")
+
+
+class BrakeBiasOverride(FrameOverride[AcView]):
+    """Front brake bias as shown in the car: the raw value plus a per-car offset.
+
+    Cars without a known offset report no brake bias rather than a wrong one (logged once).
+    """
+
+    channels = frozenset({"physics", "static"})
+    provides = ("own_car.brake_bias_pct",)
+
+    def __init__(self, offsets: Mapping[str, float], source: Path | None) -> None:
+        self.offsets = offsets
+        self.source = source or BRAKE_BIAS_FILE
+        self.unknown_logged: set[str] = set()
+
+    def applies(self, view: AcView) -> bool:
+        return view.physics is not None and view.static is not None
+
+    def apply(self, view: AcView, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        car = wstr(view.static.carModel)
+        offset = self.offsets.get(car)
+        if offset is None:
+            if car and car not in self.unknown_logged:
+                self.unknown_logged.add(car)
+                logger.info("No brake bias offset for ACC car %r in %s; brake bias unavailable", car, self.source)
+            return
+        raw_bias = float(view.physics.brakeBias)
+        if raw_bias <= 0.0:
+            return
+        frame.own_car = frame.own_car or OwnCarState()
+        frame.own_car.brake_bias_pct = round(raw_bias * 100.0 + offset, 1)
 
 
 ACC_SPEC = AccSpec()

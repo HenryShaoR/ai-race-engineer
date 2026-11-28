@@ -5,7 +5,9 @@ that need state across ticks, or fields that must be able to become None). It de
 
 - ``channels``: the slot channels whose update triggers it;
 - ``provides``: the canonical fields it sets. They count as native capabilities, and their
-  domains' freshness follows the triggering channels.
+  domains' freshness follows the triggering channels;
+- ``refreshes``: the domains whose freshness follows those channels, when not every provided
+  domain should (an override fed by a second source that sets freshness itself).
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ class FrameOverride(ABC, Generic[V]):
 
     channels: ClassVar[frozenset[str]] = frozenset()
     provides: ClassVar[tuple[str, ...]] = ()
+    refreshes: ClassVar[tuple[str, ...] | None] = None  # None: the provided fields' domains
 
     def triggered_by(self, changed: set[str]) -> bool:
         return bool(self.channels & changed)
@@ -45,6 +48,7 @@ def freshness_channels(overrides: list[FrameOverride[Any]]) -> dict[str, tuple[s
     """Domain -> channels whose update refreshes it, from the overrides' declarations."""
     out: dict[str, set[str]] = {}
     for override in overrides:
-        for domain in domains(override.provides):
+        refreshed = override.refreshes if override.refreshes is not None else domains(override.provides)
+        for domain in refreshed:
             out.setdefault(domain, set()).update(override.channels)
     return {d: tuple(sorted(chs)) for d, chs in out.items()}

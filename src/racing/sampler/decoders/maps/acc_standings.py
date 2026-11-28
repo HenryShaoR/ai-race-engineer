@@ -16,7 +16,7 @@ The game-agnostic parts (gaps, finish freeze, validity latch, entries) live in
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable
+from typing import Any
 
 from racing.common.canonical import CanonicalFrame, OwnCarState, StandingsState
 from racing.sampler.buffers.acc_broadcast import (
@@ -36,6 +36,7 @@ from racing.sampler.decoders.maps.acc_broadcast import (
     TrackData,
     parse_message,
 )
+from racing.sampler.decoders.overrides import FrameOverride
 from racing.sampler.decoders.standings import (
     CarSample,
     SplineGapTracker,
@@ -47,10 +48,9 @@ from racing.sampler.decoders.standings import (
 
 __all__ = [
     "BROADCAST_NATIVE_FIELDS",
-    "BroadcastState",
+    "BroadcastOverride",
     "LapValidityLatch",
     "SplineGapTracker",
-    "build_broadcast_override",
     "car_sample",
 ]
 
@@ -101,37 +101,34 @@ class LapValidityLatch(_LapValidityLatch):
         super().update(car_sample(car) if isinstance(car, CarUpdate) else car)
 
 
-class BroadcastState(StandingsTracker):
-    """StandingsTracker plus the broadcast session key used to detect a new session."""
+class BroadcastOverride(FrameOverride[Any]):
+    """Fills the broadcast-sourced fields (see the module docstring).
+
+    Runs on any ``udp.*`` update and on graphics updates (the player's car index), and sets
+    the standings freshness itself from the newest car update.
+    """
+
+    channels = frozenset({"graphics"})
+    provides = BROADCAST_NATIVE_FIELDS
+    refreshes = ()
 
     def __init__(self) -> None:
-        super().__init__(validity=LapValidityLatch())
+        self.standings = StandingsTracker(validity=LapValidityLatch())
         self.session_key: tuple[int, int] | None = None
 
+    def triggered_by(self, changed: set[str]) -> bool:
+        return "graphics" in changed or any(ch.startswith("udp.") for ch in changed)
 
-PlayerCarFn = Callable[[RawSnapshot], int | None]
-
-
-def build_broadcast_override(
-    player_car_index: PlayerCarFn,
-    state: BroadcastState | None = None,
-) -> Callable[[RawSnapshot, CanonicalFrame, set[str]], None]:
-    """Return a FieldMapDecoder override that fills the broadcast-sourced fields."""
-    st = state or BroadcastState()
-
-    def override(raw: RawSnapshot, frame: CanonicalFrame, changed: set[str]) -> None:
-        udp_changed = any(ch.startswith("udp.") for ch in changed)
-        if not udp_changed and "graphics" not in changed:
-            return
-
+    def apply(self, view: Any, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        st = self.standings
         realtime_slot = raw.slots.get(REALTIME_CHANNEL)
         realtime = _parse(realtime_slot.data, RealtimeUpdate) if realtime_slot else None
         if realtime is not None:
             key = (realtime.session_index, realtime.session_type)
-            if key != st.session_key:
-                if st.session_key is not None:
-                    logger.info("ACC broadcast session changed %s -> %s; resetting gaps", st.session_key, key)
-                st.session_key = key
+            if key != self.session_key:
+                if self.session_key is not None:
+                    logger.info("ACC broadcast session changed %s -> %s; resetting gaps", self.session_key, key)
+                self.session_key = key
                 st.reset()
 
         track_slot = raw.slots.get(TRACK_CHANNEL)
@@ -161,7 +158,8 @@ def build_broadcast_override(
             st.observe(car, slot.seq, slot.timestamp_s, session_over=session_over)
         st.prune(set(cars))
 
-        player = player_car_index(raw)
+        # The player's car comes from shared memory, else the broadcast's focused car.
+        player = int(view.graphics.playerCarID) if view.graphics is not None else None
         if (player is None or player not in cars) and realtime is not None:
             player = realtime.focused_car_index if realtime.focused_car_index in cars else player
 
@@ -176,13 +174,10 @@ def build_broadcast_override(
         if newest is not None:
             frame.freshness["standings"] = max(frame.freshness.get("standings", 0.0), newest)
 
-        own = frame.own_car or OwnCarState()
-        frame.own_car = own
+        own = frame.own_car = frame.own_car or OwnCarState()
         player_car = cars.get(player) if player is not None else None
         if player_car is not None:
             st.validity.update(player_car)
             if track_m is not None:
                 own.lap_distance_m = round(player_car.spline * track_m, 1)
         own.current_lap_invalid = st.validity.is_invalid(own.current_lap)
-
-    return override

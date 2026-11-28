@@ -19,7 +19,7 @@ by one, and outside the racing part of a race the classified leaderboard is used
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable, Mapping
+from typing import Any, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -34,6 +34,7 @@ from racing.sampler.decoders.maps.ac_structs import (
     AcAppBlock,
     parse_block,
 )
+from racing.sampler.decoders.overrides import FrameOverride
 from racing.sampler.decoders.standings import CarSample, StandingsTracker
 
 logger = logging.getLogger("racing.sampler.ac_standings")
@@ -130,34 +131,33 @@ class AcLapValidity:
         return None if lap is None else self._invalid.get(lap)
 
 
-class AppState(StandingsTracker):
-    def __init__(self) -> None:
-        super().__init__()
+class AppOverride(FrameOverride[Any]):
+    """Standings and the player's lap validity from the AiRaceEngineer in-game app's block.
+
+    Sets the standings freshness itself (the app's slot time), so a stopped app ages out.
+    """
+
+    channels = frozenset({APP_CHANNEL, "graphics", "physics"})
+    provides = APP_NATIVE_FIELDS
+    refreshes = ()
+
+    def __init__(self, session_types: Mapping[int, SessionType]) -> None:
+        self.session_types = session_types
+        self.standings = StandingsTracker()
+        self.own_validity = AcLapValidity()
         self.session_uid: str | None = None
         self.version_logged = False
-        self.own_validity = AcLapValidity()
 
-
-def build_app_override(
-    *,
-    graphics_struct: type,
-    physics_struct: type | None = None,
-    session_types: Mapping[int, SessionType],
-    state: AppState | None = None,
-) -> Callable[[RawSnapshot, CanonicalFrame, set[str]], None]:
-    """FieldMapDecoder override that fills standings and own lap validity from the app block."""
-    st = state or AppState()
-
-    def override(raw: RawSnapshot, frame: CanonicalFrame, changed: set[str]) -> None:
+    def apply(self, view: Any, raw: RawSnapshot, frame: CanonicalFrame) -> None:
         slot = raw.slots.get(APP_CHANNEL)
-        if slot is None or not ({APP_CHANNEL, "graphics", "physics"} & changed):
+        if slot is None:
             return
         if raw.timestamp_s - slot.timestamp_s > STALE_APP_S:
             return  # AC (or the app) stopped: keep the last standings, which age out
         block = parse_block(AcAppBlock, slot.data)
         if int(block.version) != AC_APP_BLOCK_VERSION:
-            if not st.version_logged:
-                st.version_logged = True
+            if not self.version_logged:
+                self.version_logged = True
                 logger.warning(
                     "AiRaceEngineer AC app block version %s, expected %s: reinstall the app "
                     "(python -m racing.devtools.install_ac_app)",
@@ -167,14 +167,13 @@ def build_app_override(
             return
 
         uid = frame.session.session_uid if frame.session is not None else None
-        if uid != st.session_uid:
-            st.session_uid = uid
-            st.reset()
-            st.own_validity.reset()
+        if uid != self.session_uid:
+            self.session_uid = uid
+            self.standings.reset()
+            self.own_validity.reset()
 
-        g_slot = raw.slots.get("graphics")
-        g = parse_block(graphics_struct, g_slot.data) if g_slot is not None else None
-        is_race = g is not None and session_types.get(int(g.session)) == SessionType.RACE
+        g = view.graphics
+        is_race = g is not None and self.session_types.get(int(g.session)) == SessionType.RACE
         chequered = g is not None and int(g.flag) == AC_FLAG_CHEQUERED
         # Real-time order is wrong for the first seconds of a race (Crew Chief waits 10 s too).
         started = g is not None and (int(g.completedLaps) > 0 or int(g.iCurrentTime) > 10_000)
@@ -187,35 +186,29 @@ def build_app_override(
         leader_laps = max(c.laps for c in cars.values())
         session_over = is_race and (chequered or (total_laps > 0 and leader_laps >= total_laps))
         for car in cars.values():
-            st.observe(car, slot.seq, slot.timestamp_s, session_over=session_over)
-        st.prune(set(cars))
+            self.standings.observe(car, slot.seq, slot.timestamp_s, session_over=session_over)
+        self.standings.prune(set(cars))
 
         player = 0 if 0 in cars else (int(block.focusedCar) if int(block.focusedCar) in cars else None)
         track_m = frame.session.track_length_m if frame.session is not None else None
-        frame.standings = StandingsState(player_car_index=player, entries=st.entries(cars, track_m, is_race))
+        frame.standings = StandingsState(
+            player_car_index=player, entries=self.standings.entries(cars, track_m, is_race)
+        )
         frame.freshness["standings"] = max(frame.freshness.get("standings", 0.0), slot.timestamp_s)
 
-        own = frame.own_car or OwnCarState()
-        frame.own_car = own
+        own = frame.own_car = frame.own_car or OwnCarState()
         if player is not None:
             me = block.cars[next(i for i in range(int(block.numCars)) if int(block.cars[i].carId) == player)]
-            p_slot = raw.slots.get("physics")
-            tyres_out = (
-                int(parse_block(physics_struct, p_slot.data).numberOfTyresOut)
-                if physics_struct is not None and p_slot is not None
-                else None
-            )
-            st.own_validity.update(
+            physics = view.physics
+            self.own_validity.update(
                 laps=max(0, int(me.lapCount)),
                 last_ms=lap_ms(me.lastLapMs),
                 best_ms=lap_ms(me.bestLapMs),
-                tyres_out=tyres_out,
+                tyres_out=int(physics.numberOfTyresOut) if physics is not None else None,
                 flagged=bool(me.lapInvalid),
             )
             if cars[player].position > 0:
                 own.position = cars[player].position
         lap = own.current_lap
-        own.current_lap_invalid = st.own_validity.is_invalid(lap)
-        own.last_lap_invalid = st.own_validity.is_invalid(lap - 1) if lap is not None and lap > 1 else None
-
-    return override
+        own.current_lap_invalid = self.own_validity.is_invalid(lap)
+        own.last_lap_invalid = self.own_validity.is_invalid(lap - 1) if lap is not None and lap > 1 else None
