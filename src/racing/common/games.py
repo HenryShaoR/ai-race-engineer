@@ -187,6 +187,4 @@ def is_refueling_allowed(game_id: str | None) -> bool:
 
 def get_game_prompt(game_id: str | None) -> str | None:
     """Return the regulation/terminology prompt addendum for a supported game_id, or None."""
-    norm = _norm(game_id)
-    rules = GAMES.get(norm) if norm else None
-    return rules.prompt if rules is not None else None
+    return rules_for(game_id).prompt

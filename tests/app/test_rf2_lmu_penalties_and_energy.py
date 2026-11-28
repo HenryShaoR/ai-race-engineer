@@ -226,3 +226,9 @@ def test_track_limits_warning_is_an_optional_gentle_reminder() -> None:
     assert event_turn_tag(drive_through) == "[event:penalty_issued]"
     assert "OPTIONAL" not in format_proactive_event_prompt(drive_through, None)
     assert not is_silent_optional_turn(Turn(text_in=event_turn_tag(drive_through), text_out="silent"))
+
+
+def test_unknown_f1_version_gets_the_f1_rules_and_prompt() -> None:
+    assert rules_for("f1_27").game_id == "f1"
+    assert get_game_prompt("f1_27") == get_game_prompt("f1")
+    assert get_game_prompt("some_new_game") is None
