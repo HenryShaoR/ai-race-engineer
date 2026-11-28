@@ -10,13 +10,13 @@ from typing import Any, AsyncIterator, Mapping, Sequence
 
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import LLMClient, StreamChunk, TextDelta, ToolCall
-from racing.app.agent.voice.gemini_schema import sanitize_gemini_function_declarations
 from racing.app.agent.voice.turn_based.providers.http import (
     BaseAiohttpClient,
     SessionFactory,
     iter_sse_data,
     pcm16_to_wav_bytes,
 )
+from racing.common.gemini_schema import sanitize_gemini_function_declarations
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based.llm")
 

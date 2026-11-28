@@ -8,12 +8,11 @@ import logging
 from typing import Any
 from urllib.parse import urlencode
 
-from racing.app.agent.voice.gemini_schema import sanitize_gemini_function_declarations
 from racing.app.agent.voice.realtime.base import RealtimeBackend
+from racing.common.gemini_schema import sanitize_gemini_function_declarations
 
 logger = logging.getLogger("racing.app.agent.voice.gemini")
 
-_sanitize_gemini_function_declarations = sanitize_gemini_function_declarations
 
 
 class GeminiLiveBackend(RealtimeBackend):
@@ -66,7 +65,7 @@ class GeminiLiveBackend(RealtimeBackend):
         }
         if self._tools:
             setup_payload["tools"] = [
-                {"functionDeclarations": _sanitize_gemini_function_declarations(self._tools)}
+                {"functionDeclarations": sanitize_gemini_function_declarations(self._tools)}
             ]
 
         logger.debug(
