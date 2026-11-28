@@ -104,6 +104,14 @@ class LmuSpec(Rf2FamilySpec):
         m["fuel.virtual_energy_pct"] = FieldSpec(TELEMETRY, telem_x(_energy_pct), min_val=0.0, max_val=100.0)
         return m
 
+    def track_limits(self, view: Rf2View) -> tuple[float, float | None] | None:
+        tel = view.player_telemetry
+        per_point = int(view.info.mTrackLimitsStepsPerPoint)
+        if tel is None or per_point <= 0:
+            return None
+        per_penalty = int(view.info.mTrackLimitsStepsPerPenalty)
+        return int(tel.mTrackLimitsSteps) / per_point, (per_penalty / per_point if per_penalty > 0 else None)
+
     def extras(self, view: Rf2View) -> dict[str, Any]:
         out = super().extras(view)
         tel = view.player_telemetry

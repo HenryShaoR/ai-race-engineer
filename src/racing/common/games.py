@@ -49,6 +49,13 @@ _AC_OTHER_CARS = (
     "no data about rivals, so never guess their positions or gaps — say the data is not available."
 )
 
+# rF2 and LMU only report that a penalty is pending, not its kind.
+_RF2_FAMILY_PENALTIES = (
+    " Penalties: the game reports that a penalty is pending but not whether it is a "
+    "drive-through or a stop-and-go, so never name the type or a time unless an event says so; "
+    "tell the driver to serve it in the pit lane as shown on their in-car display."
+)
+
 GAMES: dict[str, GameRules] = {
     "f1_26": GameRules(
         game_id="f1_26",
@@ -109,6 +116,35 @@ GAMES: dict[str, GameRules] = {
             "allowed during pit stops. Tyre wear is not available (use tyre temperatures, pressures "
             "and brake pad life in mm instead); local yellows are reported per sector."
             + _ACC_OTHER_CARS
+        ),
+    ),
+    "rf2": GameRules(
+        game_id="rf2",
+        # Estimate: canonical wear is (1 - mWear) * 100; a USF 2000 wore ~1.2 %/lap at Zandvoort.
+        tyre_wear_cliff_pct=35.0,
+        prompt=(
+            "Game-specific context (rFactor 2): cars and series vary, so use neutral racing "
+            "terminology. Refuelling is allowed during pit stops. Tyre wear is percent worn "
+            "(0 = new); small numbers are normal. Local yellows are reported per sector and a "
+            "full-course caution is reported as a safety car. Gaps and the leaderboard come from "
+            "the game's own timing." + _RF2_FAMILY_PENALTIES
+        ),
+    ),
+    "lmu": GameRules(
+        game_id="lmu",
+        # Estimate: a Hypercar wore ~0.6 %/lap at Bahrain; endurance stints run long.
+        tyre_wear_cliff_pct=35.0,
+        prompt=(
+            "Game-specific context (Le Mans Ultimate, WEC multi-class endurance: Hypercar, LMP2, "
+            "LMGT3): use endurance radio terminology. Virtual energy (VE) is the stint limit for "
+            "most cars and usually runs out before fuel: when get_fuel_status reports energy, "
+            "plan stints and pit windows on the limiting resource it names, and talk about energy "
+            "per lap and energy saving (lift and coast), not only fuel. Pit stops refuel and "
+            "refill energy; tyre compounds are Soft, Medium, Hard and Wet. Track limits build "
+            "penalty points (a penalty follows at the limit reported in the event). Expect "
+            "frequent blue flags from faster classes: hold the line and let them by. Local "
+            "yellows are per sector; full-course yellows and safety cars are reported as a "
+            "safety car." + _RF2_FAMILY_PENALTIES
         ),
     ),
 }

@@ -30,6 +30,7 @@ from typing import Any, Callable, Iterable, Mapping
 from racing.common.canonical import (
     CanonicalFrame,
     DriverStanding,
+    NativeEvent,
     FlagsState,
     FlagType,
     OwnCarState,
@@ -135,12 +136,14 @@ class Rf2Decoder(FieldMapDecoder):
         *,
         layouts: Mapping[str, tuple[Rf2Layout, Mapping[str, str]]],
         view_overrides: Iterable[ViewOverrideFn] = (),
+        event_fn: ViewEventFn | None = None,
         **kwargs: Any,
     ) -> None:
         overrides = [self._wrap(fn) for fn in view_overrides]
         super().__init__(overrides=overrides, **kwargs)
         # source name -> (layout, logical channel -> slot channel); first source present wins
         self._layouts = dict(layouts)
+        self._event_fn = event_fn
         self.view: Rf2View | None = None
 
     def _wrap(self, fn: ViewOverrideFn) -> Callable[[RawSnapshot, CanonicalFrame, set[str]], None]:
@@ -168,11 +171,85 @@ class Rf2Decoder(FieldMapDecoder):
             view = parse_view(layout, scoring.data if scoring else None, telemetry.data if telemetry else None)
         self.view = view
         self._parsed_cache[VIEW_KEY] = view
-        return super().decode(RawSnapshot(timestamp_s=raw.timestamp_s, slots=logical, events=raw.events))
+        frame = super().decode(RawSnapshot(timestamp_s=raw.timestamp_s, slots=logical, events=raw.events))
+        if view is not None and self._event_fn is not None:
+            frame.native_events.extend(self._event_fn(view, frame, raw.timestamp_s))
+        return frame
 
 
 Extractor = Callable[[bytes, Mapping[str, Any]], Any]
 ViewOverrideFn = Callable[[Rf2View, RawSnapshot, CanonicalFrame, set[str]], None]
+ViewEventFn = Callable[[Rf2View, CanonicalFrame, float], list[NativeEvent]]
+
+
+class PenaltyTracker:
+    """Native penalty events from the player's penalty count (and LMU's track-limit points).
+
+    rF2 and LMU only say how many penalties are outstanding, not which kind, so:
+    - a count that rises is a ``PENA`` event (kind unknown, never a time penalty);
+    - a count that falls is served: ``SGSV`` if the car was stopped in its box on this or the
+      previous update (rF2 clears a stop-and-go when the car stops), else ``DTSV`` (LMU cleared
+      a drive-through at the pit exit);
+    - each new whole track-limit penalty point (LMU) is a ``PENA`` warning.
+    Baselines reset per session, so a restart's zeroed counters raise nothing.
+    """
+
+    def __init__(self, stopped_states: frozenset[int]) -> None:
+        self.stopped_states = stopped_states
+        self._uid: str | None = None
+        self._penalties: int | None = None
+        self._was_stopped = False
+        self._points: int | None = None
+
+    def events(
+        self,
+        view: Rf2View,
+        uid: str | None,
+        ts: float,
+        track_limits: tuple[float, float | None] | None = None,
+    ) -> list[NativeEvent]:
+        player = view.player
+        if player is None or uid is None:
+            return []
+        count = int(player.mNumPenalties)
+        stopped = int(player.mPitState) in self.stopped_states
+        points = int(track_limits[0]) if track_limits is not None else None
+        if uid != self._uid:
+            self._uid, self._penalties, self._was_stopped, self._points = uid, count, stopped, points
+            return []
+        out: list[NativeEvent] = []
+        lap = int(player.mTotalLaps) + 1
+        if self._penalties is not None and count > self._penalties:
+            out.append(NativeEvent(code="PENA", timestamp_s=ts, payload={
+                "penalty": "pending_penalty",
+                "infringement": "unknown",
+                "category": "penalty",
+                "summary": (
+                    "Penalty to serve in the pit lane (the game does not say whether it is a "
+                    "drive-through or a stop-and-go)"
+                ),
+                "pending_penalties": count,
+                "is_player": True,
+                "lap": lap,
+            }))
+        elif self._penalties is not None and count < self._penalties:
+            code = "SGSV" if (stopped or self._was_stopped) else "DTSV"
+            out.append(NativeEvent(code=code, timestamp_s=ts, payload={
+                "pending_penalties": count, "is_player": True, "inferred_from": "pit_state"}))
+        if track_limits is not None and points is not None and self._points is not None and points > self._points:
+            total, per_penalty = track_limits
+            limit = f"; a penalty follows at {per_penalty:g} points" if per_penalty else ""
+            out.append(NativeEvent(code="PENA", timestamp_s=ts, payload={
+                "penalty": "track_limits_warning",
+                "infringement": "track_limits",
+                "category": "warning",
+                "summary": f"Track limits: {total:g} penalty points{limit}",
+                "track_limits_points": total,
+                "is_player": True,
+                "lap": lap,
+            }))
+        self._penalties, self._was_stopped, self._points = count, stopped, points
+        return out
 
 
 def _view(cache: Mapping[str, Any]) -> Rf2View | None:
@@ -484,6 +561,24 @@ class Rf2FamilySpec:
 
         return [override]
 
+    # ------------------------------------------------------------------ events
+
+    def stopped_pit_states(self) -> frozenset[int]:
+        return frozenset(k for k, v in self.pit_states.items() if v == "stopped")
+
+    def track_limits(self, view: Rf2View) -> tuple[float, float | None] | None:
+        """(points, points per penalty) where the game exports track-limit points (LMU)."""
+        return None
+
+    def build_event_fn(self) -> ViewEventFn:
+        tracker = PenaltyTracker(self.stopped_pit_states())
+
+        def events(view: Rf2View, frame: CanonicalFrame, ts: float) -> list[NativeEvent]:
+            uid = frame.session.session_uid if frame.session is not None else None
+            return tracker.events(view, uid or None, ts, self.track_limits(view))
+
+        return events
+
     # ------------------------------------------------------------------ factory
 
     def build_decoder(self) -> Rf2Decoder:
@@ -491,6 +586,7 @@ class Rf2FamilySpec:
         return Rf2Decoder(
             layouts=self.sources(),
             view_overrides=self.build_overrides(state),
+            event_fn=self.build_event_fn(),
             game_id=self.game_id,
             field_map=self.build_field_map(),
             override_channels=self.override_channels(),

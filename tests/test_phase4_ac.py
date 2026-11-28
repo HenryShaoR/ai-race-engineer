@@ -243,10 +243,10 @@ class GameRulesTests(unittest.TestCase):
         self.assertTrue(is_refueling_allowed(None))
         self.assertEqual(rules_for("ac").tyre_wear_cliff_pct, 5.0)
         self.assertEqual(rules_for("f1_25").tyre_wear_cliff_pct, 75.0)
-        self.assertEqual(rules_for("lmu").tyre_wear_cliff_pct, 75.0)
+        self.assertEqual(rules_for("ams2").tyre_wear_cliff_pct, 75.0)  # not supported yet: defaults
         self.assertIn("Assetto Corsa Competizione", get_game_prompt("acc") or "")
         self.assertIn("AiRaceEngineer in-game app", get_game_prompt("ac") or "")
-        self.assertIsNone(get_game_prompt("lmu"))
+        self.assertIsNone(get_game_prompt("ams2"))
 
 
 # ---------------------------------------------------------------------------- ShmBuffer

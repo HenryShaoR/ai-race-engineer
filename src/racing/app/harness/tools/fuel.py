@@ -16,7 +16,10 @@ class FuelTool(Tool):
     description = (
         "Get fuel remaining in kg, fuel burn per lap, estimated laps of fuel remaining, "
         "finish fuel margin, whether in-race refueling is allowed, and whether fuel saving "
-        "(lift-and-coast / lean mix) or a fuel stop (only if refueling is allowed) is needed to reach the finish."
+        "(lift-and-coast / lean mix) or a fuel stop (only if refueling is allowed) is needed to reach the finish. "
+        "In timed races the laps remaining are estimated from the clock and recent pace. Where the game has "
+        "virtual energy (Le Mans Ultimate), an 'energy' section gives energy left, use per lap, laps of energy "
+        "and finish margin, and 'limiting_resource' says whether energy or fuel runs out first."
     )
     params_schema: dict[str, Any] = {
         "type": "object",

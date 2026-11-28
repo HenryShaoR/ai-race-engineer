@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from statistics import median
 import time
 from typing import Any, Callable
 
 from racing.app.harness.repositories.base import LapRecord, RaceRepository, SampleRecord
 from racing.app.harness.services.capabilities import enrich_capabilities, telemetry_health
-from racing.common.canonical import DomainName, FuelState, Provenance, ToolResult
+from racing.common.canonical import DomainName, FuelState, Provenance, SessionType, ToolResult
 from racing.common.games import is_refueling_allowed
 
 
@@ -90,6 +91,51 @@ def _derive_burn_from_samples(
     return None
 
 
+def _derive_energy_per_lap(boundary: list[SampleRecord]) -> tuple[float | None, int]:
+    """Virtual energy (% points) used per completed lap, from each lap's first and last sample.
+
+    Laps where energy rose (a pit refill) or that touched the pits are skipped, the lap in
+    progress is ignored, and lap 1 (standing start) only counts when it is the only lap.
+    """
+    laps: dict[int, list[SampleRecord]] = {}
+    for sample in boundary:
+        if sample.lap_number is None or sample.fuel is None or sample.fuel.virtual_energy_pct is None:
+            continue
+        laps.setdefault(sample.lap_number, []).append(sample)
+    if not laps:
+        return None, 0
+    current = max(laps)
+    used: list[tuple[int, float]] = []
+    for lap, samples in sorted(laps.items()):
+        if lap == current or len(samples) < 2:
+            continue
+        if any(s.own_car is not None and s.own_car.in_pits for s in samples):
+            continue
+        delta = float(samples[0].fuel.virtual_energy_pct) - float(samples[-1].fuel.virtual_energy_pct)
+        if 0.05 < delta < 50.0:
+            used.append((lap, delta))
+    selected = [d for lap, d in used if lap > 1] or [d for _, d in used]
+    if not selected:
+        return None, 0
+    recent = selected[-5:]
+    return round(sum(recent) / len(recent), 3), len(recent)
+
+
+def _reference_lap_s(laps: list[LapRecord]) -> float | None:
+    """Median of the recent valid lap times, in seconds (robust to pit and slow laps)."""
+    times = [lap.lap_time_ms for lap in laps if lap.is_valid and lap.lap_time_ms and lap.lap_time_ms > 0]
+    return round(median(times[-5:]) / 1000.0, 3) if times else None
+
+
+def _timed_laps_remaining(time_left_s: float, lap_s: float, lap_fraction: float) -> float:
+    """Laps still to drive in a timed race: finish this lap, then every lap started before
+    the clock runs out, plus the lap in progress at zero (approximates the leader's pace)."""
+    rest_of_lap = 1.0 - min(1.0, max(0.0, lap_fraction))
+    after_this_lap = time_left_s - rest_of_lap * lap_s
+    extra = math.ceil(after_this_lap / lap_s) if after_this_lap > 0.0 else 0
+    return round(rest_of_lap + extra, 2)
+
+
 class FuelService:
     """Computes current fuel load, burn rate per lap, range, and race-distance margin."""
 
@@ -169,24 +215,39 @@ class FuelService:
 
         race_completed = False
         race_laps_remaining: float | None = None
+        race_laps_source: str | None = None
+        lap_fraction = 0.0
+        if (
+            own_car is not None
+            and own_car.lap_distance_m is not None
+            and track_length_m is not None
+            and track_length_m > 0.0
+        ):
+            lap_fraction = min(1.0, max(0.0, own_car.lap_distance_m / track_length_m))
         if total_laps is not None and total_laps > 0 and current_lap is not None:
+            race_laps_source = "lap_count"
             race_completed = session.ended_at is not None or any(
                 lap.lap_number >= total_laps for lap in laps
             )
             if race_completed:
                 race_laps_remaining = 0.0
             else:
-                lap_fraction = 0.0
-                if (
-                    own_car is not None
-                    and own_car.lap_distance_m is not None
-                    and track_length_m is not None
-                    and track_length_m > 0.0
-                ):
-                    lap_fraction = min(1.0, max(0.0, own_car.lap_distance_m / track_length_m))
                 race_laps_remaining = round(
                     max(0.0, (total_laps - current_lap + 1) - lap_fraction), 2
                 )
+        elif (
+            session.session_type == SessionType.RACE
+            and sess_state is not None
+            and sess_state.session_time_left_s is not None
+            and session.ended_at is None
+        ):
+            # Timed race (common in endurance): estimate from the clock and recent pace.
+            lap_s = _reference_lap_s(laps)
+            if lap_s is not None and lap_s > 0.0:
+                race_laps_remaining = _timed_laps_remaining(
+                    float(sess_state.session_time_left_s), lap_s, lap_fraction
+                )
+                race_laps_source = "timed_estimate"
 
         native_rem_cap = session.capabilities.get(
             "fuel.fuel_remaining_laps", Provenance.UNAVAILABLE
@@ -237,6 +298,8 @@ class FuelService:
                     else round(max(0.0, -margin_laps * burn_per_lap_kg), 2)
                 )
 
+        energy = self._energy_status(session, fuel, race_laps_remaining, remaining_laps)
+
         data: dict[str, Any] = {
             "session_id": session.id,
             "lap": current_lap,
@@ -259,6 +322,7 @@ class FuelService:
             "burn_source": burn_source,
             "burn_sample_laps": burn_sample_laps,
             "race_laps_remaining": race_laps_remaining,
+            "race_laps_remaining_source": race_laps_source,
             "margin_laps": margin_laps,
             "margin_laps_provenance": margin_prov,
             "refueling_allowed": refueling_allowed,
@@ -272,4 +336,49 @@ class FuelService:
             },
             "telemetry": health,
         }
+        if energy is not None:
+            data["energy"] = energy
+            data["limiting_resource"] = energy.pop("limiting_resource")
         return ToolResult.ok(data, data_age=health["data_age_s"])
+
+    def _energy_status(
+        self,
+        session: Any,
+        fuel: FuelState,
+        race_laps_remaining: float | None,
+        fuel_remaining_laps: float | None,
+    ) -> dict[str, Any] | None:
+        """Virtual energy (LMU): level, use per lap, range and finish margin, or None."""
+        if session.capabilities.get("fuel.virtual_energy_pct", Provenance.UNAVAILABLE) == Provenance.UNAVAILABLE:
+            return None
+        level = fuel.virtual_energy_pct
+        if level is None:
+            return {"available": False, "reason": "No virtual energy telemetry received yet",
+                    "limiting_resource": None}
+        per_lap, sample_laps = _derive_energy_per_lap(self._repo.lap_boundary_samples(session_id=session.id))
+        remaining = round(float(level) / per_lap, 2) if per_lap else None
+        margin = (
+            round(remaining - race_laps_remaining, 2)
+            if remaining is not None and race_laps_remaining is not None
+            else None
+        )
+        limiting: str | None = None
+        if remaining is not None and fuel_remaining_laps is not None:
+            limiting = "energy" if remaining < fuel_remaining_laps else "fuel"
+        elif remaining is not None:
+            limiting = "energy"
+        return {
+            "available": True,
+            "virtual_energy_pct": round(float(level), 2),
+            "energy_per_lap_pct": per_lap,
+            "energy_per_lap_provenance": (
+                Provenance.DERIVED.value if per_lap is not None else Provenance.UNAVAILABLE.value
+            ),
+            "energy_sample_laps": sample_laps,
+            "energy_remaining_laps": remaining,
+            "energy_margin_laps": margin,
+            "energy_saving_needed": (margin < 0.0) if margin is not None else None,
+            "reason": None if per_lap is not None else "Need a completed clean lap to measure energy use",
+            "units": {"level": "% of allowance", "use": "%/lap", "range": "laps"},
+            "limiting_resource": limiting,
+        }
