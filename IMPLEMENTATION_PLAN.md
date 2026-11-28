@@ -295,6 +295,8 @@ SQLite, WAL mode, `synchronous=NORMAL`, and a `busy_timeout` on every connection
 
 **Ownership**: each process is the sole writer of its own tables. SQLite allows one writer at a time even in WAL mode, so keep app writes tiny, or put app-owned tables in a separate SQLite file to avoid contention with the 10-20 Hz sampler.
 
+**The one exception: placeholder merge.** When frames arrive before the game reports a session uid (for example after a sampler restart mid-race), the sampler writes them to a placeholder session. If the uid then turns out to be a stored session, `SessionStore._merge_placeholder_into` moves the placeholder's rows into it and deletes the placeholder, including the app's `conversation_turns` and `subscriptions` rows written in those few seconds (a radio exchange, a mute). Leaving them would orphan or cascade-delete them; having the app re-key its own rows would need cross-process coordination for a window of seconds. The merge runs in one transaction.
+
 | Table | Owner | Notes |
 |---|---|---|
 | `sessions` | Sampler | `game_id`, track, session type, start and end, **capabilities** (JSON) |

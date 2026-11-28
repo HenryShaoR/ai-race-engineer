@@ -162,6 +162,12 @@ class SessionStore:
         )
 
     def _merge_placeholder_into(self, placeholder_id: int, target_id: int) -> None:
+        """Move the placeholder's rows into the stored session, then delete the placeholder.
+
+        This is the one place the sampler writes app-owned tables (conversation_turns,
+        subscriptions): rows the app wrote while the placeholder was active would otherwise be
+        orphaned or cascade-deleted. See IMPLEMENTATION_PLAN.md section 6, "Ownership".
+        """
         self.conn.execute(
             """
             INSERT INTO current_state (session_id, domain, payload, updated_at, seq)

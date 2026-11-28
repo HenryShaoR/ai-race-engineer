@@ -25,7 +25,7 @@ Only `racing/sampler/decoders/` knows any game's data layout. Everything after t
 | `FieldMapDecoder` | `sampler/decoders/field_map.py` | Decodes changed channels through the field map, then runs the overrides. `prepare()` parses the snapshot once into the game's view, and `derive_events()` adds events derived from state changes. |
 | `FrameOverride` | `sampler/decoders/overrides.py` | Logic a field map cannot express. An override declares its trigger `channels` and the fields it `provides`; capabilities and freshness follow from that. |
 | Components | `sampler/decoders/components/` | `GameClock` (F1 flashbacks) and `SessionUidTracker` (session ids for games that have none). |
-| `SessionStore` | `sampler/session_store.py` | Maps frames to `sessions` rows; heartbeat. |
+| `SessionStore` | `sampler/session_store.py` | Maps frames to `sessions` rows; heartbeat. Merging a placeholder session also moves the app's conversation and subscription rows (the one cross-process write, see IMPLEMENTATION_PLAN.md section 6). |
 | `ContextTracker` | `sampler/context.py` | Per-tick facts computed once: lap change, final lap, pit entry and exit, rewind. |
 | Rules | `sampler/rules/` | `EventRule.observe()` resets on a new session, handles a rewind, then evaluates. `NativeEventRule` maps decoder events; `RaceFinishFilter` holds `race_finished` back until the player's finish. |
 | Sinks | `sampler/sinks/` | Persistence only. |
