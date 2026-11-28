@@ -15,6 +15,7 @@ from typing import Callable, Iterable
 
 from racing.common.logging import configure_logging
 from racing.sampler.buffers.replay import RecordingWriter
+from racing.sampler.buffers.win32_mapping import PersistentBlockReader
 from racing.sampler.decoders.maps.f1 import (
     F1_HEADER_STRUCT,
     classify_f1_packet,
@@ -150,74 +151,64 @@ def record_udp(
     return count
 
 
-def _win32_shm_reader(block_sizes: dict[str, int]) -> BlockReader:
-    """Create a read-only Windows shared-memory reader for known block sizes."""
-    if sys.platform != "win32":
-        raise RuntimeError("Windows shared-memory recording is only supported on Windows")
+def _win32_shm_reader(block_sizes: dict[str, int] | None = None) -> BlockReader:
+    """Create a persistent read-only Windows shared-memory reader."""
+    del block_sizes  # whole mapping is copied; size is logged and recorded as-is
+    return PersistentBlockReader()
 
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    file_map_read = 0x0004
 
-    class MemoryBasicInformation(ctypes.Structure):
-        _fields_ = [
-            ("BaseAddress", ctypes.c_void_p),
-            ("AllocationBase", ctypes.c_void_p),
-            ("AllocationProtect", wintypes.DWORD),
-            ("PartitionId", wintypes.WORD),
-            ("RegionSize", ctypes.c_size_t),
-            ("State", wintypes.DWORD),
-            ("Protect", wintypes.DWORD),
-            ("Type", wintypes.DWORD),
-        ]
+# Default shared-memory blocks per game: channel -> Windows mapping name.
+SHM_GAME_BLOCKS: dict[str, dict[str, str]] = {
+    game: {
+        "physics": "Local\\acpmf_physics",
+        "graphics": "Local\\acpmf_graphics",
+        "static": "Local\\acpmf_static",
+    }
+    for game in ("ac", "acc")
+}
 
-    k32.OpenFileMappingW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
-    k32.OpenFileMappingW.restype = wintypes.HANDLE
-    k32.MapViewOfFile.argtypes = [
-        wintypes.HANDLE,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        ctypes.c_size_t,
-    ]
-    k32.MapViewOfFile.restype = ctypes.c_void_p
-    k32.VirtualQuery.argtypes = [
-        ctypes.c_void_p,
-        ctypes.POINTER(MemoryBasicInformation),
-        ctypes.c_size_t,
-    ]
-    k32.VirtualQuery.restype = ctypes.c_size_t
-    k32.UnmapViewOfFile.argtypes = [ctypes.c_void_p]
-    k32.CloseHandle.argtypes = [wintypes.HANDLE]
 
-    def read_block(name: str) -> bytes | None:
-        handle = k32.OpenFileMappingW(file_map_read, False, name)
-        if not handle:
-            return None
-        view = k32.MapViewOfFile(handle, file_map_read, 0, 0, 0)
-        if not view:
-            k32.CloseHandle(handle)
-            return None
-        try:
-            mbi = MemoryBasicInformation()
-            queried = k32.VirtualQuery(view, ctypes.byref(mbi), ctypes.sizeof(mbi))
-            if not queried or mbi.RegionSize == 0:
-                return None
-            target_size = block_sizes.get(name, mbi.RegionSize)
-            if mbi.RegionSize < target_size:
-                raise ValueError(
-                    f"Shared memory block {name!r} smaller than expected ({mbi.RegionSize} < {target_size})"
-                )
-            return ctypes.string_at(view, target_size)
-        finally:
-            k32.UnmapViewOfFile(view)
-            k32.CloseHandle(handle)
+def _wstr(data: bytes, offset: int, chars: int) -> str:
+    raw = data[offset : offset + chars * 2]
+    return raw.decode("utf-16-le", errors="replace").split("\x00", 1)[0]
 
-    return read_block
+
+def probe_shm(
+    blocks: dict[str, str],
+    *,
+    reader: BlockReader | None = None,
+) -> dict[str, dict[str, object]]:
+    """Read each block once and describe it (size, first int, head bytes, static versions)."""
+    read_block = reader or _win32_shm_reader()
+    report: dict[str, dict[str, object]] = {}
+    try:
+        for channel, name in blocks.items():
+            data = read_block(name)
+            if data is None:
+                report[channel] = {"name": name, "found": False}
+                continue
+            info: dict[str, object] = {
+                "name": name,
+                "found": True,
+                "size": len(data),
+                "int0": struct.unpack_from("<i", data, 0)[0] if len(data) >= 4 else None,
+                "head_hex": data[:32].hex(),
+                "nonzero_bytes": sum(1 for x in data if x),
+            }
+            if channel == "static":
+                info["smVersion"] = _wstr(data, 0, 15)
+                info["acVersion"] = _wstr(data, 30, 15)
+            report[channel] = info
+    finally:
+        closer = getattr(read_block, "close", None)
+        if closer is not None and reader is None:
+            closer()
+    return report
 
 
 def record_shm(
     *,
-    block_names: Iterable[str],
+    block_names: Iterable[str] | dict[str, str],
     output_path: Path | str,
     game_id: str = "acc",
     hz: float = 60.0,
@@ -227,7 +218,10 @@ def record_shm(
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> int:
     """Poll named shared-memory blocks and record changed snapshots to a fixture file."""
-    names = list(block_names)
+    if isinstance(block_names, dict):
+        channels = dict(block_names)  # channel -> OS name
+    else:
+        channels = {n: n for n in block_names}  # legacy: channel == OS name
     read_block = reader or _win32_shm_reader(block_sizes or {})
     period = 1.0 / hz if hz > 0 else 0.0
     start = time.monotonic()
@@ -235,25 +229,52 @@ def record_shm(
     last_payloads: dict[str, bytes] = {}
     seq = 0
 
-    with RecordingWriter(output_path, game_id=game_id, transport="shm") as writer:
+    missing_logged: set[str] = set()
+    try:
+      with RecordingWriter(output_path, game_id=game_id, transport="shm") as writer:
+       try:
         while True:
             tick_start = time.monotonic()
             if tick_start >= deadline:
                 break
             rel_ts = tick_start - start
-            for name in names:
-                payload = read_block(name)
-                if payload is None or last_payloads.get(name) == payload:
+            for channel, os_name in channels.items():
+                payload = read_block(os_name)
+                if payload is None:
+                    if channel not in missing_logged:
+                        missing_logged.add(channel)
+                        logger.warning("Block %s not available yet (game not running?)", os_name)
                     continue
-                last_payloads[name] = payload
+                if channel in missing_logged:
+                    missing_logged.discard(channel)
+                limit = (block_sizes or {}).get(channel)
+                if channel not in last_payloads:
+                    logger.info("Block %s (%s) first read: %d bytes", channel, os_name, len(payload))
+                    if limit is not None and any(payload[limit:]):
+                        logger.warning(
+                            "Block %s has non-zero data beyond %d bytes; raise --max-bytes", channel, limit
+                        )
+                if limit is not None:
+                    payload = payload[:limit]
+                if last_payloads.get(channel) == payload:
+                    continue
+                last_payloads[channel] = payload
                 seq += 1
-                writer.write_slot(name, payload, rel_ts, seq)
+                writer.write_slot(channel, payload, rel_ts, seq)
+                if seq % 500 == 0:
+                    writer.flush()
             if period > 0:
                 elapsed = time.monotonic() - tick_start
                 remaining = deadline - time.monotonic()
                 sleep_time = min(max(0.0, period - elapsed), max(0.0, remaining))
                 if sleep_time > 0:
                     sleep_fn(sleep_time)
+       except KeyboardInterrupt:
+        logger.info("Capture interrupted by user after %d records", seq)
+    finally:
+        closer = getattr(read_block, "close", None)
+        if closer is not None and reader is None:
+            closer()
 
     return seq
 
@@ -276,19 +297,54 @@ def _build_parser() -> argparse.ArgumentParser:
     udp_parser.add_argument("-o", "--output", required=True, type=Path, help="Output .rec file")
 
     shm_parser = subparsers.add_parser("shm", help="Record Windows shared-memory blocks")
-    shm_parser.add_argument("--game", default="acc", help="Game identifier (default: acc)")
+    shm_parser.add_argument("--game", default="acc", help="Game identifier: ac or acc (default: acc)")
     shm_parser.add_argument(
         "--block",
         dest="blocks",
         action="append",
-        required=True,
-        help="Shared memory block name (can be repeated)",
+        default=None,
+        help="Override: CHANNEL=NAME (repeatable). Defaults to the game's standard blocks",
+    )
+    shm_parser.add_argument(
+        "--max-bytes",
+        type=int,
+        default=None,
+        help="Keep only the first N bytes of each block (default: the game's struct size per block)",
     )
     shm_parser.add_argument("--hz", type=float, default=60.0, help="Polling frequency in Hz")
     shm_parser.add_argument("--duration", type=float, default=10.0, help="Capture duration in seconds")
     shm_parser.add_argument("-o", "--output", required=True, type=Path, help="Output .rec file")
 
+    probe_parser = subparsers.add_parser("probe", help="Print size/version info for the game's shm blocks")
+    probe_parser.add_argument("--game", default="acc", help="Game identifier: ac or acc")
+
     return parser
+
+
+def _resolve_blocks(game: str, overrides: list[str] | None) -> dict[str, str]:
+    if overrides:
+        out: dict[str, str] = {}
+        for item in overrides:
+            channel, sep, name = item.partition("=")
+            if not sep:
+                raise SystemExit(f"--block must look like CHANNEL=NAME, got {item!r}")
+            out[channel] = name
+        return out
+    if game not in SHM_GAME_BLOCKS:
+        raise SystemExit(f"No default blocks for game {game!r} (known: {sorted(SHM_GAME_BLOCKS)})")
+    return dict(SHM_GAME_BLOCKS[game])
+
+
+def _block_sizes(game: str, blocks: dict[str, str], max_bytes: int | None) -> dict[str, int] | None:
+    """Per-channel byte limits: explicit --max-bytes, else the game's struct sizes, else whole mapping."""
+    if max_bytes is not None:
+        return {ch: max_bytes for ch in blocks}
+    from racing.sampler.decoders.maps.ac_structs import AC_STRUCTS, ACC_STRUCTS
+
+    structs = {"ac": AC_STRUCTS, "acc": ACC_STRUCTS}.get(game)
+    if structs is None:
+        return None
+    return {ch: ctypes.sizeof(structs[ch]) for ch in blocks if ch in structs}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -311,9 +367,16 @@ def main(argv: list[str] | None = None) -> int:
             duration_s=args.duration,
             max_packets=args.max_packets,
         )
+    elif args.transport == "probe":
+        import json
+
+        report = probe_shm(_resolve_blocks(args.game, None))
+        print(json.dumps(report, indent=2))
+        return 0 if all(v.get("found") for v in report.values()) else 1
     else:
         count = record_shm(
-            block_names=args.blocks,
+            block_names=_resolve_blocks(args.game, args.blocks),
+            block_sizes=_block_sizes(args.game, _resolve_blocks(args.game, args.blocks), args.max_bytes),
             output_path=args.output,
             game_id=args.game,
             hz=args.hz,
