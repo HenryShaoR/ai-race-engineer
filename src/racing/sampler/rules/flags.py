@@ -63,11 +63,24 @@ _ONCE_PER_LAP: dict[FlagType, str] = {
 }
 
 
-class FlagRule(EventRule):
-    """Emits flag and safety-car transitions after consecutive sample debouncing."""
+_YELLOWS = (FlagType.YELLOW, FlagType.DOUBLE_YELLOW)
+# States that end a yellow only after the clear hold; red, black, orange, chequered and penalty
+# flags are never held back behind a yellow.
+_CLEARING = (FlagType.GREEN, FlagType.NONE, FlagType.BLUE, FlagType.WHITE)
 
-    def __init__(self, debounce_samples: int = 2) -> None:
+
+class FlagRule(EventRule):
+    """Emits flag and safety-car transitions after consecutive sample debouncing.
+
+    A yellow only clears (to green or none) after it has stayed clear for ``clear_hold_s``.
+    Local yellows flicker as cars pass a stopped car (seen in ACC), and an engineer would not
+    call "green" and "yellow" again every second either.
+    """
+
+    def __init__(self, debounce_samples: int = 2, clear_hold_s: float = 3.0) -> None:
         self.debounce_samples = max(1, int(debounce_samples))
+        self.clear_hold_s = max(0.0, float(clear_hold_s))
+        self._clear_since: float | None = None
         self._active_flag: FlagType = FlagType.NONE
         self._candidate_flag: FlagType | None = None
         self._flag_streak: int = 0
@@ -83,6 +96,7 @@ class FlagRule(EventRule):
         self._candidate_flag = None
         self._flag_streak = 0
         self._announced_lap = {}
+        self._clear_since = None
         self._active_sc = SafetyCarStatus.NONE
         self._candidate_sc = None
         self._sc_streak = 0
@@ -108,6 +122,27 @@ class FlagRule(EventRule):
         out: list[EmittedEvent],
     ) -> None:
         curr_flag = flags.flag
+        if self._active_flag in _YELLOWS and curr_flag in _CLEARING:
+            if self._clear_since is None:
+                self._clear_since = ts
+            if ts - self._clear_since < self.clear_hold_s:
+                # The yellow stays open, but a blue/white shown meanwhile is still announced
+                # (debounced, once per lap) without ending the yellow.
+                if curr_flag in _ONCE_PER_LAP:
+                    if curr_flag == self._candidate_flag:
+                        self._flag_streak += 1
+                    else:
+                        self._candidate_flag = curr_flag
+                        self._flag_streak = 1
+                    if self._flag_streak >= self.debounce_samples:
+                        self._announce_once(curr_flag, ts, lap, out)
+                else:
+                    self._candidate_flag = None
+                    self._flag_streak = 0
+                return
+        else:
+            self._clear_since = None
+
         if curr_flag == self._active_flag:
             self._candidate_flag = None
             self._flag_streak = 0
@@ -127,7 +162,7 @@ class FlagRule(EventRule):
         self._candidate_flag = None
         self._flag_streak = 0
 
-        if curr_flag in (FlagType.YELLOW, FlagType.DOUBLE_YELLOW):
+        if curr_flag in _YELLOWS:
             payload = {"flag": curr_flag.value, **_yellow_location_details(flags)}
             out.append(
                 EmittedEvent(
@@ -170,17 +205,7 @@ class FlagRule(EventRule):
                 )
             )
         elif curr_flag in _ONCE_PER_LAP:
-            # Blue flickers while being lapped and white stays up for the whole final lap, so
-            # interruptions by other flags must not re-announce them within the same lap.
-            event_type = _ONCE_PER_LAP[curr_flag]
-            if event_type in self._announced_lap and self._announced_lap[event_type] == lap:
-                return
-            self._announced_lap[event_type] = lap
-            out.append(
-                self._simple_flag_event(
-                    event_type, ts, lap, f"flag:{curr_flag.value}:{lap}", {"flag": curr_flag.value}
-                )
-            )
+            self._announce_once(curr_flag, ts, lap, out)
         elif curr_flag == FlagType.CHEQUERED:
             out.append(
                 EmittedEvent(
@@ -193,6 +218,15 @@ class FlagRule(EventRule):
                     payload={"flag": "chequered"},
                 )
             )
+
+    def _announce_once(self, flag: FlagType, ts: float, lap: int | None, out: list[EmittedEvent]) -> None:
+        """Emit a once-per-lap flag event (blue flickers while being lapped and white stays up
+        for the whole final lap, so interruptions must not re-announce them within a lap)."""
+        event_type = _ONCE_PER_LAP[flag]
+        if event_type in self._announced_lap and self._announced_lap[event_type] == lap:
+            return
+        self._announced_lap[event_type] = lap
+        out.append(self._simple_flag_event(event_type, ts, lap, f"flag:{flag.value}:{lap}", {"flag": flag.value}))
 
     @staticmethod
     def _simple_flag_event(

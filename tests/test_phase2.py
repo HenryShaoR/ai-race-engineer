@@ -198,14 +198,14 @@ def _build_f1_replay_fixture(rec_path: Path) -> float:
         # Lap 2: clean burn 2.0 kg + yellow flag debounced across 2 ticks
         emit_tick(writer, 3.0, lap=2, last_lap_ms=82500, fuel_kg=17.9, fuel_rem_laps=0.4, in_pits=False, fl_wear=8.0, tyre_age=2, marshal_flag=3)
         emit_tick(writer, 4.0, lap=2, last_lap_ms=82500, fuel_kg=15.9, fuel_rem_laps=0.3, in_pits=False, fl_wear=11.0, tyre_age=2, marshal_flag=3)
-        # Lap 3: green flag clears yellow + pit refuel anomaly (must be skipped from burn avg)
+        # Lap 3: green flag (held >= 3 s, so green_flag fires on lap 4) + pit refuel anomaly (must be skipped from burn avg)
         emit_tick(writer, 5.0, lap=3, last_lap_ms=82200, fuel_kg=15.8, fuel_rem_laps=0.3, in_pits=False, fl_wear=12.0, tyre_age=3, marshal_flag=1)
         emit_tick(writer, 6.0, lap=3, last_lap_ms=82200, fuel_kg=26.0, fuel_rem_laps=4.35, in_pits=True, fl_wear=12.5, tyre_age=3, marshal_flag=1)
         # Lap 4 starts crossing the line with 25.9 kg (so lap 3 net delta is negative -> skipped)
-        emit_tick(writer, 7.0, lap=4, last_lap_ms=89500, fuel_kg=25.9, fuel_rem_laps=5.25, in_pits=False, fl_wear=14.0, tyre_age=4)
+        emit_tick(writer, 7.0, lap=4, last_lap_ms=89500, fuel_kg=25.9, fuel_rem_laps=5.25, in_pits=False, fl_wear=14.0, tyre_age=4, marshal_flag=1)
         # Low fuel threshold crossed (tank <= 5.0 laps, margin < 0) across 2 ticks + CHQF, then finish line on tick 10
-        emit_tick(writer, 8.0, lap=4, last_lap_ms=89500, fuel_kg=10.0, fuel_rem_laps=-1.85, in_pits=False, fl_wear=16.0, tyre_age=4)
-        emit_tick(writer, 9.0, lap=4, last_lap_ms=89500, fuel_kg=8.0, fuel_rem_laps=-2.55, in_pits=False, fl_wear=19.0, tyre_age=4, events=("CHQF",))
+        emit_tick(writer, 8.0, lap=4, last_lap_ms=89500, fuel_kg=10.0, fuel_rem_laps=-1.85, in_pits=False, fl_wear=16.0, tyre_age=4, marshal_flag=1)
+        emit_tick(writer, 9.0, lap=4, last_lap_ms=89500, fuel_kg=8.0, fuel_rem_laps=-2.55, in_pits=False, fl_wear=19.0, tyre_age=4, events=("CHQF",), marshal_flag=1)
         emit_tick(writer, 10.0, lap=4, last_lap_ms=88000, fuel_kg=8.0, fuel_rem_laps=-2.55, in_pits=False, fl_wear=19.0, tyre_age=4)
 
     return 10.0

@@ -660,7 +660,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
 class RulesSinksAndSamplerTests(unittest.TestCase):
     def test_flag_rule_debouncing_and_paired_clear(self) -> None:
         decoder = F1_25_SPEC.build_decoder()
-        rule = FlagRule(debounce_samples=2)
+        rule = FlagRule(debounce_samples=2, clear_hold_s=0.0)
         tracker = ContextTracker()
 
         def make_frame(ts: float, seq: int, flag: int) -> object:
@@ -688,6 +688,33 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         ev_green = rule.evaluate(f6, tracker.update(f6))
         self.assertEqual([e.event_type for e in ev_green], ["green_flag"])
         self.assertEqual(ev_green[0].expire_types, ("yellow_flag",))
+
+    def test_yellow_clears_only_after_hold_and_flicker_is_one_yellow(self) -> None:
+        from racing.common.canonical import CanonicalFrame, FlagsState, OwnCarState
+
+        rule = FlagRule(debounce_samples=1, clear_hold_s=3.0)
+        tracker = ContextTracker()
+
+        def step(ts: float, flag: FlagType) -> list[str]:
+            frame = CanonicalFrame(timestamp_s=ts, own_car=OwnCarState(current_lap=2), flags=FlagsState(flag=flag))
+            return [e.event_type for e in rule.evaluate(frame, tracker.update(frame))]
+
+        got: list[str] = []
+        # ACC-style flicker while cars pass a stopped car: yellow, short green gaps, yellow again
+        for ts, flag in [(243.8, FlagType.YELLOW), (252.6, FlagType.GREEN), (254.0, FlagType.GREEN),
+                         (260.5, FlagType.YELLOW), (262.9, FlagType.GREEN), (264.0, FlagType.GREEN),
+                         (266.7, FlagType.YELLOW)]:
+            got += step(ts, flag)
+        self.assertEqual(got, ["yellow_flag"])
+        self.assertEqual(step(268.0, FlagType.GREEN), [])
+        self.assertEqual(step(271.1, FlagType.GREEN), ["green_flag"])
+        # Blue during an open yellow is announced but does not end the yellow
+        self.assertEqual(step(275.0, FlagType.YELLOW), ["yellow_flag"])
+        self.assertEqual(step(275.5, FlagType.BLUE), ["blue_flag"])
+        self.assertEqual(step(276.0, FlagType.YELLOW), [])
+        # Red is never held back behind a yellow
+        step(280.0, FlagType.YELLOW)
+        self.assertEqual(step(280.5, FlagType.RED), ["red_flag"])
 
     def test_f1_blue_flag_from_player_fia_flag_once_per_lap(self) -> None:
         decoder = F1_25_SPEC.build_decoder()
@@ -852,7 +879,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 CurrentStateSink(min_interval_s=0.0),
                 SampleSink(min_interval_s=0.5),
                 LapSink(),
-                EventSink(rules=[FlagRule(debounce_samples=2), FuelRule(debounce_samples=2)]),
+                EventSink(rules=[FlagRule(debounce_samples=2, clear_hold_s=0.0), FuelRule(debounce_samples=2)]),
             ]
             sampler = Sampler(buffer=buf, decoder=profile.build_decoder(), conn=conn, sinks=sinks)
 
