@@ -213,7 +213,9 @@ class PenaltyTracker:
             return []
         count = int(player.mNumPenalties)
         stopped = int(player.mPitState) in self.stopped_states
-        points = int(track_limits[0]) if track_limits is not None else None
+        # Every step counts (LMU shows 0.25 points per step to the driver): seen live, a cut
+        # kept for ~4 s without giving the advantage back added one step.
+        points = float(track_limits[0]) if track_limits is not None else None
         if uid != self._uid:
             self._uid, self._penalties, self._was_stopped, self._points = uid, count, stopped, points
             return []

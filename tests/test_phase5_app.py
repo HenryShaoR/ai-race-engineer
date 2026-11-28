@@ -93,15 +93,16 @@ def test_lmu_drive_through_served_at_pit_exit() -> None:
     assert [e.code for e in events] == ["DTSV"]
 
 
-def test_lmu_track_limit_points_warn_per_whole_point() -> None:
+def test_lmu_track_limit_points_warn_on_every_step() -> None:
     events = _lmu_events([
-        ({}, dict(mTrackLimitsSteps=3)),
-        ({}, dict(mTrackLimitsSteps=4)),  # 1 point
-        ({}, dict(mTrackLimitsSteps=6)),  # 1.5: no new whole point
-        ({}, dict(mTrackLimitsSteps=11)),  # 2.75: crossed 2
+        ({}, dict(mTrackLimitsSteps=0)),
+        ({}, dict(mTrackLimitsSteps=1)),  # 0.25 points: the first cut kept
+        ({}, dict(mTrackLimitsSteps=1)),  # cuts given back: no change
+        ({}, dict(mTrackLimitsSteps=3)),  # 0.75
     ])
     assert [(e.code, e.payload["category"]) for e in events] == [("PENA", "warning"), ("PENA", "warning")]
-    assert events[1].payload["summary"] == "Track limits: 2.75 penalty points; a penalty follows at 5 points"
+    assert events[0].payload["summary"] == "Track limits: 0.25 penalty points; a penalty follows at 5 points"
+    assert events[1].payload["track_limits_points"] == 0.75
 
 
 def test_counters_reset_with_the_session_silently() -> None:
