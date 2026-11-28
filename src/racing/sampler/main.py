@@ -27,7 +27,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915
     args = _build_parser().parse_args(argv)
     cfg = load_app_config()
     logger = configure_logging(cfg.log_level, process_name="sampler")

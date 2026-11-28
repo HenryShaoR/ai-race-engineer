@@ -168,7 +168,7 @@ def _print_events(events: list[EventRecord], *, as_json: bool) -> None:
         )
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915
     args = _build_parser().parse_args(argv)
     cfg = load_app_config()
     configure_logging(cfg.log_level, process_name="app")

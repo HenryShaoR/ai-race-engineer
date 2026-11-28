@@ -10,7 +10,7 @@ _GEMINI_ALLOWED_SCHEMA_KEYS = frozenset(
 )
 
 
-def sanitize_gemini_schema(node: Mapping[str, Any]) -> dict[str, Any]:
+def sanitize_gemini_schema(node: Mapping[str, Any]) -> dict[str, Any]:  # noqa: C901
     """Convert a JSON Schema dict into Gemini v1beta FunctionDeclaration Schema subset."""
     cleaned: dict[str, Any] = {}
     for key in _GEMINI_ALLOWED_SCHEMA_KEYS:

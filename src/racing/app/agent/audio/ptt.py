@@ -420,7 +420,7 @@ class PushToTalk:
         self._emit_release(clip)
         return clip
 
-    def step(
+    def step(  # noqa: C901, PLR0915
         self,
         now_s: float | None = None,
         pcm_chunk: bytes | None = None,

@@ -119,7 +119,7 @@ class GeminiLiveBackend(RealtimeBackend):
             self._mark_resync_needed()
         return None
 
-    async def _handle_server_message(self, msg: dict[str, Any]) -> None:
+    async def _handle_server_message(self, msg: dict[str, Any]) -> None:  # noqa: C901, PLR0915
         logger.debug("Received Gemini message keys=%s", list(msg.keys()))
         if "error" in msg:
             logger.error("Gemini Live error: %s", msg["error"])

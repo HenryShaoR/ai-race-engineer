@@ -528,7 +528,7 @@ class TurnScheduler:
             return await self._backend.event_turn(item.event, respond=True)
         raise TypeError(f"Unknown scheduled item {type(item).__name__}")
 
-    async def _worker_loop(self) -> None:
+    async def _worker_loop(self) -> None:  # noqa: C901, PLR0915
         assert self._wakeup is not None
         while not self._stopped:
             item = self._next_ready_index()

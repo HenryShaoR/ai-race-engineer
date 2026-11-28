@@ -14,6 +14,8 @@ Only `racing/sampler/games/` (one package per game family) knows any game's data
 - the agent imports only `racing.app.harness`;
 - game ids are compared only in game modules, the registry, `common/games.py` and devtools.
 
+`ruff check .` (also run by `tests/test_lint.py`) limits functions in `src/` to complexity 12 and 50 statements. Functions that predate the limits carry `# noqa: C901, PLR0915` on their `def` line; split one, then remove its noqa.
+
 ## Sampler
 
 | Part | Where | Role |

@@ -141,7 +141,7 @@ def _timed_laps_remaining(time_left_s: float, lap_s: float, lap_fraction: float)
 class FuelService(TelemetryService):
     """Computes current fuel load, burn rate per lap, range, and race-distance margin."""
 
-    def get_fuel_status(self) -> ToolResult:
+    def get_fuel_status(self) -> ToolResult:  # noqa: C901, PLR0915
         """Return fuel in tank, burn per lap, remaining laps, and race finish margin."""
         read = self._read(
             DomainName.FUEL,

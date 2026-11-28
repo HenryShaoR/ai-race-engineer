@@ -133,7 +133,7 @@ def _build_active_hazards(
 class TrackMapService(TelemetryService):
     """Computes a 1D circular circuit map of traffic, physical neighbors, and flag zones."""
 
-    def get_track_map(self, *, nearby_only: bool = False) -> ToolResult:
+    def get_track_map(self, *, nearby_only: bool = False) -> ToolResult:  # noqa: C901, PLR0915
         """Return 1D circular positions, physical ahead/behind cars, and active hazard zones."""
         if not isinstance(nearby_only, bool):
             raise ValueError("nearby_only must be a boolean")

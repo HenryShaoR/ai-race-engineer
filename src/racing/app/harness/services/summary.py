@@ -45,7 +45,7 @@ class RaceSummaryService:
         self._clock = clock
         self._stale_threshold_s = float(stale_threshold_s)
 
-    def get_race_summary(self) -> ToolResult:
+    def get_race_summary(self) -> ToolResult:  # noqa: C901, PLR0915
         """Return a compact, provenance-aware summary of the current race state."""
         session = self._repo.active_session()
         if session is None:

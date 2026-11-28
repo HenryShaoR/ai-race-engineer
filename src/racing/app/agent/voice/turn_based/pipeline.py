@@ -195,35 +195,47 @@ class _TurnRun:
         async for chunk in self.p.llm.stream(self.messages, self.tools):
             if self.cancelled():
                 break
-            if isinstance(chunk, TextDelta):
-                if chunk.text:
-                    if self.llm_first_token_ms is None:
-                        self.llm_first_token_ms = self._since_start_ms()
-                    round_text.append(chunk.text)
-                    self.text_out_parts.append(chunk.text)
-                    if self.chunks is not None:
-                        for sentence in chunker.push(chunk.text):
-                            round_emitted += 1
-                            emitted += 1
-                            await self.chunks.put(sentence)
+            if isinstance(chunk, TextDelta) and chunk.text:
+                round_text.append(chunk.text)
+                sent = await self._on_text(chunk.text, chunker)
+                round_emitted += sent
+                emitted += sent
             elif isinstance(chunk, AudioFrame):
                 self._play(chunk)
             elif isinstance(chunk, ToolCall):
                 calls.append(chunk)
-        if self.cancelled():
-            return "".join(round_text), calls, emitted
-
-        if self.chunks is not None:
-            tail = chunker.flush()
-            if tail:
-                if round_emitted == 0 and is_silence_only_text(tail):
-                    logger.debug("Suppressing TTS for silence-only LLM output (%r)", tail)
-                    if not calls and emitted == 0:
-                        self.text_out_parts.clear()
-                else:
-                    emitted += 1
-                    await self.chunks.put(tail)
+        if not self.cancelled():
+            emitted += await self._flush_tail(chunker, round_emitted=round_emitted, emitted=emitted, calls=calls)
         return "".join(round_text), calls, emitted
+
+    async def _on_text(self, text: str, chunker: SentenceChunker) -> int:
+        """Record a text delta and queue its complete sentences for TTS; returns how many."""
+        if self.llm_first_token_ms is None:
+            self.llm_first_token_ms = self._since_start_ms()
+        self.text_out_parts.append(text)
+        if self.chunks is None:
+            return 0
+        sentences = chunker.push(text)
+        for sentence in sentences:
+            await self.chunks.put(sentence)
+        return len(sentences)
+
+    async def _flush_tail(
+        self, chunker: SentenceChunker, *, round_emitted: int, emitted: int, calls: list[ToolCall]
+    ) -> int:
+        """Queue the round's unfinished sentence, unless the whole reply is a silence marker."""
+        if self.chunks is None:
+            return 0
+        tail = chunker.flush()
+        if not tail:
+            return 0
+        if round_emitted == 0 and is_silence_only_text(tail):
+            logger.debug("Suppressing TTS for silence-only LLM output (%r)", tail)
+            if not calls and emitted == 0:
+                self.text_out_parts.clear()
+            return 0
+        await self.chunks.put(tail)
+        return 1
 
     def _run_tools(self, text: str, calls: list[ToolCall]) -> None:
         self.messages.append({

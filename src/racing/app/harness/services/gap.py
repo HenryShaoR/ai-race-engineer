@@ -203,7 +203,7 @@ class GapService(TelemetryService):
             data_age=health["data_age_s"],
         )
 
-    def get_gap_to(
+    def get_gap_to(  # noqa: C901, PLR0915
         self,
         *,
         target: str = "ahead",

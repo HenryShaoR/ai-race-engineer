@@ -33,7 +33,7 @@ def _max_corner_wear(tyres: TyresState | None) -> float | None:
     return max(wears) if wears else None
 
 
-def _compute_wear_rate(
+def _compute_wear_rate(  # noqa: C901
     samples: list[SampleRecord],
     current_max_wear: float,
     current_age_laps: int | None,
@@ -136,7 +136,7 @@ class TyreService:
         # None -> per-game cliff from racing.common.games
         self._wear_cliff_override = float(wear_cliff_pct) if wear_cliff_pct is not None else None
 
-    def get_tyre_status(self) -> ToolResult:
+    def get_tyre_status(self) -> ToolResult:  # noqa: C901, PLR0915
         """Return four-corner tyre conditions, trend, and estimated laps to cliff."""
         session = self._repo.active_session()
         if session is None:

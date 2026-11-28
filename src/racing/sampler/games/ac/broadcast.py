@@ -108,7 +108,7 @@ class BroadcastOverride(FrameOverride[Any]):
     def triggered_by(self, changed: set[str]) -> bool:
         return "graphics" in changed or any(ch.startswith("udp.") for ch in changed)
 
-    def apply(self, view: Any, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+    def apply(self, view: Any, raw: RawSnapshot, frame: CanonicalFrame) -> None:  # noqa: C901
         st = self.standings
         realtime_slot = raw.slots.get(REALTIME_CHANNEL)
         realtime = _parse(realtime_slot.data, RealtimeUpdate) if realtime_slot else None

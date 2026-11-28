@@ -247,7 +247,7 @@ class IncrementalDbSimulator:
         self._session_started = True
         return self._now
 
-    def advance_to(self, target_ts: float) -> dict[str, int]:
+    def advance_to(self, target_ts: float) -> dict[str, int]:  # noqa: C901
         """Advance simulation clock to target_ts and seed all samples/laps/events up to it."""
         if not self._session_started:
             self.start_session()

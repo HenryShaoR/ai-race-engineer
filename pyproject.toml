@@ -16,6 +16,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "ruff>=0.6",
 ]
 local-stt = [
     "faster-whisper>=1.0",
@@ -59,7 +60,19 @@ line-length = 120
 src = ["src", "."]
 
 [tool.ruff.lint]
-select = ["F", "I"]
+# C901/PLR0915 keep god functions out of src/. The functions that predate the limits carry a
+# "noqa: C901, PLR0915" on their def line: split one, then drop its noqa.
+select = ["F", "I", "C901", "PLR0915"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.pylint]
+max-statements = 50
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["C901", "PLR0915"]
+"integrations/**" = ["C901", "PLR0915"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["racing", "tests"]

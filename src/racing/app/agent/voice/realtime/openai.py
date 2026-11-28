@@ -124,7 +124,7 @@ class OpenAIRealtimeBackend(RealtimeBackend):
         logger.debug("Sending OpenAI response.cancel")
         await self._send_json({"type": "response.cancel"})
 
-    async def _handle_server_message(self, msg: dict[str, Any]) -> None:
+    async def _handle_server_message(self, msg: dict[str, Any]) -> None:  # noqa: C901
         msg_type = str(msg.get("type", ""))
         logger.debug("Received OpenAI message type=%s", msg_type)
         if msg_type == "error":

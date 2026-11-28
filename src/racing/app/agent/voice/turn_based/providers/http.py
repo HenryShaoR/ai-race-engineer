@@ -28,7 +28,7 @@ def pcm16_to_wav_bytes(
     return buf.getvalue()
 
 
-async def iter_sse_data(content: Any) -> AsyncIterator[str]:
+async def iter_sse_data(content: Any) -> AsyncIterator[str]:  # noqa: C901
     """Yield decoded SSE `data:` payload strings from an aiohttp streaming response body."""
     buf = ""
     data_lines: list[str] = []

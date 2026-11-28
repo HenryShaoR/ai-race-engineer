@@ -307,7 +307,7 @@ class RaceEngineerAgent:
         self.audio_io.stop()
         self._started = False
 
-    async def run(
+    async def run(  # noqa: C901, PLR0915
         self,
         *,
         duration_s: float | None = None,

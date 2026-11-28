@@ -57,7 +57,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(
+def main(  # noqa: C901, PLR0915
     argv: list[str] | None = None,
     *,
     keyboard_backend: KeyboardBackend | None = None,
