@@ -232,6 +232,13 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
         lines.append(f"Inform the driver clearly and concisely. Event: {ev_json}")
         return " ".join(lines)
     if event.type == "penalty_served":
+        if event.payload.get("penalty") == "served_while_stopped":
+            return (
+                f"{header} The driver's penalty was served while stopped in the pit box (lap "
+                f"{event.lap}); the game does not say whether it was a stop-and-go or a time "
+                "penalty added to the stop. Confirm the penalty is served in one short line "
+                f"without naming its type. Event: {ev_json}"
+            )
         kind = "stop-and-go" if event.payload.get("penalty") == "stop_go" else "drive-through"
         return (
             f"{header} The driver has served the {kind} penalty (lap {event.lap}). Confirm it is "

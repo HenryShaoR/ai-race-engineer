@@ -104,6 +104,7 @@ PRESETS: dict[str, GamePreset] = {
             "data.telemetry.playerVehicleIdx",
             *(f"data.scoring.vehScoringInfo[*].{n}" for n in _VEHICLE_WATCH),
             "data.telemetry.telemInfo[*].mLapInvalidated",
+            "data.telemetry.telemInfo[*].mTrackLimitsSteps",
         )},
         watch_clock={"LMU_Data": "data.scoring.scoringInfo.mCurrentET"},
         setup_hint="Settings > Gameplay > Enable Plugins, then restart LMU and get on track",

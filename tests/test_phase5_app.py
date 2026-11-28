@@ -58,6 +58,29 @@ def test_rf2_stop_go_issued_at_pit_exit_and_served_when_stopped() -> None:
     issued = events[0].payload
     assert (issued["category"], issued["is_player"], issued["pending_penalties"]) == ("penalty", True, 1)
     assert "does not say" in issued["summary"] and "penalty_seconds" not in issued
+    assert events[1].payload["penalty"] == "served_while_stopped"
+
+
+def test_lmu_time_penalty_served_during_the_stop() -> None:
+    """LMU probe: a 10 s time penalty (count 0 -> 1 after the line) cleared while stopped (4)."""
+    events = _lmu_events([
+        (dict(mPitState=0, mNumPenalties=0), {}),
+        (dict(mPitState=0, mNumPenalties=1), {}),
+        (dict(mPitState=2, mNumPenalties=1), {}),
+        (dict(mPitState=4, mNumPenalties=0), {}),
+    ])
+    assert [e.code for e in events] == ["PENA", "SGSV"]
+    assert events[1].payload["penalty"] == "served_while_stopped"
+
+
+def test_served_while_stopped_prompt_does_not_name_the_type() -> None:
+    from racing.app.agent.voice.events import format_proactive_event_prompt
+    from racing.common.canonical import EventRecord
+
+    ev = EventRecord(id=1, session_id=1, type="penalty_served", priority=2, lap=3, created_at=0.0,
+                     payload={"penalty": "served_while_stopped", "is_player": True})
+    text = format_proactive_event_prompt(ev, None)
+    assert "without naming its type" in text and "drive-through penalty" not in text
 
 
 def test_lmu_drive_through_served_at_pit_exit() -> None:
