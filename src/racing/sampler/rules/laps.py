@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from racing.common.canonical import CanonicalFrame, NativeCode, Provenance
-from racing.common.event_types import EVENT_CATALOG
+from racing.common.events.catalog import EVENT_CATALOG
 from racing.common.laps import build_lap_entry
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule

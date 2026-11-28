@@ -11,7 +11,7 @@ from racing.app.harness.services.capabilities import (
     telemetry_health,
 )
 from racing.common.canonical import ToolResult
-from racing.common.event_types import EVENT_CATALOG
+from racing.common.events.catalog import EVENT_CATALOG
 
 
 class EventQueryService:

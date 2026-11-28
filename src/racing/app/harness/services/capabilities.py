@@ -7,7 +7,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from racing.app.harness.repositories.base import RaceRepository, SessionRecord
 from racing.common.canonical import Provenance, ToolResult
-from racing.common.event_types import filter_supported_events
+from racing.common.events.catalog import filter_supported_events
 
 
 def latest_telemetry_timestamp(

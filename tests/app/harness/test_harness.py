@@ -33,7 +33,7 @@ from racing.common.canonical import (
     WeatherState,
 )
 from racing.common.db import apply_migrations, connect_db
-from racing.common.event_types import MANDATORY_EVENT_TYPES
+from racing.common.events.catalog import MANDATORY_EVENT_TYPES
 from racing.devtools.simulate_db import IncrementalDbSimulator
 from racing.devtools.simulate_db import main as simulate_db_cli
 from racing.sampler.buffers.replay import ReplayBuffer

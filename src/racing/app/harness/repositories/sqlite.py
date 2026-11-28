@@ -31,7 +31,7 @@ from racing.common.canonical import (
     TyresState,
     WeatherState,
 )
-from racing.common.event_types import EVENT_CATALOG
+from racing.common.events.catalog import EVENT_CATALOG
 
 _DOMAIN_MODELS: dict[DomainName, type[Any]] = {
     DomainName.SESSION: SessionState,

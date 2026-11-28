@@ -12,7 +12,7 @@ from typing import Callable, Collection
 
 from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES
 from racing.common.canonical import EventRecord
-from racing.common.event_types import is_mandatory
+from racing.common.events.catalog import is_mandatory
 from racing.common.laps import lap_completed_highlights
 
 logger = logging.getLogger("racing.app.agent.policy")

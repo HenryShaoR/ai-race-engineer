@@ -33,7 +33,7 @@ from racing.common.canonical import (
 )
 from racing.common.config import CONFIG_PATH, load_app_config, load_config
 from racing.common.db import apply_migrations, connect_db
-from racing.common.event_types import (
+from racing.common.events.catalog import (
     EVENT_CATALOG,
     MANDATORY_EVENT_TYPES,
     filter_supported_events,

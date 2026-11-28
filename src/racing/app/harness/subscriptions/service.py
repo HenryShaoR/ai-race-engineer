@@ -19,7 +19,7 @@ from racing.common.canonical import (
     SafetyCarStatus,
     SessionType,
 )
-from racing.common.event_types import (
+from racing.common.events.catalog import (
     EVENT_CATALOG,
     get_preset_for_session,
     is_mandatory,

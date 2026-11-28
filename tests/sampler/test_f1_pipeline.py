@@ -816,7 +816,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
 
     def test_flag_rule_emits_last_lap_black_and_orange(self) -> None:
         from racing.common.canonical import CanonicalFrame, FlagsState, OwnCarState
-        from racing.common.event_types import EVENT_CATALOG, is_mandatory
+        from racing.common.events.catalog import EVENT_CATALOG, is_mandatory
 
         rule = FlagRule(debounce_samples=1)
         tracker = ContextTracker()

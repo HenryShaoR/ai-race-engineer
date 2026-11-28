@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import Iterable
 
 from racing.common.canonical import CanonicalFrame, NativeCode, NativeEvent, SessionType
-from racing.common.event_types import EVENT_CATALOG
+from racing.common.events.catalog import EVENT_CATALOG
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 from racing.sampler.sinks.base import Sink, WriteBatch
