@@ -24,6 +24,10 @@ FIXED_CALLOUT_EVENT_TYPES: frozenset[str] = frozenset(
         "low_fuel",
         "car_damage",
         "telemetry_lost",
+        "blue_flag",
+        "last_lap",
+        "black_flag",
+        "orange_flag",
     }
 )
 
@@ -35,6 +39,10 @@ DEFAULT_CALLOUT_PHRASES: dict[str, str] = {
     "safety_car": "Safety car deployed.",
     "low_fuel": "Low fuel warning, manage fuel.",
     "car_damage": "Car damage detected.",
+    "blue_flag": "Blue flag, let the car behind through.",
+    "last_lap": "White flag, last lap. Bring it home.",
+    "black_flag": "Black flag, black flag. Box this lap.",
+    "orange_flag": "Meatball flag, mechanical problem. Box to repair.",
 }
 
 STANDARD_CALLOUT_FILES: tuple[str, ...] = (
@@ -45,6 +53,10 @@ STANDARD_CALLOUT_FILES: tuple[str, ...] = (
     "low_fuel.wav",
     "car_damage.wav",
     "telemetry_lost.wav",
+    "blue_flag.wav",
+    "last_lap.wav",
+    "black_flag.wav",
+    "orange_flag.wav",
 )
 
 

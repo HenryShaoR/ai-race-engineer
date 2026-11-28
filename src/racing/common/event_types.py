@@ -38,7 +38,7 @@ def _session_defaults(
 
 
 MANDATORY_EVENT_TYPES: frozenset[str] = frozenset(
-    {"red_flag", "race_finished", "telemetry_lost"}
+    {"red_flag", "race_finished", "telemetry_lost", "black_flag"}
 )
 
 
@@ -92,6 +92,46 @@ EVENT_CATALOG: dict[str, EventTypeSpec] = {
         default_subscribed=_session_defaults(race=True, qualifying=True, practice=False),
         required_capabilities=("flags.flag",),
         default_ttl_s=10.0,
+    ),
+    "blue_flag": EventTypeSpec(
+        event_type="blue_flag",
+        description="Blue flag shown to the player: faster car approaching to lap you, let it by.",
+        priority=2,
+        critical=False,
+        mutable=True,
+        default_subscribed=_session_defaults(race=True, qualifying=True, practice=False),
+        required_capabilities=("flags.flag",),
+        default_ttl_s=10.0,
+    ),
+    "last_lap": EventTypeSpec(
+        event_type="last_lap",
+        description="White flag: the player has started the final lap.",
+        priority=2,
+        critical=False,
+        mutable=True,
+        default_subscribed=_session_defaults(race=True, qualifying=False, practice=False),
+        required_capabilities=("flags.flag",),
+        default_ttl_s=20.0,
+    ),
+    "black_flag": EventTypeSpec(
+        event_type="black_flag",
+        description="Black flag: player disqualified or called to the pits.",
+        priority=1,
+        critical=True,
+        mutable=False,
+        default_subscribed=_session_defaults(race=True, qualifying=True, practice=True),
+        required_capabilities=("flags.flag",),
+        default_ttl_s=30.0,
+    ),
+    "orange_flag": EventTypeSpec(
+        event_type="orange_flag",
+        description="Black-and-orange (meatball) flag: mechanical problem, pit to repair.",
+        priority=1,
+        critical=True,
+        mutable=True,
+        default_subscribed=_session_defaults(race=True, qualifying=True, practice=True),
+        required_capabilities=("flags.flag",),
+        default_ttl_s=30.0,
     ),
     "safety_car": EventTypeSpec(
         event_type="safety_car",

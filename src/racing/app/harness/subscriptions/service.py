@@ -26,6 +26,14 @@ from racing.common.event_types import (
 )
 
 
+
+_SIMPLE_FLAG_EVENTS: dict[str, FlagType] = {
+    "blue_flag": FlagType.BLUE,
+    "last_lap": FlagType.WHITE,
+    "black_flag": FlagType.BLACK,
+    "orange_flag": FlagType.ORANGE,
+}
+
 class SubscriptionService:
     """Manages event subscriptions, session-type defaults, lap-based mutes, and filtering."""
 
@@ -182,6 +190,9 @@ class SubscriptionService:
         elif event_type == "green_flag" and flags is not None:
             if flags.flag == FlagType.GREEN:
                 return True, "Green flag is currently active"
+        elif event_type in _SIMPLE_FLAG_EVENTS and flags is not None:
+            if flags.flag == _SIMPLE_FLAG_EVENTS[event_type]:
+                return True, f"{flags.flag.value.capitalize()} flag is currently shown"
         elif event_type == "race_finished":
             if (flags is not None and flags.flag == FlagType.CHEQUERED) or session.ended_at is not None:
                 return True, "Chequered flag / session finished is already active"

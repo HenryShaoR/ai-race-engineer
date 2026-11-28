@@ -46,6 +46,10 @@ class FlagType(str, Enum):
     BLUE = "blue"
     RED = "red"
     CHEQUERED = "chequered"
+    WHITE = "white"  # last lap (ACC) / slow vehicle ahead (series-dependent)
+    BLACK = "black"  # disqualified / called in
+    ORANGE = "orange"  # black-and-orange "meatball": mechanical damage, pit required
+    PENALTY = "penalty"  # black-and-white: unsportsmanlike warning / penalty pending
 
 
 class SafetyCarStatus(str, Enum):

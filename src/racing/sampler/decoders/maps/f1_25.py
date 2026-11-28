@@ -412,8 +412,7 @@ class F125Spec:
                 flags.flag = fia_flag
             elif FlagType.YELLOW in zone_flags:
                 flags.flag = FlagType.YELLOW
-            elif FlagType.BLUE in zone_flags:
-                flags.flag = FlagType.BLUE
+            # Zone blue is not player-specific; a player blue flag comes from m_vehicleFiaFlags.
             elif FlagType.GREEN in zone_flags:
                 flags.flag = FlagType.GREEN
             else:

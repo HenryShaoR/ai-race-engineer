@@ -689,6 +689,51 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         self.assertEqual([e.event_type for e in ev_green], ["green_flag"])
         self.assertEqual(ev_green[0].expire_types, ("yellow_flag",))
 
+    def test_f1_blue_flag_from_player_fia_flag_once_per_lap(self) -> None:
+        decoder = F1_25_SPEC.build_decoder()
+        rule = FlagRule(debounce_samples=2)
+        tracker = ContextTracker()
+        seq = [0]
+
+        def step(ts: float, lap: int, flag: int, zones: list[tuple[float, int]] | None = None):
+            pkts = _sample_f1_packets(lap=lap, fia_flag=flag, marshal_zones=zones)
+            seq[0] += 10
+            slots = {ch: RawSlot(ch, d, ts, seq[0] + i) for i, (ch, d) in enumerate(pkts.items())}
+            frame = decoder.decode(RawSnapshot(ts, slots))
+            return [e.event_type for e in rule.evaluate(frame, tracker.update(frame))], frame
+
+        # A blue marshal zone alone is not a player blue flag.
+        _, zone_frame = step(0.5, 2, 0, zones=[(0.0, 2), (0.5, 1)])
+        self.assertNotEqual(zone_frame.flags.flag, FlagType.BLUE)
+
+        self.assertEqual(step(1.0, 2, 2)[0], [])
+        self.assertEqual(step(1.1, 2, 2)[0], ["blue_flag"])
+        # Flicker off and on within the same lap -> no repeat.
+        step(1.2, 2, 0), step(1.3, 2, 0)
+        self.assertEqual(step(1.4, 2, 2)[0] + step(1.5, 2, 2)[0], [])
+        # Next lap announces again.
+        step(2.0, 3, 0), step(2.1, 3, 0)
+        self.assertEqual(step(2.2, 3, 2)[0] + step(2.3, 3, 2)[0], ["blue_flag"])
+
+    def test_flag_rule_emits_last_lap_black_and_orange(self) -> None:
+        from racing.common.canonical import CanonicalFrame, FlagsState, OwnCarState
+        from racing.common.event_types import EVENT_CATALOG, is_mandatory
+
+        rule = FlagRule(debounce_samples=1)
+        tracker = ContextTracker()
+        got: list[str] = []
+        for i, flag in enumerate([FlagType.WHITE, FlagType.ORANGE, FlagType.BLACK]):
+            frame = CanonicalFrame(
+                timestamp_s=float(i),
+                own_car=OwnCarState(current_lap=5),
+                flags=FlagsState(flag=flag),
+            )
+            got += [e.event_type for e in rule.evaluate(frame, tracker.update(frame))]
+        self.assertEqual(got, ["last_lap", "orange_flag", "black_flag"])
+        self.assertTrue(is_mandatory("black_flag"))
+        self.assertTrue(EVENT_CATALOG["orange_flag"].critical)
+        self.assertFalse(EVENT_CATALOG["blue_flag"].default_subscribed[SessionType.PRACTICE])
+
     def test_fuel_rule_thresholds_with_debounce(self) -> None:
         decoder = F1_25_SPEC.build_decoder()
         rule = FuelRule(

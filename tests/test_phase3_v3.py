@@ -206,7 +206,7 @@ class CalloutLibraryTests(unittest.TestCase):
             missing = lib.missing_wav_files()
             self.assertNotIn("yellow_flag.wav", missing)
             self.assertNotIn("race_finished.wav", STANDARD_CALLOUT_FILES)
-            self.assertEqual(len(FIXED_CALLOUT_EVENT_TYPES), 7)
+            self.assertEqual(len(FIXED_CALLOUT_EVENT_TYPES), 11)
             for req in STANDARD_CALLOUT_FILES:
                 if req != "yellow_flag.wav":
                     self.assertIn(req, missing)

@@ -63,6 +63,8 @@ class FlagRule(EventRule):
         self._active_flag: FlagType = FlagType.NONE
         self._candidate_flag: FlagType | None = None
         self._flag_streak: int = 0
+        self._blue_announced_lap: int | None = None
+        self._blue_announced: bool = False
 
         self._active_sc: SafetyCarStatus = SafetyCarStatus.NONE
         self._candidate_sc: SafetyCarStatus | None = None
@@ -72,6 +74,8 @@ class FlagRule(EventRule):
         self._active_flag = FlagType.NONE
         self._candidate_flag = None
         self._flag_streak = 0
+        self._blue_announced_lap = None
+        self._blue_announced = False
         self._active_sc = SafetyCarStatus.NONE
         self._candidate_sc = None
         self._sc_streak = 0
@@ -158,6 +162,29 @@ class FlagRule(EventRule):
                     expire_types=("yellow_flag",),
                 )
             )
+        elif curr_flag == FlagType.BLUE:
+            # Blue flags flicker on/off while being lapped; announce at most once per lap.
+            if self._blue_announced and self._blue_announced_lap == lap:
+                return
+            self._blue_announced = True
+            self._blue_announced_lap = lap
+            out.append(
+                self._simple_flag_event("blue_flag", ts, lap, f"flag:blue:{lap}", {"flag": "blue"})
+            )
+        elif curr_flag == FlagType.WHITE:
+            out.append(
+                self._simple_flag_event("last_lap", ts, lap, f"flag:white:{lap}", {"flag": "white"})
+            )
+        elif curr_flag == FlagType.BLACK:
+            out.append(
+                self._simple_flag_event("black_flag", ts, lap, f"flag:black:{lap}", {"flag": "black"})
+            )
+        elif curr_flag == FlagType.ORANGE:
+            out.append(
+                self._simple_flag_event(
+                    "orange_flag", ts, lap, f"flag:orange:{lap}", {"flag": "orange"}
+                )
+            )
         elif curr_flag == FlagType.CHEQUERED:
             out.append(
                 EmittedEvent(
@@ -170,6 +197,24 @@ class FlagRule(EventRule):
                     payload={"flag": "chequered"},
                 )
             )
+
+    @staticmethod
+    def _simple_flag_event(
+        event_type: str,
+        ts: float,
+        lap: int | None,
+        dedupe_key: str,
+        payload: dict[str, Any],
+    ) -> EmittedEvent:
+        return EmittedEvent(
+            event_type=event_type,
+            priority=EVENT_CATALOG[event_type].priority,
+            lap=lap,
+            created_at=ts,
+            valid_until=_ttl_for(event_type, ts),
+            dedupe_key=dedupe_key,
+            payload=payload,
+        )
 
     def _evaluate_safety_car(
         self,
