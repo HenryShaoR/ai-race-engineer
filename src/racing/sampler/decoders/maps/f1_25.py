@@ -23,6 +23,7 @@ from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec, SlotTi
 from racing.sampler.decoders.maps.f1_penalties import describe_penalty
 
 MAX_MARSHAL_ZONES = 21
+_FUEL_MIX_NAMES: dict[int, str] = {0: "lean", 1: "standard", 2: "rich", 3: "max"}
 MAX_WEATHER_SAMPLES = 64
 
 PACKET_SESSION = 1
@@ -639,6 +640,29 @@ class F125Spec:
             "tyres.fr.pressure_psi": FieldSpec(
                 "f1.car_telemetry", telemetry_field(26), transform=float, min_val=10.0, max_val=40.0
             ),
+            # brakes from car_telemetry (order: RL=10, RR=11, FL=12, FR=13)
+            "tyres.rl.brake_temp_c": FieldSpec(
+                "f1.car_telemetry", telemetry_field(10), transform=float, min_val=-20.0, max_val=1500.0
+            ),
+            "tyres.rr.brake_temp_c": FieldSpec(
+                "f1.car_telemetry", telemetry_field(11), transform=float, min_val=-20.0, max_val=1500.0
+            ),
+            "tyres.fl.brake_temp_c": FieldSpec(
+                "f1.car_telemetry", telemetry_field(12), transform=float, min_val=-20.0, max_val=1500.0
+            ),
+            "tyres.fr.brake_temp_c": FieldSpec(
+                "f1.car_telemetry", telemetry_field(13), transform=float, min_val=-20.0, max_val=1500.0
+            ),
+            # driver aids & settings from car_status
+            "own_car.tc_level": FieldSpec("f1.car_status", status_field(0), min_val=0, max_val=2),
+            "own_car.abs_level": FieldSpec("f1.car_status", status_field(1), min_val=0, max_val=1),
+            "own_car.engine_map": FieldSpec(
+                "f1.car_status",
+                status_field(2, lambda v: _FUEL_MIX_NAMES.get(int(v), f"mix_{v}")),
+            ),
+            "own_car.brake_bias_pct": FieldSpec(
+                "f1.car_status", status_field(3), transform=float, min_val=30.0, max_val=80.0
+            ),
             # fuel & car status
             "own_car.pit_limiter": FieldSpec(
                 "f1.car_status", status_field(4, lambda v: bool(v))
@@ -1068,10 +1092,7 @@ class F125Spec:
                     int(bool(d.get("drs_active", False))),
                     50,
                     0,
-                    350,
-                    350,
-                    400,
-                    400,
+                    *(int(t) for t in d.get("brake_temps", (350, 350, 400, 400))),
                     int(surf[0]),
                     int(surf[1]),
                     int(surf[2]),
@@ -1095,10 +1116,10 @@ class F125Spec:
 
     def _car_status_pack_args(self, d: Mapping[str, Any]) -> tuple[Any, ...]:
         return (
-            1,
-            0,
-            1,
-            56,
+            int(d.get("traction_control", 1)),
+            int(d.get("anti_lock_brakes", 0)),
+            int(d.get("fuel_mix", 1)),
+            int(d.get("front_brake_bias", 56)),
             int(bool(d.get("pit_limiter", False))),
             float(d.get("fuel_in_tank_kg", 50.0)),
             float(d.get("fuel_capacity_kg", 110.0)),

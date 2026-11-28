@@ -172,6 +172,8 @@ class TyreCorner:
     surface_temp_c: float | None = None
     inner_temp_c: float | None = None
     pressure_psi: float | None = None
+    brake_temp_c: float | None = None
+    brake_pad_mm: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return _serialize_value(self)
@@ -183,6 +185,8 @@ class TyreCorner:
             surface_temp_c=data.get("surface_temp_c"),
             inner_temp_c=data.get("inner_temp_c"),
             pressure_psi=data.get("pressure_psi"),
+            brake_temp_c=data.get("brake_temp_c"),
+            brake_pad_mm=data.get("brake_pad_mm"),
         )
 
 
@@ -270,6 +274,11 @@ class OwnCarState:
     regulations_2026: bool | None = None
     wing_damage_fl_pct: float | None = None
     wing_damage_fr_pct: float | None = None
+    brake_bias_pct: float | None = None  # front share of braking force, %
+    tc_level: int | None = None  # traction control setting (0 = off)
+    abs_level: int | None = None  # ABS setting (0 = off)
+    engine_map: str | None = None  # human-readable engine map / fuel mix
+    mandatory_pit_done: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return _serialize_value(self)
@@ -287,6 +296,7 @@ class WeatherState:
     track_temp_c: float | None = None
     weather_condition: str | None = None
     rain_pct: float | None = None
+    track_grip: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return _serialize_value(self)

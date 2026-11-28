@@ -197,6 +197,13 @@ class RaceSummaryService:
             ),
             "wing_damage_fl_pct": own_car.wing_damage_fl_pct if own_car is not None else None,
             "wing_damage_fr_pct": own_car.wing_damage_fr_pct if own_car is not None else None,
+            "mandatory_pit_done": own_car.mandatory_pit_done if own_car is not None else None,
+        }
+
+        car_settings = {
+            key: getattr(own_car, key)
+            for key in ("brake_bias_pct", "tc_level", "abs_level", "engine_map")
+            if own_car is not None and getattr(own_car, key) is not None
         }
 
         summary = {
@@ -224,7 +231,9 @@ class RaceSummaryService:
                 "air_temp_c": weather.air_temp_c if weather is not None else None,
                 "track_temp_c": weather.track_temp_c if weather is not None else None,
                 "rain_pct": weather.rain_pct if weather is not None else None,
+                "track_grip": weather.track_grip if weather is not None else None,
             },
+            "car_settings": car_settings,
             "strategy": strategy_section,
             "recent_events": (
                 events_res.data["events"]

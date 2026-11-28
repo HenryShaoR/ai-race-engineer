@@ -734,6 +734,34 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         self.assertTrue(EVENT_CATALOG["orange_flag"].critical)
         self.assertFalse(EVENT_CATALOG["blue_flag"].default_subscribed[SessionType.PRACTICE])
 
+    def test_f1_brake_temps_and_car_settings_decoded(self) -> None:
+        for spec in (F1_25_SPEC, F1_26_SPEC):
+            decoder = spec.build_decoder()
+            telem = spec.pack_car_telemetry_packet(cars={0: {"brake_temps": (310, 320, 510, 520)}})
+            status = spec.pack_car_status_packet(
+                cars={0: {"traction_control": 2, "anti_lock_brakes": 1, "fuel_mix": 3, "front_brake_bias": 57}}
+            )
+            frame = decoder.decode(
+                RawSnapshot(
+                    1.0,
+                    {
+                        "f1.car_telemetry": RawSlot("f1.car_telemetry", telem, 1.0, 1),
+                        "f1.car_status": RawSlot("f1.car_status", status, 1.0, 2),
+                    },
+                )
+            )
+            t = frame.tyres
+            self.assertEqual(
+                (t.rl.brake_temp_c, t.rr.brake_temp_c, t.fl.brake_temp_c, t.fr.brake_temp_c),
+                (310.0, 320.0, 510.0, 520.0),
+            )
+            car = frame.own_car
+            self.assertEqual((car.tc_level, car.abs_level, car.engine_map, car.brake_bias_pct), (2, 1, "max", 57.0))
+            caps = decoder.capabilities()
+            self.assertEqual(caps["tyres.fl.brake_pad_mm"], Provenance.UNAVAILABLE)
+            self.assertEqual(caps["own_car.mandatory_pit_done"], Provenance.UNAVAILABLE)
+            self.assertEqual(caps["weather.track_grip"], Provenance.UNAVAILABLE)
+
     def test_fuel_rule_thresholds_with_debounce(self) -> None:
         decoder = F1_25_SPEC.build_decoder()
         rule = FuelRule(

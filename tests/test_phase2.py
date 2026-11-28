@@ -1165,7 +1165,7 @@ class FullRaceDatabaseTests(unittest.TestCase):
                     caps_res = harness.call("get_capabilities")
                     self.assertTrue(caps_res.available)
                     assert caps_res.data is not None
-                    self.assertEqual(caps_res.data["counts"]["native"], 65)
+                    self.assertEqual(caps_res.data["counts"]["native"], 73)
                     self.assertEqual(len(caps_res.data["available_tools"]), 14)
                     self.assertEqual(len(caps_res.data["supported_event_types"]), 21)
                     self.assertEqual(caps_res.data["telemetry"]["heartbeat_status"], "stopped")

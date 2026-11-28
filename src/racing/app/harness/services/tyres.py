@@ -15,6 +15,8 @@ _METRIC_REASONS: dict[str, str] = {
     "surface_temp_c": "Game does not expose tyre surface temperature",
     "inner_temp_c": "Game does not expose tyre inner temperature",
     "pressure_psi": "Game does not expose tyre pressure",
+    "brake_temp_c": "Game does not expose brake temperature",
+    "brake_pad_mm": "Game does not expose brake pad thickness",
 }
 
 
@@ -267,6 +269,8 @@ class TyreService:
                 "wear": "%",
                 "temp": "C",
                 "pressure": "psi",
+                "brake_temp": "C",
+                "brake_pad": "mm",
                 "wear_rate": "%/lap",
             },
             "telemetry": health,
