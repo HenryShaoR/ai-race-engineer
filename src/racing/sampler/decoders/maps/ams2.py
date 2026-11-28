@@ -27,6 +27,7 @@ from racing.common.canonical import (
     CanonicalFrame,
     FlagsState,
     FlagType,
+    NativeCode,
     NativeEvent,
     OwnCarState,
     SafetyCarStatus,
@@ -205,7 +206,7 @@ class _PenaltyTracker:
         if new_warning:
             self._warnings += 1
         if race_state == RACE_STATE_DISQUALIFIED and self._race_state != RACE_STATE_DISQUALIFIED:
-            out.append(NativeEvent(code="PENA", timestamp_s=ts, payload={
+            out.append(NativeEvent(code=NativeCode.PENALTY_ISSUED, timestamp_s=ts, payload={
                 "penalty": "disqualified",
                 "infringement": "unknown",
                 "category": "disqualification",
@@ -217,7 +218,7 @@ class _PenaltyTracker:
         elif schedule in penalty_kinds and schedule != self._schedule:
             drive_through = schedule == SCHEDULE_DRIVE_THROUGH
             kind = "Drive-through penalty" if drive_through else "Stop-and-go penalty"
-            out.append(NativeEvent(code="PENA", timestamp_s=ts, payload={
+            out.append(NativeEvent(code=NativeCode.PENALTY_ISSUED, timestamp_s=ts, payload={
                 "penalty": "drive_through" if drive_through else "stop_go",
                 "infringement": "repeated_warnings" if new_warning else "unknown",
                 "category": "penalty",
@@ -227,7 +228,7 @@ class _PenaltyTracker:
                 "lap": lap,
             }))
         elif new_warning:
-            out.append(NativeEvent(code="PENA", timestamp_s=ts, payload={
+            out.append(NativeEvent(code=NativeCode.PENALTY_ISSUED, timestamp_s=ts, payload={
                 "penalty": "warning",
                 "infringement": "track_limits_or_driving_standards",
                 "category": "warning",
@@ -238,7 +239,7 @@ class _PenaltyTracker:
             }))
         if self._schedule in penalty_kinds and schedule not in penalty_kinds:
             if pit_mode in PIT_LANE_MODES or self._pit_mode in PIT_LANE_MODES:
-                code = "DTSV" if self._schedule == SCHEDULE_DRIVE_THROUGH else "SGSV"
+                code = NativeCode.DRIVE_THROUGH_SERVED if self._schedule == SCHEDULE_DRIVE_THROUGH else NativeCode.STOP_GO_SERVED
                 out.append(NativeEvent(code=code, timestamp_s=ts, payload={"is_player": True}))
         self._schedule, self._pit_mode = schedule, pit_mode
         self._flag, self._race_state = flag, race_state

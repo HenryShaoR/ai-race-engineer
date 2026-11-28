@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from racing.common.canonical import CanonicalFrame, Provenance
+from racing.common.canonical import CanonicalFrame, NativeCode, Provenance
 from racing.common.event_types import EVENT_CATALOG
 from racing.common.laps import build_lap_entry
 from racing.sampler.context import FrameContext
@@ -55,7 +55,7 @@ class LapRule(EventRule):
             self._pending_player_ftlp_ts = None
 
         for ev in frame.native_events:
-            if ev.code != "FTLP":
+            if ev.code != NativeCode.FASTEST_LAP:
                 continue
             raw_s = ev.payload.get("lap_time_s")
             if not isinstance(raw_s, (int, float)) or raw_s <= 0:

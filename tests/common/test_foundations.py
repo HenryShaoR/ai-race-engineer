@@ -18,6 +18,7 @@ from racing.common.canonical import (
     FlagsState,
     FlagType,
     FuelState,
+    NativeCode,
     NativeEvent,
     OwnCarState,
     Provenance,
@@ -168,7 +169,7 @@ class CanonicalModelTests(unittest.TestCase):
                 safety_car=SafetyCarStatus.VIRTUAL,
                 sector_flags=(FlagType.NONE, FlagType.YELLOW, FlagType.NONE),
             ),
-            native_events=[NativeEvent(code="YFLG", timestamp_s=123.45, payload={"sector": 2})],
+            native_events=[NativeEvent(code=NativeCode.RED_FLAG, timestamp_s=123.45, payload={"sector": 2})],
             freshness={"own_car": 123.45, "weather": 120.0},
             provenance={
                 "fuel.fuel_in_tank_kg": Provenance.NATIVE,

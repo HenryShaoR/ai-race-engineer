@@ -11,6 +11,7 @@ from racing.common.canonical import (
     CanonicalFrame,
     FlagsState,
     FuelState,
+    NativeCode,
     NativeEvent,
     OwnCarState,
     Provenance,
@@ -154,7 +155,7 @@ class FieldMapDecoder(GameDecoder):
     def decode(self, raw: RawSnapshot) -> CanonicalFrame:
         decoded_events = self._decode_raw_events(raw)
         for ev in decoded_events:
-            if ev.code == "FLBK":
+            if ev.code == NativeCode.FLASHBACK:
                 self._pending_flbk = ev
 
         changed_channels: set[str] = set()

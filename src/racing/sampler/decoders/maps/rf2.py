@@ -32,6 +32,7 @@ from racing.common.canonical import (
     DriverStanding,
     FlagsState,
     FlagType,
+    NativeCode,
     NativeEvent,
     OwnCarState,
     SafetyCarStatus,
@@ -214,7 +215,7 @@ class PenaltyTracker:
         out: list[NativeEvent] = []
         lap = int(player.mTotalLaps) + 1
         if self._penalties is not None and count > self._penalties:
-            out.append(NativeEvent(code="PENA", timestamp_s=ts, payload={
+            out.append(NativeEvent(code=NativeCode.PENALTY_ISSUED, timestamp_s=ts, payload={
                 "penalty": "pending_penalty",
                 "infringement": "unknown",
                 "category": "penalty",
@@ -230,16 +231,16 @@ class PenaltyTracker:
             # Cleared while stopped: a stop-and-go, or (LMU) a time penalty served during the
             # stop; the game does not say which. Cleared on the move: a drive-through.
             if stopped or self._was_stopped:
-                out.append(NativeEvent(code="SGSV", timestamp_s=ts, payload={
+                out.append(NativeEvent(code=NativeCode.STOP_GO_SERVED, timestamp_s=ts, payload={
                     "penalty": "served_while_stopped", "pending_penalties": count,
                     "is_player": True, "inferred_from": "pit_state"}))
             else:
-                out.append(NativeEvent(code="DTSV", timestamp_s=ts, payload={
+                out.append(NativeEvent(code=NativeCode.DRIVE_THROUGH_SERVED, timestamp_s=ts, payload={
                     "pending_penalties": count, "is_player": True, "inferred_from": "pit_state"}))
         if track_limits is not None and points is not None and self._points is not None and points > self._points:
             total, per_penalty = track_limits
             limit = f"; a penalty follows at {per_penalty:g} points" if per_penalty else ""
-            out.append(NativeEvent(code="PENA", timestamp_s=ts, payload={
+            out.append(NativeEvent(code=NativeCode.PENALTY_ISSUED, timestamp_s=ts, payload={
                 "penalty": "track_limits_warning",
                 "infringement": "track_limits",
                 "category": "warning",

@@ -209,7 +209,7 @@ class AccDecoderTests(unittest.TestCase):
         f = dec(163.1, graphics=bytes(g))
         self.assertEqual(len(f.native_events), 1)
         ev = f.native_events[0]
-        self.assertEqual(ev.code, "PENA")
+        self.assertEqual(ev.code, "penalty_issued")
         self.assertEqual(
             {k: ev.payload[k] for k in ("penalty", "infringement", "category", "is_player", "lap")},
             {
@@ -241,10 +241,10 @@ class AccDecoderTests(unittest.TestCase):
         dec(0.0, static=acc_static(), graphics=acc_graphics(packet_id=1))
         g = AccGraphics.from_buffer_copy(acc_graphics(packet_id=2))
         g.penalty = 7  # drive-through for pit speeding
-        self.assertEqual(dec(10.0, graphics=bytes(g)).native_events[0].code, "PENA")
+        self.assertEqual(dec(10.0, graphics=bytes(g)).native_events[0].code, "penalty_issued")
         g.packetId, g.penalty = 3, 0
         served = dec(80.0, graphics=bytes(g)).native_events
-        self.assertEqual([e.code for e in served], ["DTSV"])
+        self.assertEqual([e.code for e in served], ["drive_through_served"])
         g.packetId, g.penalty = 4, 11  # DSQ
         dec(90.0, graphics=bytes(g))
         g.packetId, g.penalty = 5, 0

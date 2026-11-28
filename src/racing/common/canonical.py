@@ -370,11 +370,43 @@ class FlagsState:
         )
 
 
+class NativeCode(str, Enum):
+    """Game-neutral codes for discrete events a decoder reports.
+
+    Decoders translate their game's own signals (F1 event packets, penalty counters, ...)
+    into these, so rules and sinks never see a game's native vocabulary.
+    """
+
+    SESSION_STARTED = "session_started"
+    SESSION_ENDED = "session_ended"
+    START_LIGHTS = "start_lights"
+    LIGHTS_OUT = "lights_out"
+    CHEQUERED_FLAG = "chequered_flag"
+    RED_FLAG = "red_flag"
+    SAFETY_CAR = "safety_car"
+    FASTEST_LAP = "fastest_lap"
+    RACE_WINNER = "race_winner"
+    RETIREMENT = "retirement"
+    COLLISION = "collision"
+    OVERTAKE = "overtake"
+    SPEED_TRAP = "speed_trap"
+    FLASHBACK = "flashback"
+    PENALTY_ISSUED = "penalty_issued"
+    DRIVE_THROUGH_SERVED = "drive_through_served"
+    STOP_GO_SERVED = "stop_go_served"
+    DRS_ENABLED = "drs_enabled"
+    DRS_DISABLED = "drs_disabled"
+    OVERTAKE_MODE_ENABLED = "overtake_mode_enabled"
+    OVERTAKE_MODE_DISABLED = "overtake_mode_disabled"
+    PARTIAL_STRAIGHT_MODE_STARTED = "partial_straight_mode_started"
+    PARTIAL_STRAIGHT_MODE_ENDED = "partial_straight_mode_ended"
+
+
 @dataclass
 class NativeEvent:
     """Discrete one-shot event emitted directly by a game transport."""
 
-    code: str
+    code: NativeCode
     timestamp_s: float
     payload: dict[str, Any] = field(default_factory=dict)
 
@@ -384,7 +416,7 @@ class NativeEvent:
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> NativeEvent:
         return cls(
-            code=str(data["code"]),
+            code=NativeCode(data["code"]),
             timestamp_s=float(data["timestamp_s"]),
             payload=dict(data.get("payload", {})),
         )

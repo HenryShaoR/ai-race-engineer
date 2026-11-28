@@ -180,15 +180,15 @@ def test_restart_and_formation_lap_session_ids() -> None:
 def test_drive_through_issued_and_served_in_the_pit_lane() -> None:
     events = _events([dict(mPitSchedule=0), dict(mPitSchedule=5), dict(mPitSchedule=5, mPitMode=1),
                       dict(mPitSchedule=0, mPitMode=3)])
-    assert [e.code for e in events] == ["PENA", "DTSV"]
+    assert [e.code for e in events] == ["penalty_issued", "drive_through_served"]
     assert (events[0].payload["penalty"], events[0].payload["summary"]) == ("drive_through", "Drive-through penalty")
 
 
 def test_stop_go_served_and_cleared_elsewhere_is_silent() -> None:
     served = _events([dict(), dict(mPitSchedule=6), dict(mPitSchedule=6, mPitMode=2), dict(mPitSchedule=0, mPitMode=2)])
-    assert [e.code for e in served] == ["PENA", "SGSV"]
+    assert [e.code for e in served] == ["penalty_issued", "stop_go_served"]
     cleared = _events([dict(), dict(mPitSchedule=6), dict(mPitSchedule=0)])  # not in the pit lane
-    assert [e.code for e in cleared] == ["PENA"]
+    assert [e.code for e in cleared] == ["penalty_issued"]
 
 
 def test_warnings_drive_through_and_disqualification() -> None:
@@ -205,7 +205,7 @@ def test_warnings_drive_through_and_disqualification() -> None:
         dict(mHighestFlagColour=10, mRaceState=4, mPitSchedule=0),
         dict(mHighestFlagColour=10, mRaceState=4, mPitSchedule=0),
     ])
-    assert [e.code for e in events] == ["PENA"] * 4
+    assert [e.code for e in events] == ["penalty_issued"] * 4
     kinds = [(e.payload["penalty"], e.payload["category"], e.payload["warnings_this_session"]) for e in events]
     assert kinds == [
         ("warning", "warning", 1),

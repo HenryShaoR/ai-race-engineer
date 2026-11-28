@@ -1793,7 +1793,7 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                             lap=4,
                             created_at=clock.now,
                             valid_until=clock.now + 15.0,
-                            payload={"enabled": False, "native_code": "PMEN", "reason": 2},
+                            payload={"enabled": False, "native_code": "partial_straight_mode_started", "reason": 2},
                         )
                     )
                     self.assertIn("Partial Straight Mode enabled", pmen_prompt)
@@ -1805,7 +1805,7 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                             lap=4,
                             created_at=clock.now,
                             valid_until=clock.now + 15.0,
-                            payload={"enabled": True, "native_code": "OVEN"},
+                            payload={"enabled": True, "native_code": "overtake_mode_enabled"},
                         )
                     )
                     self.assertIn("Overtake Mode enabled", oven_prompt)

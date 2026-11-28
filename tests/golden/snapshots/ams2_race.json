@@ -217,7 +217,7 @@
   },
   {
    "created_at": 60.0,
-   "dedupe_key": "native:PENA:60.000:None",
+   "dedupe_key": "native:penalty_issued:60.000:None",
    "game_time_s": null,
    "lap": 3,
    "payload": {
@@ -225,7 +225,7 @@
     "infringement": "unknown",
     "is_player": true,
     "lap": 3,
-    "native_code": "PENA",
+    "native_code": "penalty_issued",
     "penalty": "drive_through",
     "summary": "Drive-through penalty",
     "warnings_this_session": 0
@@ -287,12 +287,12 @@
   },
   {
    "created_at": 160.0,
-   "dedupe_key": "native:DTSV:160.000",
+   "dedupe_key": "native:drive_through_served:160.000",
    "game_time_s": null,
    "lap": 2,
    "payload": {
     "is_player": true,
-    "native_code": "DTSV",
+    "native_code": "drive_through_served",
     "penalty": "drive_through"
    },
    "priority": 2,
@@ -1505,7 +1505,7 @@
       "lap": 2,
       "payload": {
        "is_player": true,
-       "native_code": "DTSV",
+       "native_code": "drive_through_served",
        "penalty": "drive_through"
       },
       "priority": 2,
@@ -1683,7 +1683,7 @@
        "infringement": "unknown",
        "is_player": true,
        "lap": 3,
-       "native_code": "PENA",
+       "native_code": "penalty_issued",
        "penalty": "drive_through",
        "summary": "Drive-through penalty",
        "warnings_this_session": 0
@@ -1750,7 +1750,7 @@
       "lap": 2,
       "payload": {
        "is_player": true,
-       "native_code": "DTSV",
+       "native_code": "drive_through_served",
        "penalty": "drive_through"
       },
       "priority": 2,

@@ -7,7 +7,7 @@ import logging
 from dataclasses import replace
 from typing import Iterable
 
-from racing.common.canonical import CanonicalFrame, NativeEvent, SessionType
+from racing.common.canonical import CanonicalFrame, NativeCode, NativeEvent, SessionType
 from racing.common.event_types import EVENT_CATALOG
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
@@ -16,76 +16,60 @@ from racing.sampler.sinks.base import Sink, WriteBatch
 logger = logging.getLogger("racing.sampler.events")
 
 
+# drs_state_changed: whether the aid is available after the event.
+_AERO_ENABLED = {
+    NativeCode.DRS_ENABLED: True,
+    NativeCode.DRS_DISABLED: False,
+    NativeCode.OVERTAKE_MODE_ENABLED: True,
+    NativeCode.OVERTAKE_MODE_DISABLED: False,
+    NativeCode.PARTIAL_STRAIGHT_MODE_STARTED: False,
+    NativeCode.PARTIAL_STRAIGHT_MODE_ENDED: False,
+}
+_SERVED = {NativeCode.DRIVE_THROUGH_SERVED: "drive_through", NativeCode.STOP_GO_SERVED: "stop_go"}
+
+
+def _catalog_event(
+    event_type: str,
+    native: NativeEvent,
+    lap: int | None,
+    dedupe_key: str,
+    payload: dict,
+    expire_types: tuple[str, ...] = (),
+) -> EmittedEvent:
+    spec = EVENT_CATALOG[event_type]
+    ts = native.timestamp_s
+    return EmittedEvent(
+        event_type=event_type,
+        priority=spec.priority,
+        lap=lap,
+        created_at=ts,
+        valid_until=ts + spec.default_ttl_s if spec.default_ttl_s else None,
+        dedupe_key=dedupe_key,
+        payload=payload,
+        expire_types=expire_types,
+    )
+
+
 def _map_native_event(native: NativeEvent, lap: int | None) -> EmittedEvent | None:
-    if native.code == "CHQF":
-        spec = EVENT_CATALOG["race_finished"]
-        return EmittedEvent(
-            event_type="race_finished",
-            priority=spec.priority,
-            lap=lap,
-            created_at=native.timestamp_s,
-            valid_until=native.timestamp_s + spec.default_ttl_s if spec.default_ttl_s else None,
-            dedupe_key="native:CHQF",
-            payload={"native_code": native.code, **native.payload},
+    code = native.code
+    payload = {"native_code": code.value, **native.payload}
+    if code is NativeCode.CHEQUERED_FLAG:
+        return _catalog_event("race_finished", native, lap, f"native:{code.value}", payload)
+    if code is NativeCode.RED_FLAG:
+        return _catalog_event(
+            "red_flag", native, lap, f"native:{code.value}:{lap}", payload, expire_types=("yellow_flag",)
         )
-    if native.code == "RDFL":
-        spec = EVENT_CATALOG["red_flag"]
-        return EmittedEvent(
-            event_type="red_flag",
-            priority=spec.priority,
-            lap=lap,
-            created_at=native.timestamp_s,
-            valid_until=native.timestamp_s + spec.default_ttl_s if spec.default_ttl_s else None,
-            dedupe_key=f"native:RDFL:{lap}",
-            payload={"native_code": native.code, **native.payload},
-            expire_types=("yellow_flag",),
-        )
-    if native.code == "PENA":
-        spec = EVENT_CATALOG["penalty_issued"]
-        return EmittedEvent(
-            event_type="penalty_issued",
-            priority=spec.priority,
-            lap=native.payload.get("lap", lap),
-            created_at=native.timestamp_s,
-            valid_until=native.timestamp_s + spec.default_ttl_s if spec.default_ttl_s else None,
-            dedupe_key=f"native:PENA:{native.timestamp_s:.3f}:{native.payload.get('penalty_type')}",
-            payload={"native_code": native.code, **native.payload},
-        )
-    if native.code in ("DTSV", "SGSV"):
-        # F1: drive-through / stop-go served by the player (DTSV has no details, SGSV carries
-        # vehicle_index). ACC emits the same codes when its active penalty clears.
+    if code is NativeCode.PENALTY_ISSUED:
+        key = f"native:{code.value}:{native.timestamp_s:.3f}:{native.payload.get('penalty_type')}"
+        return _catalog_event("penalty_issued", native, native.payload.get("lap", lap), key, payload)
+    if code in _SERVED:
         if native.payload.get("is_player") is False:
             return None
-        spec = EVENT_CATALOG["penalty_served"]
-        return EmittedEvent(
-            event_type="penalty_served",
-            priority=spec.priority,
-            lap=lap,
-            created_at=native.timestamp_s,
-            valid_until=native.timestamp_s + spec.default_ttl_s if spec.default_ttl_s else None,
-            dedupe_key=f"native:{native.code}:{native.timestamp_s:.3f}",
-            payload={
-                "native_code": native.code,
-                "penalty": "drive_through" if native.code == "DTSV" else "stop_go",
-                **native.payload,
-            },
-        )
-    if native.code in ("DRSE", "DRSD", "OVEN", "OVDI", "PMEN", "PMDI"):
-        spec = EVENT_CATALOG["drs_state_changed"]
-        payload = {
-            "enabled": native.code in ("DRSE", "OVEN"),
-            "native_code": native.code,
-            **native.payload,
-        }
-        return EmittedEvent(
-            event_type="drs_state_changed",
-            priority=spec.priority,
-            lap=lap,
-            created_at=native.timestamp_s,
-            valid_until=native.timestamp_s + spec.default_ttl_s if spec.default_ttl_s else None,
-            dedupe_key=f"native:{native.code}:{lap}",
-            payload=payload,
-        )
+        payload = {"native_code": code.value, "penalty": _SERVED[code], **native.payload}
+        return _catalog_event("penalty_served", native, lap, f"native:{code.value}:{native.timestamp_s:.3f}", payload)
+    if code in _AERO_ENABLED:
+        payload = {"enabled": _AERO_ENABLED[code], **payload}
+        return _catalog_event("drs_state_changed", native, lap, f"native:{code.value}:{lap}", payload)
     return None
 
 

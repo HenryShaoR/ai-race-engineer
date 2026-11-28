@@ -800,7 +800,7 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
                         lap=52,
                         created_at=now_s,
                         valid_until=now_s + 60.0,
-                        payload={"native_code": "CHQF"},
+                        payload={"native_code": "chequered_flag"},
                         critical=True,
                     )
                     turn = await agent.on_event(finish_ev, respond=True)

@@ -932,10 +932,10 @@ def _build_five_lap_race_db(db_path: Path, *, wing_damage_fr_pct: float = 17.0) 
                 ("low_fuel", 2, 1, 40.0, 85.0, "low_fuel:5.0", {"threshold_laps": 5.0, "fuel_remaining_laps": 3.5}),
                 ("flashback", 3, 1, 68.0, 83.0, "flashback:40.000", {"from_game_time_s": 48.0, "to_game_time_s": 40.0}),
                 ("yellow_flag", 2, 1, 69.0, 84.0, "flag:yellow:1", {"flag": "yellow"}),
-                ("drs_state_changed", 3, 2, 155.0, 170.0, "native:DRSE:2", {"enabled": True, "native_code": "DRSE"}),
+                ("drs_state_changed", 3, 2, 155.0, 170.0, "native:drs_enabled:2", {"enabled": True, "native_code": "drs_enabled"}),
                 ("flashback", 3, 3, 340.0, 355.0, "flashback:310.000", {"from_game_time_s": 320.0, "to_game_time_s": 310.0}),
                 ("flashback", 3, 4, 460.0, 475.0, "flashback:430.000", {"from_game_time_s": 440.0, "to_game_time_s": 430.0}),
-                ("race_finished", 1, 5, 618.0, 678.0, "native:CHQF", {"native_code": "CHQF"}),
+                ("race_finished", 1, 5, 618.0, 678.0, "native:chequered_flag", {"native_code": "chequered_flag"}),
             ]
             for ev_type, prio, lap_no, created_at, valid_until, dkey, payload in events_rows:
                 conn.execute(

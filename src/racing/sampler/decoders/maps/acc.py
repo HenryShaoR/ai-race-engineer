@@ -35,6 +35,7 @@ from racing.common.canonical import (
     CanonicalFrame,
     FlagsState,
     FlagType,
+    NativeCode,
     NativeEvent,
     OwnCarState,
     SafetyCarStatus,
@@ -314,12 +315,12 @@ class AccSpec(AcSpec):
         if code == 0:
             served = ACC_PENALTIES.get(prev_code, ("", "", "", None))[0]
             if served in ("drive_through", "stop_go"):
-                native = "DTSV" if served == "drive_through" else "SGSV"
+                native = NativeCode.DRIVE_THROUGH_SERVED if served == "drive_through" else NativeCode.STOP_GO_SERVED
                 return [NativeEvent(code=native, timestamp_s=ts, payload={"penalty_type": prev_code, "is_player": True})]
             return []
         payload = describe_acc_penalty(code, float(curr.penaltyTime))
         payload["lap"] = int(curr.completedLaps) + 1
-        return [NativeEvent(code="PENA", timestamp_s=ts, payload=payload)]
+        return [NativeEvent(code=NativeCode.PENALTY_ISSUED, timestamp_s=ts, payload=payload)]
 
     def in_start_procedure(self, graphics: Any) -> bool:
         """Red lights on the grid / formation lap of a race, before any lap is completed."""

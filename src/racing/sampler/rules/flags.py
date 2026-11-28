@@ -8,6 +8,7 @@ from racing.common.canonical import (
     CanonicalFrame,
     FlagsState,
     FlagType,
+    NativeCode,
     SafetyCarStatus,
 )
 from racing.common.event_types import EVENT_CATALOG
@@ -128,9 +129,9 @@ class FlagRule(EventRule):
         # F1: start lights (STLG) then lights out (LGOT). An LGOT without start lights before
         # it (F1 also sends one before the formation lap) is not the race start.
         for native in frame.native_events:
-            if native.code == "STLG":
+            if native.code == NativeCode.START_LIGHTS:
                 self._start_lights_seen = True
-            elif native.code == "LGOT" and self._start_lights_seen and not self._race_started:
+            elif native.code == NativeCode.LIGHTS_OUT and self._start_lights_seen and not self._race_started:
                 self._start_lights_seen = False
                 self._formation_seen = False
                 self._race_started = True

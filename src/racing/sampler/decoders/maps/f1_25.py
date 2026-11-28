@@ -13,6 +13,7 @@ from racing.common.canonical import (
     FlagType,
     FuelState,
     MarshalZone,
+    NativeCode,
     NativeEvent,
     SafetyCarStatus,
     SessionType,
@@ -208,6 +209,29 @@ class F125Spec:
     ers_deployed_field_index: int = 23
     ers_harvest_limit_field_index: int | None = None
 
+    # F1 event packet codes the decoder reports; others (BUTN, ...) are dropped.
+    event_codes: dict[str, NativeCode] = {
+        "SSTA": NativeCode.SESSION_STARTED,
+        "SEND": NativeCode.SESSION_ENDED,
+        "STLG": NativeCode.START_LIGHTS,
+        "LGOT": NativeCode.LIGHTS_OUT,
+        "CHQF": NativeCode.CHEQUERED_FLAG,
+        "RDFL": NativeCode.RED_FLAG,
+        "SCAR": NativeCode.SAFETY_CAR,
+        "FTLP": NativeCode.FASTEST_LAP,
+        "RCWN": NativeCode.RACE_WINNER,
+        "RTMT": NativeCode.RETIREMENT,
+        "COLL": NativeCode.COLLISION,
+        "OVTK": NativeCode.OVERTAKE,
+        "SPTP": NativeCode.SPEED_TRAP,
+        "FLBK": NativeCode.FLASHBACK,
+        "PENA": NativeCode.PENALTY_ISSUED,
+        "DTSV": NativeCode.DRIVE_THROUGH_SERVED,
+        "SGSV": NativeCode.STOP_GO_SERVED,
+        "DRSE": NativeCode.DRS_ENABLED,
+        "DRSD": NativeCode.DRS_DISABLED,
+    }
+
     packet_channels: dict[int, tuple[str, bool]] = {
         PACKET_SESSION: ("f1.session", False),
         PACKET_LAP_DATA: ("f1.lap_data", False),
@@ -368,12 +392,15 @@ class F125Spec:
         header = parse_f1_header(raw_event.data)
         offset = F1_HEADER_STRUCT.size
         code = raw_event.data[offset : offset + 4].decode("ascii", errors="replace")
+        native = self.event_codes.get(code)
+        if native is None:
+            return None
         details = raw_event.data[offset + 4 :]
         payload = self._decode_event_details(code, details)
         if code in ("PENA", "FTLP", "SGSV") and "vehicle_index" in payload:
             payload["is_player"] = int(payload["vehicle_index"]) == int(header.player_car_index)
         return NativeEvent(
-            code=code,
+            code=native,
             timestamp_s=raw_event.timestamp_s,
             payload=payload,
         )

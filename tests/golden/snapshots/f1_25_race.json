@@ -472,11 +472,11 @@
   },
   {
    "created_at": 10.0,
-   "dedupe_key": "native:CHQF",
+   "dedupe_key": "native:chequered_flag",
    "game_time_s": 0.0,
    "lap": 4,
    "payload": {
-    "native_code": "CHQF",
+    "native_code": "chequered_flag",
     "player_finished": true
    },
    "priority": 1,
@@ -1868,7 +1868,7 @@
       "id": 10,
       "lap": 4,
       "payload": {
-       "native_code": "CHQF",
+       "native_code": "chequered_flag",
        "player_finished": true
       },
       "priority": 1,
@@ -2222,7 +2222,7 @@
       "id": 10,
       "lap": 4,
       "payload": {
-       "native_code": "CHQF",
+       "native_code": "chequered_flag",
        "player_finished": true
       },
       "priority": 1,

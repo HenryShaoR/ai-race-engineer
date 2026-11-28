@@ -20,6 +20,7 @@ from racing.common.canonical import (
     FlagsState,
     FlagType,
     FuelState,
+    NativeCode,
     NativeEvent,
     OwnCarState,
     Provenance,
@@ -257,7 +258,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         self.assertEqual(frame1.flags.safety_car, SafetyCarStatus.VIRTUAL)
         self.assertEqual(len(frame1.standings.entries), 2)
         self.assertEqual(frame1.standings.entries[0].driver_name, "Leclerc")
-        self.assertEqual([e.code for e in frame1.native_events], ["CHQF"])
+        self.assertEqual([e.code for e in frame1.native_events], ["chequered_flag"])
 
         # Capability contract: every declared NATIVE field is populated when all channels are present
         for field_path, prov in caps.items():
@@ -458,7 +459,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         self.assertEqual(frame.standings.player_car_index, 23)
         self.assertEqual(frame.standings.entries[-1].driver_name, "CadillacDriver")
         self.assertEqual(frame.extras["f1_26"]["active_aero_mode"], 1)
-        self.assertEqual(frame.native_events[0].code, "COLL")
+        self.assertEqual(frame.native_events[0].code, "collision")
         self.assertEqual(frame.native_events[0].payload["severity"], 2)
 
         reg = default_registry()
@@ -635,7 +636,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
             )
         )
         self.assertEqual(f_ev26.native_events[0].payload, {"reason": 2})
-        self.assertEqual([e.code for e in f_ev26.native_events], ["PMEN", "PMDI", "OVEN", "OVDI"])
+        self.assertEqual([e.code for e in f_ev26.native_events], ["partial_straight_mode_started", "partial_straight_mode_ended", "overtake_mode_enabled", "overtake_mode_disabled"])
 
         # Check EventSink converts PMEN/OVEN/OVDI to drs_state_changed rows
         with tempfile.TemporaryDirectory() as tmp:
@@ -655,8 +656,8 @@ class F1DecoderAndUdpTests(unittest.TestCase):
             rows = conn.execute("SELECT type, payload FROM events ORDER BY id").fetchall()
             conn.close()
             self.assertEqual([r["type"] for r in rows], ["drs_state_changed"] * 4)
-            self.assertEqual(json.loads(rows[0]["payload"]), {"enabled": False, "native_code": "PMEN", "reason": 2})
-            self.assertEqual(json.loads(rows[2]["payload"]), {"enabled": True, "native_code": "OVEN"})
+            self.assertEqual(json.loads(rows[0]["payload"]), {"enabled": False, "native_code": "partial_straight_mode_started", "reason": 2})
+            self.assertEqual(json.loads(rows[2]["payload"]), {"enabled": True, "native_code": "overtake_mode_enabled"})
 
 
 class RulesSinksAndSamplerTests(unittest.TestCase):
@@ -1134,7 +1135,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 session=sess,
                 own_car=OwnCarState(current_lap=5, current_lap_time_ms=68000, last_lap_time_ms=70717, sector1_time_ms=18100, sector2_time_ms=36100),
                 flags=FlagsState(flag=FlagType.CHEQUERED),
-                native_events=[NativeEvent(code="CHQF", timestamp_s=3.0)],
+                native_events=[NativeEvent(code=NativeCode.CHEQUERED_FLAG, timestamp_s=3.0)],
             )
         )
         self.assertFalse(ctx_chqf.lap_changed)
@@ -1281,7 +1282,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         decoded = F1_26_SPEC.decode_event(raw_evt)
         self.assertIsNotNone(decoded)
         assert decoded is not None
-        self.assertEqual(decoded.code, "FLBK")
+        self.assertEqual(decoded.code, "flashback")
         self.assertEqual(decoded.payload["flashback_frame_identifier"], 1234)
         self.assertAlmostEqual(decoded.payload["flashback_session_time_s"], 56.75, places=5)
 
@@ -1958,7 +1959,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                         fuel=FuelState(fuel_in_tank_kg=fuel_kg),
                         tyres=TyresState(compound=compound),
                         flags=FlagsState(flag=FlagType.CHEQUERED) if chequered else None,
-                        native_events=[NativeEvent(code="CHQF", timestamp_s=ts)] if chequered else [],
+                        native_events=[NativeEvent(code=NativeCode.CHEQUERED_FLAG, timestamp_s=ts)] if chequered else [],
                         rewind=(
                             RewindInfo(from_game_time_s=gt, to_game_time_s=rewind_to)
                             if rewind_to is not None
@@ -2122,7 +2123,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             78900,
             native_events=[
                 NativeEvent(
-                    code="FTLP",
+                    code=NativeCode.FASTEST_LAP,
                     timestamp_s=340.9,
                     payload={"vehicle_index": 0, "lap_time_s": 78.9, "is_player": True},
                 )
@@ -2297,7 +2298,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                         game_time_s=180.0,
                         session=sess,
                         own_car=OwnCarState(current_lap=5, last_lap_time_ms=88000, current_lap_time_ms=81000, position=1),
-                        native_events=[NativeEvent(code="CHQF", timestamp_s=180.0)],
+                        native_events=[NativeEvent(code=NativeCode.CHEQUERED_FLAG, timestamp_s=180.0)],
                     )
                 ),
                 [],
@@ -2350,7 +2351,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                         game_time_s=270.0,
                         session=sess2,
                         own_car=OwnCarState(current_lap=5, last_lap_time_ms=87000, current_lap_time_ms=75000, position=1),
-                        native_events=[NativeEvent(code="CHQF", timestamp_s=270.0)],
+                        native_events=[NativeEvent(code=NativeCode.CHEQUERED_FLAG, timestamp_s=270.0)],
                     )
                 ),
                 [],

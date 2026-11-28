@@ -201,7 +201,7 @@
   },
   {
    "created_at": 130.0,
-   "dedupe_key": "native:PENA:130.000:None",
+   "dedupe_key": "native:penalty_issued:130.000:None",
    "game_time_s": null,
    "lap": 2,
    "payload": {
@@ -209,7 +209,7 @@
     "infringement": "track_limits",
     "is_player": true,
     "lap": 2,
-    "native_code": "PENA",
+    "native_code": "penalty_issued",
     "penalty": "track_limits_warning",
     "summary": "Track limits: 1 penalty points; a penalty follows at 5 points",
     "track_limits_points": 1.0
@@ -221,7 +221,7 @@
   },
   {
    "created_at": 150.0,
-   "dedupe_key": "native:PENA:150.000:None",
+   "dedupe_key": "native:penalty_issued:150.000:None",
    "game_time_s": null,
    "lap": 2,
    "payload": {
@@ -229,7 +229,7 @@
     "infringement": "unknown",
     "is_player": true,
     "lap": 2,
-    "native_code": "PENA",
+    "native_code": "penalty_issued",
     "penalty": "pending_penalty",
     "pending_penalties": 1,
     "summary": "Penalty to serve in the pit lane (the game does not say whether it is a drive-through or a stop-and-go)"
@@ -309,13 +309,13 @@
   },
   {
    "created_at": 262.0,
-   "dedupe_key": "native:DTSV:262.000",
+   "dedupe_key": "native:drive_through_served:262.000",
    "game_time_s": null,
    "lap": 3,
    "payload": {
     "inferred_from": "pit_state",
     "is_player": true,
-    "native_code": "DTSV",
+    "native_code": "drive_through_served",
     "penalty": "drive_through",
     "pending_penalties": 0
    },
@@ -351,7 +351,7 @@
   },
   {
    "created_at": 300.0,
-   "dedupe_key": "native:PENA:300.000:None",
+   "dedupe_key": "native:penalty_issued:300.000:None",
    "game_time_s": null,
    "lap": 4,
    "payload": {
@@ -359,7 +359,7 @@
     "infringement": "track_limits",
     "is_player": true,
     "lap": 4,
-    "native_code": "PENA",
+    "native_code": "penalty_issued",
     "penalty": "track_limits_warning",
     "summary": "Track limits: 2 penalty points; a penalty follows at 5 points",
     "track_limits_points": 2.0
@@ -1519,7 +1519,7 @@
       "payload": {
        "inferred_from": "pit_state",
        "is_player": true,
-       "native_code": "DTSV",
+       "native_code": "drive_through_served",
        "penalty": "drive_through",
        "pending_penalties": 0
       },
@@ -1563,7 +1563,7 @@
        "infringement": "track_limits",
        "is_player": true,
        "lap": 4,
-       "native_code": "PENA",
+       "native_code": "penalty_issued",
        "penalty": "track_limits_warning",
        "summary": "Track limits: 2 penalty points; a penalty follows at 5 points",
        "track_limits_points": 2.0
@@ -1687,7 +1687,7 @@
        "infringement": "track_limits",
        "is_player": true,
        "lap": 2,
-       "native_code": "PENA",
+       "native_code": "penalty_issued",
        "penalty": "track_limits_warning",
        "summary": "Track limits: 1 penalty points; a penalty follows at 5 points",
        "track_limits_points": 1.0
@@ -1707,7 +1707,7 @@
        "infringement": "unknown",
        "is_player": true,
        "lap": 2,
-       "native_code": "PENA",
+       "native_code": "penalty_issued",
        "penalty": "pending_penalty",
        "pending_penalties": 1,
        "summary": "Penalty to serve in the pit lane (the game does not say whether it is a drive-through or a stop-and-go)"
@@ -1793,7 +1793,7 @@
       "payload": {
        "inferred_from": "pit_state",
        "is_player": true,
-       "native_code": "DTSV",
+       "native_code": "drive_through_served",
        "penalty": "drive_through",
        "pending_penalties": 0
       },
@@ -1837,7 +1837,7 @@
        "infringement": "track_limits",
        "is_player": true,
        "lap": 4,
-       "native_code": "PENA",
+       "native_code": "penalty_issued",
        "penalty": "track_limits_warning",
        "summary": "Track limits: 2 penalty points; a penalty follows at 5 points",
        "track_limits_points": 2.0

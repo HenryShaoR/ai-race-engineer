@@ -278,19 +278,19 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
             f"Event: {ev_json}"
         )
     if event.type == "drs_state_changed":
-        native_code = str(event.payload.get("native_code") or "").upper()
-        if native_code in {"PMEN", "PMDI"}:
+        native_code = str(event.payload.get("native_code") or "")
+        if native_code in {"partial_straight_mode_started", "partial_straight_mode_ended"}:
             label = (
                 "Partial Straight Mode enabled (restricted active aero)"
-                if native_code == "PMEN"
+                if native_code == "partial_straight_mode_started"
                 else "Partial Straight Mode ended (full Straight Mode restored)"
             )
             return (
                 f"{header} Race control update (lap={event.lap}): {label}. "
                 f"Inform the driver briefly using Straight Mode terminology. Event: {ev_json}"
             )
-        if native_code in {"OVEN", "OVDI"}:
-            ov_state = "enabled" if native_code == "OVEN" else "disabled"
+        if native_code in {"overtake_mode_enabled", "overtake_mode_disabled"}:
+            ov_state = "enabled" if native_code == "overtake_mode_enabled" else "disabled"
             return (
                 f"{header} Race control update (lap={event.lap}): Overtake Mode {ov_state}. "
                 f"Inform the driver briefly. Event: {ev_json}"

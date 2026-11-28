@@ -5,7 +5,7 @@ from __future__ import annotations
 import struct
 from typing import Any, Callable, Mapping
 
-from racing.common.canonical import CanonicalFrame, OwnCarState
+from racing.common.canonical import CanonicalFrame, NativeCode, OwnCarState
 from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.decoders.maps.f1_25 import F125Spec
 
@@ -43,6 +43,14 @@ class F126Spec(F125Spec):
     }
     ers_deployed_field_index: int = 24
     ers_harvest_limit_field_index: int | None = 23
+
+    event_codes: dict[str, NativeCode] = {
+        **F125Spec.event_codes,
+        "PMEN": NativeCode.PARTIAL_STRAIGHT_MODE_STARTED,
+        "PMDI": NativeCode.PARTIAL_STRAIGHT_MODE_ENDED,
+        "OVEN": NativeCode.OVERTAKE_MODE_ENABLED,
+        "OVDI": NativeCode.OVERTAKE_MODE_DISABLED,
+    }
 
     packet_channels: dict[int, tuple[str, bool]] = {
         **F125Spec.packet_channels,

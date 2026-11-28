@@ -42,7 +42,7 @@ def test_rf2_stop_go_issued_at_pit_exit_and_served_when_stopped() -> None:
         dict(mPitState=2, mNumPenalties=1),
         dict(mPitState=3, mNumPenalties=0),
     ])
-    assert [e.code for e in events] == ["PENA", "SGSV"]
+    assert [e.code for e in events] == ["penalty_issued", "stop_go_served"]
     issued = events[0].payload
     assert (issued["category"], issued["is_player"], issued["pending_penalties"]) == ("penalty", True, 1)
     assert "does not say" in issued["summary"] and "penalty_seconds" not in issued
@@ -57,7 +57,7 @@ def test_lmu_time_penalty_served_during_the_stop() -> None:
         (dict(mPitState=2, mNumPenalties=1), {}),
         (dict(mPitState=4, mNumPenalties=0), {}),
     ])
-    assert [e.code for e in events] == ["PENA", "SGSV"]
+    assert [e.code for e in events] == ["penalty_issued", "stop_go_served"]
     assert events[1].payload["penalty"] == "served_while_stopped"
 
 
@@ -78,7 +78,7 @@ def test_lmu_drive_through_served_at_pit_exit() -> None:
         (dict(mPitState=2, mNumPenalties=1), {}),
         (dict(mPitState=0, mNumPenalties=0), {}),
     ])
-    assert [e.code for e in events] == ["DTSV"]
+    assert [e.code for e in events] == ["drive_through_served"]
 
 
 def test_lmu_track_limit_points_warn_on_every_step() -> None:
@@ -88,7 +88,7 @@ def test_lmu_track_limit_points_warn_on_every_step() -> None:
         ({}, dict(mTrackLimitsSteps=1)),  # cuts given back: no change
         ({}, dict(mTrackLimitsSteps=3)),  # 0.75
     ])
-    assert [(e.code, e.payload["category"]) for e in events] == [("PENA", "warning"), ("PENA", "warning")]
+    assert [(e.code, e.payload["category"]) for e in events] == [("penalty_issued", "warning"), ("penalty_issued", "warning")]
     assert events[0].payload["summary"] == "Track limits: 0.25 penalty points; a penalty follows at 5 points"
     assert events[1].payload["track_limits_points"] == 0.75
 

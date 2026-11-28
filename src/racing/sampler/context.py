@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from racing.common.canonical import CanonicalFrame, FlagType
+from racing.common.canonical import CanonicalFrame, FlagType, NativeCode
 
 _FINISH_LINE_LAP_MS_DROP = 5000
 
@@ -88,7 +88,7 @@ class ContextTracker:
                 self._chequered_game_time_s = None
             self._prune_recorded_laps_on_next_car = True
 
-        if any(ev.code == "CHQF" for ev in frame.native_events) or (
+        if any(ev.code == NativeCode.CHEQUERED_FLAG for ev in frame.native_events) or (
             frame.flags is not None and frame.flags.flag == FlagType.CHEQUERED
         ):
             if not self._chequered_seen:

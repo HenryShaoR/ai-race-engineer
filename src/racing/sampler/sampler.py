@@ -8,7 +8,7 @@ import sqlite3
 import time
 from typing import Callable, Iterable
 
-from racing.common.canonical import CanonicalFrame, Provenance, SessionType
+from racing.common.canonical import CanonicalFrame, NativeCode, Provenance, SessionType
 from racing.sampler.buffers.base import TelemetryBuffer
 from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.context import ContextTracker
@@ -126,7 +126,7 @@ class Sampler:
             except Exception:
                 logger.exception("Sink %s failed on tick ts=%.3f", type(sink).__name__, frame.timestamp_s)
 
-        if self._session_id is not None and any(ev.code == "SEND" for ev in frame.native_events):
+        if self._session_id is not None and any(ev.code == NativeCode.SESSION_ENDED for ev in frame.native_events):
             logger.info("Session ended signal (SEND) for session_id=%s", self._session_id)
             batch.add(
                 "UPDATE sessions SET ended_at = COALESCE(ended_at, ?) WHERE id = ?",
