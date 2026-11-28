@@ -132,6 +132,15 @@ PRESETS: dict[str, GamePreset] = {
         header_globs=("Support/SharedMemory/**/*.h", "Support/SharedMemory/**/*.hpp"),
         mappings=("$pcars2$",),
         roots={"$pcars2$": "SharedMemory"},
+        watch={"$pcars2$": (
+            "mVersion", "mGameState", "mSessionState", "mRaceState", "mViewedParticipantIndex",
+            "mNumParticipants", "mHighestFlagColour", "mHighestFlagReason", "mYellowFlagState",
+            "mPitMode", "mPitSchedule", "mLapInvalidated", "mLapsInEvent", "mEnforcedPitStopLap",
+            "mParticipantInfo[*].mLapsCompleted", "mParticipantInfo[*].mCurrentSector",
+            "mRaceStates[*]", "mPitModes[*]", "mPitSchedules[*]", "mHighestFlagColours[*]",
+            "mLapsInvalidated[*]",
+        )},
+        watch_clock={"$pcars2$": "mEventTimeRemaining"},
         setup_hint="Options > System > Shared Memory = 'Project CARS 2', Apply, then get on track",
     ),
 }
