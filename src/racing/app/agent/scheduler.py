@@ -142,7 +142,7 @@ class TurnScheduler:
         self._clock = clock
         self._callout_chunk_ms = max(10, int(callout_chunk_ms))
         self._callout_chunk_delay_s = max(0.0, float(callout_chunk_delay_s))
-        self._on_turn_complete = on_turn_complete
+        self.on_turn_complete = on_turn_complete
 
         self._queue: list[ScheduledTurn] = []
         self._seq: int = 0
@@ -584,8 +584,8 @@ class TurnScheduler:
                 item.seq,
                 result.cancelled if result is not None else None,
             )
-            if result is not None and self._on_turn_complete is not None:
-                self._on_turn_complete(result)
+            if result is not None and self.on_turn_complete is not None:
+                self.on_turn_complete(result)
             self._resolve_future(item.future, result)
 
     async def stop(self) -> None:

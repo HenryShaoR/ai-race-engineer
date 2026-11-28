@@ -64,6 +64,22 @@ class VoiceBackend(ABC):
         """Forget the conversation so far and continue with new tools and prompt (a new race session)."""
         return None
 
+    def set_system_prompt(self, system_prompt: str) -> None:
+        """Use ``system_prompt`` from the next turn on, keeping the conversation."""
+        return None
+
+    async def prewarm(self) -> None:
+        """Get the connection ready ahead of a turn (the driver just pressed push-to-talk)."""
+        return None
+
+    async def maybe_resync(self) -> bool:
+        """Refresh an ageing session while idle; True when it did."""
+        return False
+
+    def model_identity(self) -> tuple[str, str | None]:
+        """(provider, model) for conversation records."""
+        return self.provider_schema or type(self).__name__, None
+
     @abstractmethod
     async def driver_turn(self, audio_clip: bytes) -> Turn:
         """Process a driver push-to-talk audio clip through tools and audio output."""

@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
-from typing import Any, Callable
+from typing import Callable
 
 from racing.app.agent.audio.callouts import CalloutLibrary
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
-from racing.app.agent.audio.ptt import CapturedClip, PushToTalk
+from racing.app.agent.audio.ptt import PushToTalk
 from racing.app.agent.policy import EventAction, EventDecision, EventPolicy
 from racing.app.agent.prompt import build_system_prompt
 from racing.app.agent.scheduler import TurnScheduler
@@ -58,13 +57,13 @@ class RaceEngineerAgent:
         self._stop_requested = False
         self._recorded_turn_ids: set[int] = set()
         self._prewarm_task: asyncio.Task[None] | None = None
-        resolved_clock: Callable[[], float] = clock or getattr(harness, "_clock", None) or time.time
+        resolved_clock: Callable[[], float] = clock or harness.now
         self._clock = resolved_clock
         self.policy = policy or EventPolicy(clock=resolved_clock)
         if scheduler is not None:
             self.scheduler = scheduler
-            if self.scheduler._on_turn_complete is None:
-                self.scheduler._on_turn_complete = self._record_turn
+            if self.scheduler.on_turn_complete is None:
+                self.scheduler.on_turn_complete = self._record_turn
         else:
             self.scheduler = TurnScheduler(
                 backend=backend,
@@ -90,14 +89,8 @@ class RaceEngineerAgent:
         else:
             kind = "driver"
 
-        cfg = getattr(self.backend, "config", None)
-        if cfg is not None and hasattr(cfg, "provider") and hasattr(cfg, "model"):
-            return kind, str(cfg.provider), str(cfg.model)
-        llm_cfg = getattr(cfg, "llm", None) if cfg is not None else None
-        if llm_cfg is not None and hasattr(llm_cfg, "provider") and hasattr(llm_cfg, "model"):
-            return kind, str(llm_cfg.provider), str(llm_cfg.model)
-        provider = getattr(self.backend, "provider_schema", None) or type(self.backend).__name__
-        return kind, str(provider), None
+        provider, model = self.backend.model_identity()
+        return kind, provider, model
 
     def _record_turn(self, turn: Turn) -> None:
         ident = id(turn)
@@ -272,8 +265,7 @@ class RaceEngineerAgent:
             return
         self._active_game_id = detected
         self.system_prompt = build_system_prompt(game_id=detected)
-        if hasattr(self.backend, "_system_prompt"):
-            self.backend._system_prompt = self.system_prompt
+        self.backend.set_system_prompt(self.system_prompt)
         game_prompt = get_game_prompt(detected)
         logger.info("Detected active game '%s'; updated agent game prompt", detected)
         if self._started and game_prompt:
@@ -333,38 +325,20 @@ class RaceEngineerAgent:
         clip_queue: asyncio.Queue[bytes] = asyncio.Queue()
         audio_queue: asyncio.Queue[bytes] = asyncio.Queue()
         barge_in_event = asyncio.Event()
-        prev_on_press: Any = None
-        prev_on_release: Any = None
-        prev_on_audio: Any = None
+        remove_listener: Callable[[], None] | None = None
         ptt_started_here = False
 
         if self.ptt is not None:
-            prev_on_press = self.ptt._on_press
-            prev_on_release = self.ptt._on_release
-            prev_on_audio = self.ptt._on_audio
-
             if self.ptt.is_always_on:
-                def _on_audio(chunk: bytes) -> None:
-                    if prev_on_audio is not None:
-                        prev_on_audio(chunk)
-                    loop.call_soon_threadsafe(audio_queue.put_nowait, chunk)
-
-                self.ptt._on_audio = _on_audio
+                remove_listener = self.ptt.add_listener(
+                    on_audio=lambda chunk: loop.call_soon_threadsafe(audio_queue.put_nowait, chunk)
+                )
             else:
-                def _on_press(src: str) -> None:
-                    if prev_on_press is not None:
-                        prev_on_press(src)
-                    loop.call_soon_threadsafe(barge_in_event.set)
-
-                def _on_clip(clip: CapturedClip) -> None:
-                    if prev_on_release is not None:
-                        prev_on_release(clip)
-                    loop.call_soon_threadsafe(clip_queue.put_nowait, clip.pcm_bytes)
-
-                self.ptt._on_press = _on_press
-                self.ptt._on_release = _on_clip
-
-            if self.ptt._thread is None:
+                remove_listener = self.ptt.add_listener(
+                    on_press=lambda _src: loop.call_soon_threadsafe(barge_in_event.set),
+                    on_release=lambda clip: loop.call_soon_threadsafe(clip_queue.put_nowait, clip.pcm_bytes),
+                )
+            if not self.ptt.is_running:
                 self.ptt.start()
                 ptt_started_here = True
 
@@ -389,9 +363,8 @@ class RaceEngineerAgent:
                         dropped_clips += 1
                     logger.debug("Agent handling PTT barge-in press (discarded_clips=%d)", dropped_clips)
                     await self.scheduler.on_ptt_press()
-                    prewarm = getattr(self.backend, "prewarm_connection", None)
-                    if callable(prewarm) and (self._prewarm_task is None or self._prewarm_task.done()):
-                        self._prewarm_task = asyncio.create_task(prewarm())
+                    if self._prewarm_task is None or self._prewarm_task.done():
+                        self._prewarm_task = asyncio.create_task(self.backend.prewarm())
 
                 while not audio_queue.empty():
                     chunk = audio_queue.get_nowait()
@@ -417,14 +390,12 @@ class RaceEngineerAgent:
                 ):
                     await self.scheduler.on_ptt_release()
 
-                maybe_resync = getattr(self.backend, "maybe_resync", None)
                 if (
-                    callable(maybe_resync)
-                    and self.scheduler.active_item is None
+                    self.scheduler.active_item is None
                     and not self.scheduler.ptt_held
                     and self.scheduler.queued_count == 0
                 ):
-                    await maybe_resync()
+                    await self.backend.maybe_resync()
 
                 if deadline is not None and loop.time() >= deadline:
                     logger.info("RaceEngineerAgent duration_s=%.1fs elapsed; exiting loop.", duration_s)
@@ -434,9 +405,8 @@ class RaceEngineerAgent:
             if self.ptt is not None:
                 if ptt_started_here:
                     self.ptt.stop()
-                self.ptt._on_press = prev_on_press
-                self.ptt._on_release = prev_on_release
-                self.ptt._on_audio = prev_on_audio
+                if remove_listener is not None:
+                    remove_listener()
 
     async def __aenter__(self) -> RaceEngineerAgent:
         await self.start()

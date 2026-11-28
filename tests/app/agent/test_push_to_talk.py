@@ -442,7 +442,7 @@ class WheelMatchingAndPushToTalkTests(unittest.TestCase):
 
         # Normal press with pre-roll (100ms) + held (250ms) + tail pad (100ms) = 450ms
         streamed: list[bytes] = []
-        ptt._on_audio = streamed.append
+        remove = ptt.add_listener(on_audio=streamed.append)
         ptt.step(pcm_chunk=_pcm_ms(fmt, 100, 21))
         kb.press("F9")
         ptt.step(pcm_chunk=_pcm_ms(fmt, 50, 22))
@@ -452,7 +452,7 @@ class WheelMatchingAndPushToTalkTests(unittest.TestCase):
         ptt.step(pcm_chunk=b"")
         clock.advance(0.10)
         clip = ptt.step(pcm_chunk=_pcm_ms(fmt, 100, 24))
-        ptt._on_audio = None
+        remove()
         self.assertIsNotNone(clip)
         assert clip is not None
         self.assertAlmostEqual(clip.pre_roll_ms, 100.0, places=1)

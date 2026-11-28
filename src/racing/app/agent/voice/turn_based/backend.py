@@ -75,6 +75,12 @@ class TurnBasedBackend(VoiceBackend):
         """Latest compacted summary + live race state, if compaction has run."""
         return self._compaction_summary
 
+    def set_system_prompt(self, system_prompt: str) -> None:
+        self._system_prompt = system_prompt
+
+    def model_identity(self) -> tuple[str, str | None]:
+        return self.config.llm.provider, self.config.llm.model
+
     async def start(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
         self._tools = list(tools)
         self._system_prompt = system_prompt

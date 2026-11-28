@@ -37,6 +37,10 @@ logger = logging.getLogger("racing.app.harness")
 class Harness(ABC):
     """Narrow boundary between the harness package and the voice agent."""
 
+    def now(self) -> float:
+        """The harness's clock (data ages are measured against it)."""
+        return time.time()
+
     @abstractmethod
     def call(self, name: str, args: Mapping[str, Any] | None = None) -> ToolResult:
         """Execute a registered tool by name with JSON-compatible arguments."""
@@ -105,6 +109,9 @@ class LocalHarness(Harness):
             heartbeat_timeout_s=heartbeat_timeout_s,
             initial_cursor=initial_cursor,
         )
+
+    def now(self) -> float:
+        return self._clock()
 
     @classmethod
     def from_db(

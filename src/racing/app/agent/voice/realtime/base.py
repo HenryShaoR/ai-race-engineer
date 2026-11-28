@@ -536,7 +536,13 @@ class RealtimeBackend(VoiceBackend):
                 return False
         return False
 
-    async def prewarm_connection(self) -> None:
+    def set_system_prompt(self, system_prompt: str) -> None:
+        self._system_prompt = system_prompt
+
+    def model_identity(self) -> tuple[str, str | None]:
+        return self.config.provider, self.config.model
+
+    async def prewarm(self) -> None:
         """Reconnect in the background on PTT press if the idle session was closed by the peer."""
         if not self._started or not self._needs_reconnect():
             return
