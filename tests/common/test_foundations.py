@@ -3,20 +3,20 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import socket
 import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from racing.common.canonical import (
     CanonicalFrame,
     DriverStanding,
     EventRecord,
-    FlagType,
     FlagsState,
+    FlagType,
     FuelState,
     NativeEvent,
     OwnCarState,
@@ -41,14 +41,16 @@ from racing.common.event_types import (
 )
 from racing.common.logging import configure_logging
 from racing.devtools.record import record_shm, record_udp
-from racing.devtools.replay import inspect_recording, main as replay_cli_main, replay_recording
+from racing.devtools.replay import inspect_recording, replay_recording
+from racing.devtools.replay import main as replay_cli_main
 from racing.sampler.buffers.replay import (
-    RecordType,
     RecordingReader,
     RecordingWriter,
+    RecordType,
     ReplayBuffer,
 )
 from tests.support.fakes import FakeClock
+from tests.support.paths import REPO_ROOT
 
 
 class ConfigAndLoggingTests(unittest.TestCase):
@@ -93,7 +95,7 @@ class ConfigAndLoggingTests(unittest.TestCase):
                 load_config(toml_path)
 
     def test_example_config_matches_defaults_and_load_app_config(self) -> None:
-        example_path = Path(__file__).resolve().parents[1] / "config.example.yaml"
+        example_path = REPO_ROOT / "config.example.yaml"
         self.assertTrue(example_path.exists())
         self.assertEqual(load_config(example_path), load_config())
         self.assertEqual(CONFIG_PATH, Path("config.yaml"))

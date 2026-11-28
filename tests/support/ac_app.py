@@ -14,8 +14,9 @@ from racing.sampler.decoders.maps.ac_structs import (
 )
 from tests.support.ac import ac_graphics, ac_physics, ac_static
 from tests.support.decode import DecodeDriver
+from tests.support.paths import REPO_ROOT
 
-APP_DIR = Path(__file__).resolve().parents[2] / "integrations" / "assettocorsa" / "apps" / "python" / "AiRaceEngineer"
+APP_DIR = REPO_ROOT / "integrations" / "assettocorsa" / "apps" / "python" / "AiRaceEngineer"
 
 
 RACE = 2  # AC graphics.session

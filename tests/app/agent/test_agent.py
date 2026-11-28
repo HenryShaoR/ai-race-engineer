@@ -7,6 +7,7 @@ from collections import deque
 import json
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 import wave
 
@@ -1145,6 +1146,7 @@ class AgentV4EndToEndTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("subscriptions", text)
                 self.assertIn("Suzuka", text)
 
+    @unittest.skipUnless(sys.platform == "win32", "uses the Win32 audio and wheel device APIs")
     def test_replay_agent_cli_end_to_end(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             rec_path = Path(tmp) / "v4_replay.rec"

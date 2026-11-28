@@ -5,21 +5,23 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-from pathlib import Path
 import tempfile
 import types
-from typing import Any, AsyncIterator, Mapping, Sequence
 import unittest
+from pathlib import Path
+from typing import Any, AsyncIterator, Mapping, Sequence
 from unittest import mock
 
 from racing.app.agent import EventAction, RaceEngineerAgent
 from racing.app.agent.audio import (
     AudioFormat,
-    AudioIO,
     AudioInputStream,
+    AudioIO,
     MemoryAudioOutputStream,
 )
 from racing.app.agent.voice import (
+    STT,
+    TTS,
     FakeLLMClient,
     FakeSTT,
     FakeTTS,
@@ -32,10 +34,8 @@ from racing.app.agent.voice import (
     OpenAISTT,
     OpenAITTS,
     PiperTTS,
-    STT,
     SentenceChunker,
     StreamChunk,
-    TTS,
     TextDelta,
     ToolCall,
     Turn,
@@ -62,6 +62,7 @@ from racing.common.canonical import (
 from racing.common.config import TurnBasedConfig, load_config
 from racing.common.db import apply_migrations, connect_db
 from tests.support.fakes import FakeClock
+from tests.support.paths import REPO_ROOT
 
 
 class _FakeAudioInputStream(AudioInputStream):
@@ -1074,7 +1075,7 @@ class TurnBasedConfigAndFactoryTests(unittest.TestCase):
                     load_config(bad_path)
 
     def test_repo_config_yaml_loads_cleanly(self) -> None:
-        example_path = Path(__file__).resolve().parents[1] / "config.example.yaml"
+        example_path = REPO_ROOT / "config.example.yaml"
         cfg = load_config(example_path)
         self.assertEqual(cfg.voice.strategy, "realtime")
         self.assertIsNone(cfg.voice.providers.gemini.api_key)

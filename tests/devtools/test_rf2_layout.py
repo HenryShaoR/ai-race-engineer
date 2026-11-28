@@ -20,8 +20,9 @@ from racing.sampler.decoders.maps.rf2_structs import (
     Rf2VehicleTelemetry,
     Rf2Wheel,
 )
+from tests.support.paths import REPO_ROOT
 
-LAYOUTS = Path(__file__).resolve().parents[1] / "data" / "layouts"
+LAYOUTS = REPO_ROOT / "data" / "layouts"
 # our struct -> (LMU header record, rF2 plugin record)
 RECORDS = {
     Rf2Wheel: ("TelemWheelV01", "rF2Wheel"),

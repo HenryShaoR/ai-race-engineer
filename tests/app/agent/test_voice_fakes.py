@@ -9,6 +9,7 @@ import io
 import json
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 
 import numpy as np
@@ -246,6 +247,7 @@ class VoiceInterfacesAndFakeComponentsTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(TypeError):
                 cls()  # type: ignore[abstract]
 
+    @unittest.skipUnless(sys.platform == "win32", "uses the Win32 audio and wheel device APIs")
     def test_cli_devices_includes_audio_outputs(self) -> None:
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):

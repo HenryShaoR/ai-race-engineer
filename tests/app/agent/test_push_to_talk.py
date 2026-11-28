@@ -6,11 +6,11 @@ import ast
 import contextlib
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
-from unittest import mock
 import wave
+from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -33,9 +33,16 @@ from racing.app.agent.audio import (
     save_wav,
     vk_to_key_name,
 )
-from racing.app.agent.audio.cli import _build_parser as ptt_build_parser, main as ptt_cli
-from racing.common.config import CONFIG_PATH, PushToTalkConfig, load_config, update_ptt_config
+from racing.app.agent.audio.cli import _build_parser as ptt_build_parser
+from racing.app.agent.audio.cli import main as ptt_cli
+from racing.common.config import (
+    CONFIG_PATH,
+    PushToTalkConfig,
+    load_config,
+    update_ptt_config,
+)
 from tests.support.fakes import FakeClock
+from tests.support.paths import REPO_ROOT
 
 
 class FakeKeyboardBackend(KeyboardBackend):
@@ -773,7 +780,7 @@ class CliAndBoundaryTests(unittest.TestCase):
             self.assertEqual(load_config(cfg).voice.push_to_talk.key_binding, "F7")
 
     def test_agent_package_boundary_rule(self) -> None:
-        agent_dir = Path(__file__).resolve().parents[1] / "src" / "racing" / "app" / "agent"
+        agent_dir = REPO_ROOT / "src" / "racing" / "app" / "agent"
         for py_file in agent_dir.rglob("*.py"):
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
             for node in ast.walk(tree):

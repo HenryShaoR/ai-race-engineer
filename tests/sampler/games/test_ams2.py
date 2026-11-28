@@ -23,8 +23,9 @@ from racing.sampler.decoders.maps.ams2_structs import (
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
 from tests.support.ams2 import _events, _write_race, block, decode
+from tests.support.paths import REPO_ROOT
 
-LAYOUT = Path(__file__).resolve().parents[1] / "data" / "layouts" / "ams2_headers.json"
+LAYOUT = REPO_ROOT / "data" / "layouts" / "ams2_headers.json"
 
 
 
