@@ -36,17 +36,9 @@ def _catalog_event(
     payload: dict,
     expire_types: tuple[str, ...] = (),
 ) -> EmittedEvent:
-    spec = EVENT_CATALOG[event_type]
-    ts = native.timestamp_s
-    return EmittedEvent(
-        event_type=event_type,
-        priority=spec.priority,
-        lap=lap,
-        created_at=ts,
-        valid_until=ts + spec.default_ttl_s if spec.default_ttl_s else None,
-        dedupe_key=dedupe_key,
-        payload=payload,
-        expire_types=expire_types,
+    return EmittedEvent.from_catalog(
+        event_type, lap=lap, created_at=native.timestamp_s, dedupe_key=dedupe_key,
+        payload=payload, expire_types=expire_types,
     )
 
 

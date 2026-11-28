@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from racing.common.canonical import CanonicalFrame, DriverStanding
-from racing.common.events.catalog import EVENT_CATALOG
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 
@@ -187,18 +186,11 @@ class PitRule(EventRule):
             payload = {k: v for k, v in raw_payload.items() if v is not None}
             payload.update(neighbors)
 
-            spec = EVENT_CATALOG["pit_entry"]
             emitted.append(
-                EmittedEvent(
+                EmittedEvent.from_catalog(
                     event_type="pit_entry",
-                    priority=spec.priority,
                     lap=lap,
                     created_at=frame.timestamp_s,
-                    valid_until=(
-                        frame.timestamp_s + spec.default_ttl_s
-                        if spec.default_ttl_s is not None
-                        else None
-                    ),
                     dedupe_key=f"pit_entry:{self._stop_seq}:{lap}",
                     payload=payload,
                 )
@@ -265,18 +257,11 @@ class PitRule(EventRule):
             payload = {k: v for k, v in raw_payload.items() if v is not None}
             payload.update(neighbors)
 
-            spec = EVENT_CATALOG["pit_exit"]
             emitted.append(
-                EmittedEvent(
+                EmittedEvent.from_catalog(
                     event_type="pit_exit",
-                    priority=spec.priority,
                     lap=lap,
                     created_at=frame.timestamp_s,
-                    valid_until=(
-                        frame.timestamp_s + spec.default_ttl_s
-                        if spec.default_ttl_s is not None
-                        else None
-                    ),
                     dedupe_key=f"pit_exit:{self._stop_seq}:{lap}",
                     payload=payload,
                 )

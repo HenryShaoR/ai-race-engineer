@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from racing.common.canonical import CanonicalFrame, SessionType
-from racing.common.events.catalog import EVENT_CATALOG
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 
@@ -146,9 +145,7 @@ class FuelRule(EventRule):
         self._pending_key = None
         self._streak = 0
 
-        spec = EVENT_CATALOG["low_fuel"]
         lap = frame.own_car.current_lap if frame.own_car is not None else None
-        valid_until = frame.timestamp_s + spec.default_ttl_s if spec.default_ttl_s else None
 
         kind, tightest = candidate_key
         if kind == "tank":
@@ -177,12 +174,10 @@ class FuelRule(EventRule):
             dedupe_key = f"low_fuel:margin:{tightest}"
 
         return [
-            EmittedEvent(
+            EmittedEvent.from_catalog(
                 event_type="low_fuel",
-                priority=spec.priority,
                 lap=lap,
                 created_at=frame.timestamp_s,
-                valid_until=valid_until,
                 dedupe_key=dedupe_key,
                 payload=payload,
             )

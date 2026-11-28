@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from racing.common.canonical import CanonicalFrame
+from racing.common.events.catalog import EVENT_CATALOG, EventType
 from racing.sampler.context import FrameContext
 
 
@@ -22,6 +23,31 @@ class EmittedEvent:
     dedupe_key: str | None = None
     payload: dict[str, Any] = field(default_factory=dict)
     expire_types: tuple[str, ...] = ()
+
+    @classmethod
+    def from_catalog(
+        cls,
+        event_type: EventType,
+        *,
+        lap: int | None,
+        created_at: float,
+        dedupe_key: str | None = None,
+        payload: dict[str, Any] | None = None,
+        expire_types: tuple[str, ...] = (),
+    ) -> EmittedEvent:
+        """An event with the catalog's priority and default time to live."""
+        spec = EVENT_CATALOG[event_type]
+        ttl = spec.default_ttl_s
+        return cls(
+            event_type=event_type,
+            priority=spec.priority,
+            lap=lap,
+            created_at=created_at,
+            valid_until=created_at + ttl if ttl is not None else None,
+            dedupe_key=dedupe_key,
+            payload=dict(payload or {}),
+            expire_types=expire_types,
+        )
 
 
 class EventRule(ABC):

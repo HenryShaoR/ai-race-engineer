@@ -11,16 +11,8 @@ from racing.common.canonical import (
     NativeCode,
     SafetyCarStatus,
 )
-from racing.common.events.catalog import EVENT_CATALOG
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
-
-
-def _ttl_for(event_type: str, created_at: float) -> float | None:
-    spec = EVENT_CATALOG.get(event_type)
-    if spec is None or spec.default_ttl_s is None:
-        return None
-    return created_at + spec.default_ttl_s
 
 
 def _yellow_location_details(flags: FlagsState) -> dict[str, Any]:
@@ -194,12 +186,10 @@ class FlagRule(EventRule):
         if curr_flag in _YELLOWS:
             payload = {"flag": curr_flag.value, **_yellow_location_details(flags)}
             out.append(
-                EmittedEvent(
+                EmittedEvent.from_catalog(
                     event_type="yellow_flag",
-                    priority=EVENT_CATALOG["yellow_flag"].priority,
                     lap=lap,
                     created_at=ts,
-                    valid_until=_ttl_for("yellow_flag", ts),
                     dedupe_key=f"flag:{curr_flag.value}:{lap}",
                     payload=payload,
                 )
@@ -222,12 +212,10 @@ class FlagRule(EventRule):
                 self._race_started = True
             self._formation_seen = False
             out.append(
-                EmittedEvent(
+                EmittedEvent.from_catalog(
                     event_type="green_flag",
-                    priority=EVENT_CATALOG["green_flag"].priority,
                     lap=lap,
                     created_at=ts,
-                    valid_until=_ttl_for("green_flag", ts),
                     dedupe_key=f"flag:green:{lap}",
                     payload=payload,
                     expire_types=("yellow_flag", "red_flag") if prev_flag == FlagType.RED else ("yellow_flag",),
@@ -235,12 +223,10 @@ class FlagRule(EventRule):
             )
         elif curr_flag == FlagType.RED:
             out.append(
-                EmittedEvent(
+                EmittedEvent.from_catalog(
                     event_type="red_flag",
-                    priority=EVENT_CATALOG["red_flag"].priority,
                     lap=lap,
                     created_at=ts,
-                    valid_until=_ttl_for("red_flag", ts),
                     dedupe_key=f"flag:red:{lap}",
                     payload={"flag": "red"},
                     expire_types=("yellow_flag",),
@@ -250,24 +236,20 @@ class FlagRule(EventRule):
             self._announce_once(curr_flag, ts, lap, out)
         elif curr_flag == FlagType.CHEQUERED:
             out.append(
-                EmittedEvent(
+                EmittedEvent.from_catalog(
                     event_type="race_finished",
-                    priority=EVENT_CATALOG["race_finished"].priority,
                     lap=lap,
                     created_at=ts,
-                    valid_until=_ttl_for("race_finished", ts),
                     dedupe_key="flag:chequered",
                     payload={"flag": "chequered"},
                 )
             )
 
     def _green_event(self, ts: float, lap: int | None, payload: dict[str, Any]) -> EmittedEvent:
-        return EmittedEvent(
+        return EmittedEvent.from_catalog(
             event_type="green_flag",
-            priority=EVENT_CATALOG["green_flag"].priority,
             lap=lap,
             created_at=ts,
-            valid_until=_ttl_for("green_flag", ts),
             dedupe_key=f"flag:green:{lap}",
             payload=payload,
             expire_types=("yellow_flag",),
@@ -290,12 +272,10 @@ class FlagRule(EventRule):
         dedupe_key: str,
         payload: dict[str, Any],
     ) -> EmittedEvent:
-        return EmittedEvent(
+        return EmittedEvent.from_catalog(
             event_type=event_type,
-            priority=EVENT_CATALOG[event_type].priority,
             lap=lap,
             created_at=ts,
-            valid_until=_ttl_for(event_type, ts),
             dedupe_key=dedupe_key,
             payload=payload,
         )
@@ -328,12 +308,10 @@ class FlagRule(EventRule):
 
         if curr_sc in (SafetyCarStatus.VIRTUAL, SafetyCarStatus.FULL):
             out.append(
-                EmittedEvent(
+                EmittedEvent.from_catalog(
                     event_type="safety_car",
-                    priority=EVENT_CATALOG["safety_car"].priority,
                     lap=lap,
                     created_at=ts,
-                    valid_until=_ttl_for("safety_car", ts),
                     dedupe_key=f"sc:{curr_sc.value}:{lap}",
                     payload={"status": curr_sc.value, "active": True},
                 )
@@ -343,12 +321,10 @@ class FlagRule(EventRule):
             SafetyCarStatus.FULL,
         ):
             out.append(
-                EmittedEvent(
+                EmittedEvent.from_catalog(
                     event_type="safety_car",
-                    priority=EVENT_CATALOG["safety_car"].priority,
                     lap=lap,
                     created_at=ts,
-                    valid_until=_ttl_for("safety_car", ts),
                     dedupe_key=f"sc:ending:{lap}",
                     payload={"status": "ending", "previous": prev_sc.value, "active": False},
                     expire_types=("safety_car",),

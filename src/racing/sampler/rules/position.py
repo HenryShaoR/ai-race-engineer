@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from racing.common.canonical import CanonicalFrame, DriverStanding
-from racing.common.events.catalog import EVENT_CATALOG
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 
@@ -123,18 +122,11 @@ class PositionRule(EventRule):
         }
         payload.update(self._neighbor_context(frame, curr_pos))
 
-        spec = EVENT_CATALOG["position_changed"]
         return [
-            EmittedEvent(
+            EmittedEvent.from_catalog(
                 event_type="position_changed",
-                priority=spec.priority,
                 lap=lap,
                 created_at=frame.timestamp_s,
-                valid_until=(
-                    frame.timestamp_s + spec.default_ttl_s
-                    if spec.default_ttl_s is not None
-                    else None
-                ),
                 dedupe_key=f"pos:{previous_pos}->{curr_pos}:{lap}",
                 payload=payload,
             )

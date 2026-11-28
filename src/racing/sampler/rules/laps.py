@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from racing.common.canonical import CanonicalFrame, NativeCode, Provenance
-from racing.common.events.catalog import EVENT_CATALOG
 from racing.common.laps import build_lap_entry
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
@@ -165,18 +164,11 @@ class LapRule(EventRule):
         if ctx.is_final_lap:
             payload["is_final_lap"] = True
 
-        spec = EVENT_CATALOG["lap_completed"]
         return [
-            EmittedEvent(
+            EmittedEvent.from_catalog(
                 event_type="lap_completed",
-                priority=spec.priority,
                 lap=lap_number,
                 created_at=frame.timestamp_s,
-                valid_until=(
-                    frame.timestamp_s + spec.default_ttl_s
-                    if spec.default_ttl_s is not None
-                    else None
-                ),
                 dedupe_key=f"lap_completed:{lap_number}",
                 payload=payload,
             )
