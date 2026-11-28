@@ -79,6 +79,9 @@ class EventSink(Sink):
         self._pending_finish: EmittedEvent | None = None
         self._pending_finish_gt: float | None = None
         self._finish_emitted_gt: float | None = None
+        self._pending_finish_ts: float | None = None
+        # Set once the player crosses the line on the final lap of a race.
+        self._player_finished: bool = False
 
     def on_frame(
         self,
@@ -92,7 +95,9 @@ class EventSink(Sink):
             self._pending_lap_backfill = False
             self._pending_finish = None
             self._pending_finish_gt = None
+            self._pending_finish_ts = None
             self._finish_emitted_gt = None
+            self._player_finished = False
 
         if ctx.rewound and ctx.rewind_to_game_time_s is not None:
             logger.info(
@@ -109,6 +114,7 @@ class EventSink(Sink):
             ):
                 self._pending_finish = None
                 self._pending_finish_gt = None
+                self._pending_finish_ts = None
             if (
                 self._finish_emitted_gt is not None
                 and ctx.rewind_to_game_time_s < self._finish_emitted_gt
@@ -135,29 +141,45 @@ class EventSink(Sink):
         is_race = frame.session is not None and frame.session.session_type == SessionType.RACE
         finished_now = bool(ctx.lap_changed and ctx.is_final_lap)
         if is_race:
+            # AC/ACC raise the chequered flag on the same frame the player crosses the line, so the
+            # debounced race_finished arrives a frame after the final lap change: remember that the
+            # player already finished instead of waiting for another lap change.
+            already_finished = self._player_finished
+            if finished_now:
+                self._player_finished = True
             filtered: list[EmittedEvent] = []
             for ev in emitted:
+                if ev.event_type in ("pit_entry", "pit_exit") and already_finished:
+                    # After the flag some games teleport the car to the pit box; not a pit stop.
+                    continue
                 if ev.event_type != "race_finished":
                     filtered.append(ev)
                     continue
                 if self._finish_emitted_gt is not None:
+                    continue
+                if already_finished:
+                    self._finish_emitted_gt = frame.game_time_s
+                    filtered.append(replace(ev, payload={**ev.payload, "player_finished": True}))
                     continue
                 if not finished_now:
                     if self._pending_finish is None:
                         logger.info("Deferring race_finished until player crosses the line")
                         self._pending_finish = ev
                         self._pending_finish_gt = frame.game_time_s
+                        self._pending_finish_ts = frame.timestamp_s
                     continue
                 self._finish_emitted_gt = frame.game_time_s
                 filtered.append(ev)
             emitted = filtered
 
             if self._pending_finish is not None and self._finish_emitted_gt is None:
-                timeout_elapsed = (
-                    self._pending_finish_gt is not None
-                    and frame.game_time_s is not None
-                    and (frame.game_time_s - self._pending_finish_gt) > 240.0
-                )
+                if self._pending_finish_gt is not None and frame.game_time_s is not None:
+                    waited = frame.game_time_s - self._pending_finish_gt
+                elif self._pending_finish_ts is not None:  # games without a session clock (AC/ACC)
+                    waited = frame.timestamp_s - self._pending_finish_ts
+                else:
+                    waited = 0.0
+                timeout_elapsed = waited > 240.0
                 if finished_now or timeout_elapsed:
                     ttl = EVENT_CATALOG["race_finished"].default_ttl_s
                     valid_until = frame.timestamp_s + ttl if ttl else None
@@ -175,6 +197,7 @@ class EventSink(Sink):
                     self._finish_emitted_gt = frame.game_time_s
                     self._pending_finish = None
                     self._pending_finish_gt = None
+                    self._pending_finish_ts = None
 
         if frame.rewind is not None:
             if lap is None:

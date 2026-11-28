@@ -401,7 +401,67 @@ def _write_ac_session(path: Path) -> None:
             )
 
 
+def _write_ac_race(path: Path) -> None:
+    """2-lap race, 20 cars: iLastTime updates a frame before completedLaps, the chequered flag
+    arrives with the final lap change, then AC teleports the car to the pit box."""
+    with RecordingWriter(path, game_id="ac", transport="shm") as w:
+        seq = 0
+
+        def put(ch: str, data: bytes, ts: float) -> None:
+            nonlocal seq
+            seq += 1
+            w.write_slot(ch, data, ts, seq)
+
+        def g(i: int, **kw) -> bytes:
+            g_struct = AcGraphics.from_buffer_copy(ac_graphics(packet_id=i, session=2, **kw))
+            g_struct.numberOfLaps = 2
+            return bytes(g_struct)
+
+        put("static", ac_static(), 0.0)
+        frames = [
+            (0.0, dict(completed_laps=0, position=19)),
+            (40.0, dict(completed_laps=0, position=12, sector=1)),
+            (79.51, dict(completed_laps=0, position=12, sector=2, last_ms=66155)),  # time first
+            (79.53, dict(completed_laps=1, position=8, last_ms=66155)),
+            (79.6, dict(completed_laps=1, position=8, last_ms=66155)),
+            (110.0, dict(completed_laps=1, position=8, sector=2, last_ms=66155)),
+            (132.99, dict(completed_laps=1, position=8, sector=2, last_ms=53472)),
+            (133.00, dict(completed_laps=2, position=8, last_ms=53472, flag=5)),
+            (133.05, dict(completed_laps=2, position=8, last_ms=53472, flag=5)),
+            (133.10, dict(completed_laps=2, position=8, last_ms=53472, flag=5)),
+            (137.97, dict(completed_laps=2, position=8, last_ms=53472, flag=5, in_pit=1, in_pit_lane=1)),
+            (138.02, dict(completed_laps=2, position=8, last_ms=53472, flag=5, in_pit=1, in_pit_lane=1)),
+        ]
+        for i, (ts, kw) in enumerate(frames, start=1):
+            put("physics", ac_physics(packet_id=i, fuel_l=40.0 - i * 0.1), ts)
+            put("graphics", g(i, distance=ts * 60.0, **kw), ts)
+
+
 class AcEndToEndTests(unittest.TestCase):
+    def test_ac_race_finish_announced_and_post_race_pit_teleport_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = Path(tmp) / "ac_race.rec"
+            _write_ac_race(rec)
+            conn = connect_db(Path(tmp) / "t.db")
+            apply_migrations(conn)
+            try:
+                buf = ReplayBuffer(rec, speed=0.0)
+                Sampler(
+                    buffer=buf,
+                    decoder=default_registry().get("ac").build_decoder(),
+                    conn=conn,
+                    clock=lambda: buf.last_timestamp_s,
+                ).run_replay()
+                events = [(r[0], json.loads(r[1])) for r in conn.execute("SELECT type, payload FROM events ORDER BY id")]
+                types = [t for t, _ in events]
+                self.assertEqual(types.count("race_finished"), 1)
+                self.assertTrue(next(p for t, p in events if t == "race_finished")["player_finished"])
+                self.assertNotIn("pit_entry", types)
+                laps = conn.execute("SELECT lap_number, lap_time_ms FROM laps ORDER BY lap_number").fetchall()
+                self.assertEqual([tuple(r) for r in laps], [(1, 66155), (2, 53472)])
+            finally:
+                conn.close()
+
     def test_ac_replay_through_sampler_and_tools_degrade(self) -> None:
         self.assertEqual(default_registry().get("ac").transport, "shm")
         with tempfile.TemporaryDirectory() as tmp:
