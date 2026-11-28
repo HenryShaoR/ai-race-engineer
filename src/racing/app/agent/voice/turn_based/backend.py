@@ -11,7 +11,7 @@ from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.voice.base import Turn, VoiceBackend
 from racing.app.agent.voice.events import (
     build_race_context_snapshot,
-    event_turn_tag,
+    event_turn,
     format_proactive_event_prompt,
     is_silent_optional_turn,
     to_llm_json,
@@ -245,7 +245,7 @@ class TurnBasedBackend(VoiceBackend):
         async with self._turn_lock:
             prompt_text = format_proactive_event_prompt(event, self._harness)
             messages = self._build_messages()
-            turn = Turn(text_in=event_turn_tag(event))
+            turn = event_turn(event)
             cancel_evt = asyncio.Event()
             self._active_cancel_event = cancel_evt
             task = asyncio.create_task(

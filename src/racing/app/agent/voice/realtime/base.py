@@ -11,7 +11,7 @@ from typing import Any, Callable, Mapping
 
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
-from racing.app.agent.voice.base import Turn, VoiceBackend
+from racing.app.agent.voice.base import Turn, TurnSource, VoiceBackend
 from racing.app.agent.voice.events import (
     build_race_context_snapshot,
     compact_pit_context,
@@ -20,6 +20,7 @@ from racing.app.agent.voice.events import (
     event_turn_tag,
     format_proactive_event_prompt,
     format_silent_event_text,
+    is_optional_event,
     is_silence_only_text,
     is_silent_optional_turn,
     to_llm_json,
@@ -54,6 +55,8 @@ class _TurnAccumulator:
     tool_ms: float = 0.0
     is_explicit: bool = False
     future: asyncio.Future[Turn] | None = None
+    source: TurnSource = TurnSource.DRIVER
+    optional: bool = False
 
     def to_turn(self, now_s: float) -> Turn:
         latency: dict[str, float] = {
@@ -66,6 +69,8 @@ class _TurnAccumulator:
         text_out = "".join(self.text_out_parts).strip() or None
         audio_out = b"".join(self.audio_out_chunks) if self.audio_out_chunks else None
         return Turn(
+            source=self.source,
+            optional=self.optional,
             audio_in=self.audio_in,
             text_in=text_in,
             text_out=text_out,
@@ -629,6 +634,8 @@ class RealtimeBackend(VoiceBackend):
                 started_at=self._clock(),
                 is_explicit=True,
                 future=turn_future,
+                source=TurnSource.EVENT,
+                optional=is_optional_event(event),
             )
             self._active_turn.text_in_parts.append(event_turn_tag(event))
             self._accepting_response = True

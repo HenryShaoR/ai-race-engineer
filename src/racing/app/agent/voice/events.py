@@ -7,7 +7,7 @@ import math
 import re
 from typing import Any, Callable
 
-from racing.app.agent.voice.base import Turn
+from racing.app.agent.voice.base import Turn, TurnSource
 from racing.app.harness import EventRecord, Harness
 from racing.common.events.catalog import EventType
 from racing.common.games import is_refueling_allowed
@@ -15,13 +15,6 @@ from racing.common.laps import lap_completed_highlights
 
 _SILENCE_MARKERS = frozenset({"", "silent", "silence", "no response", "none"})
 _TAG_RE = re.compile(r"<[^>]+>")
-_OPTIONAL_EVENT_PREFIXES = (
-    "[event:lap_completed]",
-    "[event:position_changed]",
-    "[event:track_limits_warning]",
-)
-
-OPTIONAL_EVENT_PREFIXES = _OPTIONAL_EVENT_PREFIXES
 
 
 def is_track_limits_warning(event: EventRecord) -> bool:
@@ -31,6 +24,16 @@ def is_track_limits_warning(event: EventRecord) -> bool:
         and event.payload.get("category") == "warning"
         and "track_limits" in str(event.payload.get("infringement") or "")
     )
+
+
+def is_optional_event(event: EventRecord) -> bool:
+    """Events the model may answer with silence: routine laps, position changes, track-limit reminders."""
+    return event.type in (EventType.LAP_COMPLETED, EventType.POSITION_CHANGED) or is_track_limits_warning(event)
+
+
+def event_turn(event: EventRecord, **fields: Any) -> Turn:
+    """A Turn for a proactive event, tagged with its source and whether it is optional."""
+    return Turn(text_in=event_turn_tag(event), source=TurnSource.EVENT, optional=is_optional_event(event), **fields)
 
 
 def event_turn_tag(event: EventRecord) -> str:
@@ -67,7 +70,7 @@ def is_silence_only_text(text: str | None) -> bool:
 def is_silent_optional_turn(turn: Turn) -> bool:
     """Return True when an optional proactive event turn stayed silent with no audio/tools."""
     return (
-        any((turn.text_in or "").startswith(prefix) for prefix in _OPTIONAL_EVENT_PREFIXES)
+        turn.optional
         and not turn.audio_out
         and not turn.tool_calls
         and is_silence_only_text(turn.text_out)

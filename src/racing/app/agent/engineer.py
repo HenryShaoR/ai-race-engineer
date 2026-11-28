@@ -13,8 +13,7 @@ from racing.app.agent.audio.ptt import PushToTalk
 from racing.app.agent.policy import EventAction, EventDecision, EventPolicy
 from racing.app.agent.prompt import build_system_prompt
 from racing.app.agent.scheduler import TurnScheduler
-from racing.app.agent.voice.base import Turn, VoiceBackend
-from racing.app.agent.voice.events import OPTIONAL_EVENT_PREFIXES
+from racing.app.agent.voice.base import Turn, TurnSource, VoiceBackend
 from racing.app.harness import ConversationTurnRecord, EventRecord, Harness
 from racing.common.games import get_game_prompt
 
@@ -79,10 +78,9 @@ class RaceEngineerAgent:
         return self._started
 
     def _classify_turn(self, turn: Turn) -> tuple[str, str | None, str | None]:
-        text_in = turn.text_in or ""
-        if text_in.startswith("[callout:"):
+        if turn.source is TurnSource.CALLOUT:
             return "fixed_callout", "callout", None
-        if text_in.startswith("[event:"):
+        if turn.source is TurnSource.EVENT:
             kind = "proactive_event"
         elif self.ptt is not None and self.ptt.is_always_on:
             kind = "always_on"
@@ -98,7 +96,7 @@ class RaceEngineerAgent:
             return
         self._recorded_turn_ids.add(ident)
         if (
-            (turn.text_in or "").startswith(OPTIONAL_EVENT_PREFIXES)
+            turn.optional
             and not turn.audio_out
             and not turn.text_out
             and not turn.tool_calls

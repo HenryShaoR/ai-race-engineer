@@ -13,7 +13,7 @@ from typing import Callable
 from racing.app.agent.audio.callouts import CalloutLibrary
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
-from racing.app.agent.voice.base import Turn, VoiceBackend
+from racing.app.agent.voice.base import Turn, TurnSource, VoiceBackend
 from racing.app.harness import EventRecord
 
 logger = logging.getLogger("racing.app.agent.scheduler")
@@ -450,6 +450,7 @@ class TurnScheduler:
                 self._audio_io.flush_output()
                 return Turn(
                     text_in=f"[callout:{item.event.type}]",
+                    source=TurnSource.CALLOUT,
                     text_out=self._callouts.describe_event(item.event),
                     audio_out=bytes(played) or None,
                     cancelled=True,
@@ -473,6 +474,7 @@ class TurnScheduler:
                     self._audio_io.flush_output()
                     return Turn(
                         text_in=f"[callout:{item.event.type}]",
+                    source=TurnSource.CALLOUT,
                         text_out=self._callouts.describe_event(item.event),
                         audio_out=bytes(played) or None,
                         cancelled=True,
@@ -482,6 +484,7 @@ class TurnScheduler:
 
         return Turn(
             text_in=f"[callout:{item.event.type}]",
+                    source=TurnSource.CALLOUT,
             text_out=self._callouts.describe_event(item.event),
             audio_out=bytes(played) or None,
             cancelled=token.is_cancelled,

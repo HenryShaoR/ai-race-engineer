@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any, AsyncIterator, Callable, Mapping, Sequence
 
 from racing.app.agent.audio.player import AudioFrame
@@ -30,10 +31,21 @@ class ToolCall:
 StreamChunk = TextDelta | AudioFrame | ToolCall
 
 
+class TurnSource(StrEnum):
+    """What started a turn."""
+
+    DRIVER = "driver"  # push-to-talk or always-on speech
+    CALLOUT = "callout"  # a fixed pre-recorded callout
+    EVENT = "event"  # a proactive event the model speaks about
+
+
 @dataclass
 class Turn:
     """Single completed or cancelled driver/proactive voice interaction turn."""
 
+    source: TurnSource = TurnSource.DRIVER
+    # An optional proactive event (a routine lap, a position change): the model may stay silent.
+    optional: bool = False
     audio_in: bytes | None = None
     text_in: str | None = None
     text_out: str | None = None

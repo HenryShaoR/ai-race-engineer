@@ -201,8 +201,8 @@ def test_fuel_status_has_no_energy_section_for_rf2(tmp_path: Path) -> None:
 
 
 def test_track_limits_warning_is_an_optional_gentle_reminder() -> None:
-    from racing.app.agent.voice.base import Turn
     from racing.app.agent.voice.events import (
+        event_turn,
         event_turn_tag,
         format_proactive_event_prompt,
         is_silent_optional_turn,
@@ -219,13 +219,13 @@ def test_track_limits_warning_is_an_optional_gentle_reminder() -> None:
         assert event_turn_tag(ev) == "[event:track_limits_warning]"
         text = format_proactive_event_prompt(ev, None)
         assert "OPTIONAL" in text and "only the word: silent" in text and "never call it a penalty" in text
-        assert is_silent_optional_turn(Turn(text_in=event_turn_tag(ev), text_out="silent"))
+        assert is_silent_optional_turn(event_turn(ev, text_out="silent"))
     assert "0.25 penalty points" in format_proactive_event_prompt(lmu, None)
 
     # A real penalty is never optional: a "silent" reply is not swallowed.
     assert event_turn_tag(drive_through) == "[event:penalty_issued]"
     assert "OPTIONAL" not in format_proactive_event_prompt(drive_through, None)
-    assert not is_silent_optional_turn(Turn(text_in=event_turn_tag(drive_through), text_out="silent"))
+    assert not is_silent_optional_turn(event_turn(drive_through, text_out="silent"))
 
 
 def test_unknown_f1_version_gets_the_f1_rules_and_prompt() -> None:
