@@ -762,6 +762,36 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b"".join(f.pcm_bytes for f in frames), raw_pcm)
         await tts.aclose()
 
+    async def test_openai_llm_reasoning_effort_none_for_newer_models_with_tools(self) -> None:
+        tools = [{"type": "function", "function": {"name": "get_fuel_status", "parameters": {"type": "object"}}}]
+        msgs = [{"role": "user", "content": "fuel?"}]
+        ok_sse = [b'data: {"choices":[{"delta":{"content":"All good."}}]}\n\n', b"data: [DONE]\n\n"]
+
+        # gpt-5.6+ sends reasoning_effort="none" upfront when tools are provided
+        sess_56 = _FakeHttpSession([_FakeHttpResponse(chunks=ok_sse)])
+        llm_56 = OpenAILLMClient(api_key="sk-test", model="gpt-5.6-luna", session_factory=lambda: sess_56)
+        chunks_56 = [c async for c in llm_56.stream(msgs, tools)]
+        self.assertEqual(chunks_56, [TextDelta("All good.")])
+        self.assertEqual(sess_56.calls[0]["json"].get("reasoning_effort"), "none")
+        await llm_56.aclose()
+
+        # gpt-5.2 omits reasoning_effort by default, but retries with "none" if API demands it
+        err_body = (
+            '{"error":{"message":"Function tools with reasoning_effort are not supported '
+            'in /v1/chat/completions. To use function tools, use /v1/responses or set '
+            'reasoning_effort to \'none\'.","param":"reasoning_effort"}}'
+        )
+        sess_retry = _FakeHttpSession([
+            _FakeHttpResponse(status=400, text_data=err_body),
+            _FakeHttpResponse(chunks=ok_sse),
+        ])
+        llm_52 = OpenAILLMClient(api_key="sk-test", model="gpt-5.2", session_factory=lambda: sess_retry)
+        chunks_52 = [c async for c in llm_52.stream(msgs, tools)]
+        self.assertEqual(chunks_52, [TextDelta("All good.")])
+        self.assertNotIn("reasoning_effort", sess_retry.calls[0]["json"])
+        self.assertEqual(sess_retry.calls[1]["json"].get("reasoning_effort"), "none")
+        await llm_52.aclose()
+
     async def test_gemini_stt_llm_and_tts(self) -> None:
         pcm_in = synthesize_tone_pcm(40, sample_rate_hz=16000)
         stt_sess = _FakeHttpSession(

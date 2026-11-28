@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any, AsyncIterator, Mapping, Sequence
 
 from racing.app.agent.voice.base import LLMClient, StreamChunk, TextDelta, ToolCall
@@ -18,6 +19,17 @@ logger = logging.getLogger("racing.app.agent.voice.turn_based.llm")
 
 DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+_GPT_VERSION_RE = re.compile(r"^gpt-(\d+)(?:\.(\d+))?")
+
+
+def _needs_reasoning_effort_none(model: str) -> bool:
+    """Return True for OpenAI GPT-5.6+ models that require reasoning_effort='none' with tools."""
+    match = _GPT_VERSION_RE.match(model.strip().lower())
+    if not match:
+        return False
+    major = int(match.group(1))
+    minor = int(match.group(2) or 0)
+    return (major, minor) >= (5, 6)
 
 
 class GeminiLLMClient(BaseAiohttpClient, LLMClient):
@@ -216,6 +228,7 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
         self.max_output_tokens = max_output_tokens
         self.base_url = (base_url or DEFAULT_OPENAI_BASE_URL).rstrip("/")
         self.endpoint = endpoint
+        self._force_reasoning_effort_none = _needs_reasoning_effort_none(model)
 
     def _url(self) -> str:
         return self.endpoint or f"{self.base_url}/chat/completions"
@@ -272,6 +285,8 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
         }
         if tools:
             payload["tools"] = [dict(t) for t in tools]
+            if self._force_reasoning_effort_none:
+                payload["reasoning_effort"] = "none"
         if self.temperature is not None:
             payload["temperature"] = self.temperature
         if self.max_output_tokens is not None:
@@ -301,44 +316,56 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
             return out
 
         session = await self._get_session()
-        async with session.post(self._url(), json=payload, headers=headers) as resp:
-            if resp.status >= 400:
-                err_text = await resp.text()
-                raise RuntimeError(f"OpenAI LLM error ({resp.status}): {err_text}")
-            async for raw_data in iter_sse_data(resp.content):
-                if not raw_data:
-                    continue
-                if raw_data == "[DONE]":
-                    break
-                event = json.loads(raw_data)
-                if "error" in event:
-                    raise RuntimeError(f"OpenAI LLM stream error: {event['error']}")
-                choices = event.get("choices") or []
-                if not choices:
-                    continue
-                choice = choices[0]
-                delta = choice.get("delta") or {}
-                content = delta.get("content")
-                if content:
-                    yield TextDelta(text=str(content))
+        while True:
+            async with session.post(self._url(), json=payload, headers=headers) as resp:
+                if resp.status >= 400:
+                    err_text = await resp.text()
+                    if (
+                        resp.status == 400
+                        and tools
+                        and "reasoning_effort" not in payload
+                        and "reasoning_effort" in err_text
+                        and "none" in err_text
+                    ):
+                        self._force_reasoning_effort_none = True
+                        payload = {**payload, "reasoning_effort": "none"}
+                        continue
+                    raise RuntimeError(f"OpenAI LLM error ({resp.status}): {err_text}")
+                async for raw_data in iter_sse_data(resp.content):
+                    if not raw_data:
+                        continue
+                    if raw_data == "[DONE]":
+                        break
+                    event = json.loads(raw_data)
+                    if "error" in event:
+                        raise RuntimeError(f"OpenAI LLM stream error: {event['error']}")
+                    choices = event.get("choices") or []
+                    if not choices:
+                        continue
+                    choice = choices[0]
+                    delta = choice.get("delta") or {}
+                    content = delta.get("content")
+                    if content:
+                        yield TextDelta(text=str(content))
 
-                for tc_delta in delta.get("tool_calls") or ():
-                    idx = int(tc_delta.get("index", 0))
-                    entry = pending_calls.setdefault(
-                        idx, {"id": "", "name": "", "arg_parts": []}
-                    )
-                    if tc_delta.get("id"):
-                        entry["id"] = str(tc_delta["id"])
-                    fn = tc_delta.get("function") or {}
-                    if fn.get("name"):
-                        entry["name"] += str(fn["name"])
-                    if fn.get("arguments"):
-                        entry["arg_parts"].append(str(fn["arguments"]))
+                    for tc_delta in delta.get("tool_calls") or ():
+                        idx = int(tc_delta.get("index", 0))
+                        entry = pending_calls.setdefault(
+                            idx, {"id": "", "name": "", "arg_parts": []}
+                        )
+                        if tc_delta.get("id"):
+                            entry["id"] = str(tc_delta["id"])
+                        fn = tc_delta.get("function") or {}
+                        if fn.get("name"):
+                            entry["name"] += str(fn["name"])
+                        if fn.get("arguments"):
+                            entry["arg_parts"].append(str(fn["arguments"]))
 
-                if choice.get("finish_reason") == "tool_calls" and pending_calls:
-                    emitted_calls = True
-                    for tc in _flush_calls():
-                        yield tc
+                    if choice.get("finish_reason") == "tool_calls" and pending_calls:
+                        emitted_calls = True
+                        for tc in _flush_calls():
+                            yield tc
+                break
 
         if pending_calls and not emitted_calls:
             for tc in _flush_calls():
