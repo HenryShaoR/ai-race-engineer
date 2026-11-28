@@ -15,6 +15,7 @@ from racing.sampler.buffers.udp import UdpBuffer
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.maps.ac import AC_SPEC, AcSpec
 from racing.sampler.decoders.maps.acc import ACC_SPEC, AccSpec
+from racing.sampler.decoders.maps.ams2 import AMS2_SPEC
 from racing.sampler.decoders.maps.lmu import LmuSpec
 from racing.sampler.decoders.maps.rf2 import RF2_SPEC, Rf2FamilySpec
 from racing.sampler.decoders.maps.f1 import (
@@ -64,7 +65,7 @@ class GameRegistry:
 
 
 def default_registry() -> GameRegistry:
-    """Build the default GameRegistry: F1 over UDP; AC, ACC, rF2 and LMU over shared memory."""
+    """Build the default GameRegistry: F1 over UDP; AC, ACC, rF2, LMU and AMS2 over shared memory."""
     registry = GameRegistry()
     for game_id, decoder_fn in (
         ("f1", F1AutoDecoder),
@@ -86,6 +87,12 @@ def default_registry() -> GameRegistry:
     registry.register(acc_profile(ACC_SPEC))
     registry.register(rf2_profile(RF2_SPEC))
     registry.register(lmu_profile())
+    registry.register(GameProfile(
+        game_id=AMS2_SPEC.game_id,
+        build_decoder=AMS2_SPEC.build_decoder,
+        build_live_buffer=lambda cfg: ShmBuffer(AMS2_SPEC.block_specs(), stall_s=cfg.shm_stall_s),
+        transport="shm",
+    ))
     return registry
 
 

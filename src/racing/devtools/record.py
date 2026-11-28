@@ -185,6 +185,9 @@ _VERSION_BLOCK_NAMES = frozenset(SHM_GAME_BLOCKS["rf2"].values())
 # Le Mans Ultimate's built-in export: one block, no counter; the game's lock mapping
 # {LONG waiters; LONG busy} shows when a write is in progress (read only, never taken).
 SHM_GAME_BLOCKS["lmu"] = {"data": "LMU_Data"}
+# Automobilista 2: one block (Project CARS 2 layout) with a seqlock at mSequenceNumber.
+SHM_GAME_BLOCKS["ams2"] = {"data": "$pcars2$"}
+_SEQLOCK_NAMES = {"$pcars2$": 7320}
 _GUARDS = {"LMU_Data": ("LMU_SharedMemoryLockData", 4)}
 
 
@@ -331,7 +334,7 @@ def record_shm(
                             begin, end = struct.unpack_from("<II", payload, 0)
                             if begin != end:
                                 continue  # the plugin is mid-write: take the next copy
-                        seq_offset = _SEQLOCK_CHANNELS.get(channel)
+                        seq_offset = _SEQLOCK_CHANNELS.get(channel, _SEQLOCK_NAMES.get(os_name))
                         if seq_offset is not None and len(payload) >= seq_offset + 4:
                             if struct.unpack_from("<i", payload, seq_offset)[0] % 2:
                                 continue  # the app is mid-write: take the next copy
@@ -463,7 +466,7 @@ def _build_parser() -> argparse.ArgumentParser:
     udp_parser.add_argument("-o", "--output", required=True, type=Path, help="Output .rec file")
 
     shm_parser = subparsers.add_parser("shm", help="Record Windows shared-memory blocks")
-    shm_parser.add_argument("--game", default="acc", help="Game identifier: ac, acc, rf2 or lmu (default: acc)")
+    shm_parser.add_argument("--game", default="acc", help="Game identifier: ac, acc, rf2, lmu or ams2 (default: acc)")
     shm_parser.add_argument(
         "--block",
         dest="blocks",
@@ -499,7 +502,7 @@ def _build_parser() -> argparse.ArgumentParser:
     acc_parser.add_argument("-o", "--output", required=True, type=Path, help="Output .rec file")
 
     probe_parser = subparsers.add_parser("probe", help="Print size/version info for the game's shm blocks")
-    probe_parser.add_argument("--game", default="acc", help="Game identifier: ac, acc, rf2 or lmu")
+    probe_parser.add_argument("--game", default="acc", help="Game identifier: ac, acc, rf2, lmu or ams2")
     probe_parser.add_argument(
         "--no-broadcast", action="store_true", help="ACC: skip the UDP broadcasting check"
     )
@@ -529,6 +532,10 @@ def _rf2_family_sizes(game: str) -> dict[str, int]:
         return {"telemetry": RF2_PLUGIN_LAYOUT.telemetry_size, "scoring": RF2_PLUGIN_LAYOUT.scoring_size}
     if game == "lmu":
         return {"data": LMU_BUILTIN_LAYOUT.scoring_size}
+    if game == "ams2":
+        from racing.sampler.decoders.maps.ams2_structs import SHARED_MEMORY_SIZE
+
+        return {"data": SHARED_MEMORY_SIZE}
     return {}
 
 

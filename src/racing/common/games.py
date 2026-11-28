@@ -147,6 +147,17 @@ GAMES: dict[str, GameRules] = {
             "safety car." + _RF2_FAMILY_PENALTIES
         ),
     ),
+    "ams2": GameRules(
+        game_id="ams2",
+        prompt=(
+            "Game-specific context (Automobilista 2): cars range from karts and historic single-"
+            "seaters to GT and prototypes, so use neutral racing terminology. Refuelling is "
+            "allowed during pit stops. Penalties name their kind (drive-through or stop-and-go). "
+            "There are no per-sector flags: yellow and double yellow are what the driver is "
+            "shown, and full-course cautions are reported as a safety car. Rival gaps are "
+            "estimated from track position, so treat small gaps as approximate."
+        ),
+    ),
 }
 
 
