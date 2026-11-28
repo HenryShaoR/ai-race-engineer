@@ -2,7 +2,7 @@
 
 Both games publish ``Local\\acpmf_physics``, ``Local\\acpmf_graphics`` and ``Local\\acpmf_static``
 with 4-byte packing. Layouts follow the published SDK headers and are verified against recorded
-fixtures (tests/fixtures/ac_lap.rec: AC 1.16.4 / sm 1.7, acc_lap2.rec: ACC 1.7 / sm 1.9).
+fixtures.
 
 "ACC extends AC" holds where ACC's block is a prefix-compatible superset of AC's:
 - physics: ACC appends fields after AC's layout -> ``AccPhysics(AcPhysics)``.
