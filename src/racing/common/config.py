@@ -164,6 +164,7 @@ class TurnBasedLLMConfig:
     model: str = DEFAULT_TURN_BASED_LLM_MODEL
     accepts_audio: bool = False
     emits_audio: bool = False
+    voice: str | None = None
     temperature: float | None = None
     max_output_tokens: int | None = None
     endpoint: str | None = None
@@ -454,6 +455,7 @@ def load_config(path: Path | str | None = None) -> AppConfig:
         model=tb_llm_model,
         accepts_audio=bool(llm_data.get("accepts_audio", False)),
         emits_audio=bool(llm_data.get("emits_audio", False)),
+        voice=_optional_str(llm_data.get("voice")),
         temperature=_optional_float(llm_data.get("temperature")),
         max_output_tokens=_optional_int(llm_data.get("max_output_tokens")),
         endpoint=_optional_str(llm_data.get("endpoint")),

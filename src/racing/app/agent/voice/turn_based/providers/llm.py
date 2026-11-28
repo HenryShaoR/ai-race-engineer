@@ -1,4 +1,4 @@
-"""Concrete Level 1 & Level 2 streaming LLMClient providers (Gemini and OpenAI via aiohttp)."""
+"""Concrete Level 1, 2 & 3 streaming LLMClient providers (Gemini and OpenAI via aiohttp)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import logging
 import re
 from typing import Any, AsyncIterator, Mapping, Sequence
 
+from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import LLMClient, StreamChunk, TextDelta, ToolCall
 from racing.app.agent.voice.gemini_schema import sanitize_gemini_function_declarations
 from racing.app.agent.voice.turn_based.providers.http import (
@@ -222,11 +223,12 @@ class GeminiLLMClient(BaseAiohttpClient, LLMClient):
 
 
 class OpenAILLMClient(BaseAiohttpClient, LLMClient):
-    """Streaming OpenAI Chat Completions LLMClient (Level 1 text & Level 2 audio-in + tools)."""
+    """Streaming OpenAI Chat Completions LLMClient (Level 1 text, Level 2 audio-in, Level 3 audio-out)."""
 
     provider_schema: str = "openai"
     accepts_audio: bool = False
     emits_audio: bool = False
+    output_sample_rate_hz: int = 24000
 
     def __init__(
         self,
@@ -234,6 +236,8 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
         api_key: str | None,
         model: str = "gpt-4o-mini",
         accepts_audio: bool = False,
+        emits_audio: bool = False,
+        voice: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
         base_url: str | None = None,
@@ -245,6 +249,8 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
         self.api_key = api_key
         self.model = model
         self.accepts_audio = bool(accepts_audio)
+        self.emits_audio = bool(emits_audio)
+        self.voice = voice or "alloy"
         self.temperature = temperature
         self.max_output_tokens = max_output_tokens
         self.base_url = (base_url or DEFAULT_OPENAI_BASE_URL).rstrip("/")
@@ -325,7 +331,10 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
             "messages": self._convert_messages(messages),
             "stream": True,
         }
-        if self.accepts_audio and not self.emits_audio:
+        if self.emits_audio:
+            payload["modalities"] = ["text", "audio"]
+            payload["audio"] = {"voice": self.voice, "format": "pcm16"}
+        elif self.accepts_audio:
             payload["modalities"] = ["text"]
         if tools:
             payload["tools"] = [dict(t) for t in tools]
@@ -375,6 +384,7 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
                         payload = {**payload, "reasoning_effort": "none"}
                         continue
                     raise RuntimeError(f"OpenAI LLM error ({resp.status}): {err_text}")
+                pcm_remainder = b""
                 async for raw_data in iter_sse_data(resp.content):
                     if not raw_data:
                         continue
@@ -391,6 +401,23 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
                     content = delta.get("content")
                     if content:
                         yield TextDelta(text=str(content))
+
+                    audio_delta = delta.get("audio")
+                    if isinstance(audio_delta, dict):
+                        transcript = audio_delta.get("transcript")
+                        if transcript:
+                            yield TextDelta(text=str(transcript))
+                        b64_data = audio_delta.get("data")
+                        if b64_data:
+                            buf = pcm_remainder + base64.b64decode(str(b64_data))
+                            usable = len(buf) - (len(buf) % 2)
+                            pcm_remainder = buf[usable:]
+                            if usable > 0:
+                                yield AudioFrame(
+                                    pcm_bytes=buf[:usable],
+                                    sample_rate_hz=self.output_sample_rate_hz,
+                                    channels=1,
+                                )
 
                     for tc_delta in delta.get("tool_calls") or ():
                         idx = int(tc_delta.get("index", 0))

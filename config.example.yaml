@@ -92,6 +92,7 @@ voice:
       model: gemini-3.8-flash
       accepts_audio: false
       emits_audio: false
+      voice: null
       temperature: null
       max_output_tokens: null
       endpoint: null

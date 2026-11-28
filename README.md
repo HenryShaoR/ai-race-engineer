@@ -124,6 +124,11 @@ voice:
     # stt: null
     # history_stt: { provider: gemini, model: gemini-3.5-transcribe }
     # llm: { provider: gemini, model: gemini-3.8-flash-lite, accepts_audio: true, emits_audio: false }
+    # Or Level 3 (Audio-in, Audio-out OpenAI LLM, skipping both STT and TTS):
+    # stt: null
+    # history_stt: { provider: gemini, model: gemini-3.5-transcribe }
+    # llm: { provider: openai, model: gpt-audio-1.5, accepts_audio: true, emits_audio: true, voice: alloy }
+    # tts: null
 ```
 
 ### Supported Realtime / Live Models (`voice.realtime.model`)

@@ -1176,7 +1176,9 @@ class Level2AudioInTests(unittest.IsolatedAsyncioTestCase):
                 assert isinstance(backend_oai, TurnBasedBackend)
                 self.assertTrue(backend_oai.pipeline.llm.accepts_audio)
 
-                # Level 3 emits_audio=true fails fast cleanly
+                # Gemini with emits_audio=true fails fast cleanly
+                cfg.voice.turn_based.llm.provider = "gemini"
+                cfg.voice.turn_based.llm.model = "gemini-3.8-flash-lite"
                 cfg.voice.turn_based.llm.emits_audio = True
                 with self.assertRaises(ValueError):
                     build_voice_backend(cfg, harness=harness, audio_io=audio_io)
@@ -1244,6 +1246,238 @@ class Level2AudioInTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(t3.text_out, "Two laps of fuel margin.")
                 req3_roles = [m["role"] for m in llm.requests[2][0]]
                 self.assertEqual(req3_roles, ["system", "user", "assistant", "user"])
+
+
+class Level3AudioOutTests(unittest.IsolatedAsyncioTestCase):
+    async def test_openai_level3_audio_in_audio_out_tool_loop_and_transcript_history(self) -> None:
+        clock = _FakeClock(500.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "openai_l3.db"
+            _seed_v5_race_db(db_path, now_s=clock.now)
+            out_stream = MemoryAudioOutputStream(AudioFormat(sample_rate_hz=24000, channels=1))
+            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+
+            pcm_r1_24k = synthesize_tone_pcm(60, sample_rate_hz=24000, freq_hz=440.0)
+            # Split across odd byte boundary to verify PCM16 carryover alignment
+            b64_part1 = base64.b64encode(pcm_r1_24k[:15]).decode("ascii")
+            b64_part2 = base64.b64encode(pcm_r1_24k[15:]).decode("ascii")
+            pcm_r2_24k = synthesize_tone_pcm(40, sample_rate_hz=24000, freq_hz=660.0)
+            b64_t2 = base64.b64encode(pcm_r2_24k).decode("ascii")
+
+            llm_sess = _FakeHttpSession(
+                [
+                    _FakeHttpResponse(
+                        chunks=[
+                            b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c_l3_1","function":{"name":"get_fuel_status","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+                            b"data: [DONE]\n\n",
+                        ]
+                    ),
+                    _FakeHttpResponse(
+                        chunks=[
+                            f'data: {{"choices":[{{"delta":{{"audio":{{"id":"aud_1","data":"{b64_part1}","transcript":"18.5 laps "}}}}}}]}}\n\n'.encode("utf-8"),
+                            f'data: {{"choices":[{{"delta":{{"audio":{{"data":"{b64_part2}","transcript":"of fuel left."}}}}}}]}}\n\n'.encode("utf-8"),
+                            b"data: [DONE]\n\n",
+                        ]
+                    ),
+                    _FakeHttpResponse(
+                        chunks=[
+                            f'data: {{"choices":[{{"delta":{{"audio":{{"id":"aud_2","data":"{b64_t2}","transcript":"Tyres look good."}}}}}}]}}\n\n'.encode("utf-8"),
+                            b"data: [DONE]\n\n",
+                        ]
+                    ),
+                ]
+            )
+            llm = OpenAILLMClient(
+                api_key="sk-key",
+                model="gpt-audio-1.5",
+                accepts_audio=True,
+                emits_audio=True,
+                voice="cedar",
+                session_factory=lambda: llm_sess,
+            )
+            with LocalHarness.from_db(db_path, clock=clock) as harness:
+                pipeline = VoicePipeline(
+                    stt=None,
+                    llm=llm,
+                    tts=None,
+                    history_stt=FakeSTT(["fuel check", "tyre check"]),
+                    audio_io=audio_io,
+                    harness=harness,
+                )
+                backend = TurnBasedBackend(pipeline, harness, audio_io, clock=clock)
+                await backend.start(harness.list_tools("openai"), "Radio prompt.")
+
+                t1 = await backend.driver_turn(synthesize_tone_pcm(40))
+                self.assertEqual(t1.text_in, "fuel check")
+                self.assertEqual(t1.text_out, "18.5 laps of fuel left.")
+                self.assertEqual(t1.audio_out, pcm_r1_24k)
+                self.assertEqual(out_stream.all_bytes(), pcm_r1_24k)
+                self.assertIn("first_audio_ms", t1.latency_ms)
+
+                payload1 = llm_sess.calls[0]["json"]
+                self.assertEqual(payload1["modalities"], ["text", "audio"])
+                self.assertEqual(payload1["audio"], {"voice": "cedar", "format": "pcm16"})
+                self.assertEqual(payload1["messages"][1]["content"][0]["type"], "input_audio")
+
+                # Turn 2 uses transcript-only assistant history (no audio bytes/ids)
+                t2 = await backend.driver_turn(synthesize_tone_pcm(40))
+                self.assertEqual(t2.text_out, "Tyres look good.")
+                self.assertEqual(t2.audio_out, pcm_r2_24k)
+                payload3 = llm_sess.calls[2]["json"]
+                self.assertEqual(
+                    payload3["messages"][1],
+                    {"role": "user", "content": "fuel check"},
+                )
+                self.assertEqual(
+                    payload3["messages"][2],
+                    {"role": "assistant", "content": "18.5 laps of fuel left."},
+                )
+                await backend.stop()
+
+    async def test_level3_proactive_event_and_cancellation(self) -> None:
+        clock = _FakeClock(550.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "l3_events_cancel.db"
+            _seed_v5_race_db(db_path, now_s=clock.now)
+            out_stream = MemoryAudioOutputStream(AudioFormat(sample_rate_hz=24000, channels=1))
+            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+
+            pcm_ev = synthesize_tone_pcm(40, sample_rate_hz=24000, freq_hz=520.0)
+            b64_ev = base64.b64encode(pcm_ev).decode("ascii")
+            llm_sess = _FakeHttpSession(
+                [
+                    _FakeHttpResponse(
+                        chunks=[
+                            f'data: {{"choices":[{{"delta":{{"audio":{{"data":"{b64_ev}","transcript":"Five second penalty."}}}}}}]}}\n\n'.encode("utf-8"),
+                            b"data: [DONE]\n\n",
+                        ]
+                    )
+                ]
+            )
+            llm = OpenAILLMClient(
+                api_key="sk-key",
+                model="gpt-audio-1.5",
+                accepts_audio=True,
+                emits_audio=True,
+                session_factory=lambda: llm_sess,
+            )
+            with LocalHarness.from_db(db_path, clock=clock) as harness:
+                pipeline = VoicePipeline(
+                    stt=None,
+                    llm=llm,
+                    tts=None,
+                    audio_io=audio_io,
+                    harness=harness,
+                )
+                backend = TurnBasedBackend(pipeline, harness, audio_io, clock=clock)
+                await backend.start([], "Radio prompt.")
+
+                ev_turn = await backend.event_turn(
+                    EventRecord(
+                        id=20,
+                        session_id=1,
+                        type="penalty_issued",
+                        priority=1,
+                        lap=12,
+                        created_at=clock.now,
+                        valid_until=clock.now + 30.0,
+                        payload={"seconds": 5},
+                    ),
+                    respond=True,
+                )
+                assert ev_turn is not None
+                self.assertEqual(ev_turn.text_out, "Five second penalty.")
+                self.assertEqual(ev_turn.audio_out, pcm_ev)
+                self.assertEqual(out_stream.all_bytes(), pcm_ev)
+                await backend.stop()
+
+            # Cancellation mid-stream flushes audio output
+            class _SlowAudioOutLLM(LLMClient):
+                accepts_audio = True
+                emits_audio = True
+
+                async def stream(
+                    self,
+                    messages: Sequence[Mapping[str, Any]],
+                    tools: Sequence[Mapping[str, Any]],
+                ) -> AsyncIterator[StreamChunk]:
+                    yield AudioFrame(pcm_bytes=pcm_ev, sample_rate_hz=24000)
+                    yield TextDelta("Starting ")
+                    await asyncio.sleep(5.0)
+                    yield TextDelta("never.")
+
+            out_cancel = MemoryAudioOutputStream(AudioFormat(sample_rate_hz=24000, channels=1))
+            audio_cancel = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_cancel)
+            with LocalHarness.from_db(db_path, clock=clock) as harness:
+                p_cancel = VoicePipeline(
+                    stt=None,
+                    llm=_SlowAudioOutLLM(),
+                    tts=None,
+                    audio_io=audio_cancel,
+                    harness=harness,
+                )
+                cancel_evt = asyncio.Event()
+
+                async def _cancel_soon() -> None:
+                    await asyncio.sleep(0.03)
+                    cancel_evt.set()
+
+                c_task = asyncio.create_task(_cancel_soon())
+                cancelled_turn = await asyncio.wait_for(
+                    p_cancel.run_turn(
+                        Turn(audio_in=synthesize_tone_pcm(40)),
+                        messages=[{"role": "system", "content": "sys"}],
+                        tools=[],
+                        cancel_event=cancel_evt,
+                    ),
+                    timeout=1.0,
+                )
+                await c_task
+                self.assertTrue(cancelled_turn.cancelled)
+                self.assertGreaterEqual(out_cancel.flush_count, 1)
+
+    async def test_level3_config_factory_wiring_and_logging(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cfg_path = tmp_path / "l3.yaml"
+            cfg_path.write_text(
+                "voice:\n"
+                "  strategy: turn_based\n"
+                "  providers:\n"
+                "    gemini: { api_key: gm-key }\n"
+                "    openai: { api_key: sk-key }\n"
+                "  turn_based:\n"
+                "    stt: { provider: gemini, model: gemini-3.5-transcribe }\n"
+                "    history_stt: { provider: gemini, model: gemini-3.5-transcribe }\n"
+                "    llm: { provider: openai, model: gpt-audio-1.5, accepts_audio: true, emits_audio: true, voice: cedar }\n"
+                "    tts: { provider: gemini, model: gemini-3.8-flash-lite-tts }\n",
+                encoding="utf-8",
+            )
+            cfg = load_config(cfg_path)
+            self.assertEqual(cfg.voice.turn_based.llm.voice, "cedar")
+            mode, desc = _describe_voice_backend(cfg, fake=False)
+            self.assertEqual(mode, "turn_based")
+            self.assertIn("level=3", desc)
+            self.assertIn("stt=skipped(audio-in)", desc)
+            self.assertIn("tts=skipped(audio-out)", desc)
+            self.assertIn("gpt-audio-1.5(voice=cedar)", desc)
+
+            audio_io = AudioIO(
+                cfg.voice.audio,
+                input_stream=_FakeAudioInputStream(),
+                output_stream=MemoryAudioOutputStream(),
+            )
+            with LocalHarness.from_db(tmp_path / "empty.db") as harness:
+                backend = build_voice_backend(cfg, harness=harness, audio_io=audio_io)
+                assert isinstance(backend, TurnBasedBackend)
+                self.assertIsNone(backend.pipeline.stt)
+                self.assertIsNone(backend.pipeline.tts)
+                self.assertIsInstance(backend.pipeline.history_stt, GeminiSTT)
+                self.assertIsInstance(backend.pipeline.llm, OpenAILLMClient)
+                assert isinstance(backend.pipeline.llm, OpenAILLMClient)
+                self.assertTrue(backend.pipeline.llm.accepts_audio)
+                self.assertTrue(backend.pipeline.llm.emits_audio)
+                self.assertEqual(backend.pipeline.llm.voice, "cedar")
 
 
 if __name__ == "__main__":

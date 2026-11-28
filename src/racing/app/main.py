@@ -329,12 +329,19 @@ def _describe_voice_backend(cfg: Any, *, fake: bool) -> tuple[str, str]:
             if tb.llm.accepts_audio
             else (tb.stt.provider if tb.stt is not None else "none")
         )
-        tts_desc = tb.tts.provider if tb.tts is not None else "none"
+        tts_desc = (
+            "skipped(audio-out)"
+            if tb.llm.emits_audio
+            else (tb.tts.provider if tb.tts is not None else "none")
+        )
         parts = [f"level={level}", f"stt={stt_desc}"]
         if tb.history_stt is not None or level >= 2:
             hist_desc = tb.history_stt.provider if tb.history_stt is not None else "none"
             parts.append(f"history_stt={hist_desc}")
-        parts.append(f"llm={tb.llm.provider}/{tb.llm.model}")
+        llm_desc = f"{tb.llm.provider}/{tb.llm.model}"
+        if tb.llm.emits_audio and tb.llm.voice:
+            llm_desc = f"{llm_desc}(voice={tb.llm.voice})"
+        parts.append(f"llm={llm_desc}")
         parts.append(f"tts={tts_desc}")
         return "turn_based", ", ".join(parts)
     return "realtime", f"{cfg.voice.realtime.provider}/{cfg.voice.realtime.model}"

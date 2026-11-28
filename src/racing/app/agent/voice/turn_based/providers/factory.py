@@ -75,14 +75,14 @@ def _build_llm(
     session_factory: SessionFactory | None = None,
 ) -> LLMClient:
     llm_cfg = config.voice.turn_based.llm
-    if llm_cfg.emits_audio:
-        raise ValueError(
-            "Level 3 audio-out concrete LLM clients are not yet implemented; "
-            "set voice.turn_based.llm.emits_audio to false"
-        )
     provider = llm_cfg.provider.strip().lower()
     creds = config.voice.providers.get(provider)
     if provider == "gemini":
+        if llm_cfg.emits_audio:
+            raise ValueError(
+                "Gemini REST generateContent does not support Level 3 audio-out with tool calling; "
+                "use voice.strategy='realtime' or Level 2 (emits_audio=false with Gemini TTS)"
+            )
         return GeminiLLMClient(
             api_key=creds.api_key,
             model=llm_cfg.model,
@@ -94,16 +94,18 @@ def _build_llm(
             session_factory=session_factory,
         )
     if provider == "openai":
-        if llm_cfg.accepts_audio and "audio" not in llm_cfg.model.lower():
+        if (llm_cfg.accepts_audio or llm_cfg.emits_audio) and "audio" not in llm_cfg.model.lower():
             logger.warning(
-                "voice.turn_based.llm.accepts_audio=true with OpenAI model '%s'; "
-                "OpenAI chat audio input requires an audio-capable model such as 'gpt-audio-1.5'",
+                "voice.turn_based.llm audio mode enabled with OpenAI model '%s'; "
+                "OpenAI chat audio input/output requires an audio-capable model such as 'gpt-audio-1.5'",
                 llm_cfg.model,
             )
         return OpenAILLMClient(
             api_key=creds.api_key,
             model=llm_cfg.model,
             accepts_audio=llm_cfg.accepts_audio,
+            emits_audio=llm_cfg.emits_audio,
+            voice=llm_cfg.voice,
             temperature=llm_cfg.temperature,
             max_output_tokens=llm_cfg.max_output_tokens,
             base_url=creds.base_url,
@@ -168,7 +170,15 @@ def build_turn_based_backend(
         stt = _build_stt(tb_cfg.stt, providers, session_factory=session_factory)
     history_stt = _build_stt(tb_cfg.history_stt, providers, session_factory=session_factory)
     llm = _build_llm(config, session_factory=session_factory)
-    tts = _build_tts(tb_cfg.tts, providers, session_factory=session_factory)
+    if tb_cfg.llm.emits_audio:
+        if tb_cfg.tts is not None:
+            logger.debug(
+                "Skipping external TTS (%s) because voice.turn_based.llm.emits_audio is true",
+                tb_cfg.tts.provider,
+            )
+        tts = None
+    else:
+        tts = _build_tts(tb_cfg.tts, providers, session_factory=session_factory)
 
     pipeline = VoicePipeline(
         stt=stt,
