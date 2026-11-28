@@ -174,6 +174,29 @@ SHM_GAME_BLOCKS["ac"][AC_APP_CHANNEL] = "Local\\acpmf_airaceengineer"
 # Blocks written with a seqlock (counter odd while writing): channel -> counter offset.
 _SEQLOCK_CHANNELS = {AC_APP_CHANNEL: 4}
 
+# rFactor 2 via TheIronWolf's plugin: each block starts with mVersionUpdateBegin/End (uint32).
+SHM_GAME_BLOCKS["rf2"] = {
+    "telemetry": "$rFactor2SMMP_Telemetry$",
+    "scoring": "$rFactor2SMMP_Scoring$",
+    "rules": "$rFactor2SMMP_Rules$",
+    "extended": "$rFactor2SMMP_Extended$",
+}
+_VERSION_BLOCK_NAMES = frozenset(SHM_GAME_BLOCKS["rf2"].values())
+# Le Mans Ultimate's built-in export: one block, no counter; the game's lock mapping
+# {LONG waiters; LONG busy} shows when a write is in progress (read only, never taken).
+SHM_GAME_BLOCKS["lmu"] = {"data": "LMU_Data"}
+_GUARDS = {"LMU_Data": ("LMU_SharedMemoryLockData", 4)}
+
+
+def _guard_busy(read_block: BlockReader, os_name: str) -> bool:
+    """True while the block's write guard (if it has one) reports a write in progress."""
+    guard = _GUARDS.get(os_name)
+    if guard is None:
+        return False
+    name, offset = guard
+    raw = read_block(name)
+    return raw is not None and len(raw) >= offset + 4 and struct.unpack_from("<i", raw, offset)[0] != 0
+
 
 def _wstr(data: bytes, offset: int, chars: int) -> str:
     raw = data[offset : offset + chars * 2]
@@ -205,6 +228,10 @@ def probe_shm(
             if channel == "static":
                 info["smVersion"] = _wstr(data, 0, 15)
                 info["acVersion"] = _wstr(data, 30, 15)
+            if name in _VERSION_BLOCK_NAMES and len(data) >= 8:
+                info["versionUpdateBegin"], info["versionUpdateEnd"] = struct.unpack_from("<II", data, 0)
+            if name in _GUARDS:
+                info["guard_busy"] = _guard_busy(read_block, name)
             if channel == AC_APP_CHANNEL and len(data) >= 16:
                 version, sequence, num_cars, focused = struct.unpack_from("<4i", data, 0)
                 info.update(version=version, sequence=sequence, num_cars=num_cars, focused_car=focused)
@@ -277,7 +304,11 @@ def record_shm(
                         break
                     rel_ts = tick_start - start
                     for channel, os_name in channels.items():
+                        if _guard_busy(read_block, os_name):
+                            continue  # the game is writing: take the next copy
                         payload = read_block(os_name)
+                        if payload is not None and _guard_busy(read_block, os_name):
+                            continue
                         if payload is None:
                             if channel not in missing_logged:
                                 missing_logged.add(channel)
@@ -296,6 +327,10 @@ def record_shm(
                                 )
                         if limit is not None:
                             payload = payload[:limit]
+                        if os_name in _VERSION_BLOCK_NAMES and len(payload) >= 8:
+                            begin, end = struct.unpack_from("<II", payload, 0)
+                            if begin != end:
+                                continue  # the plugin is mid-write: take the next copy
                         seq_offset = _SEQLOCK_CHANNELS.get(channel)
                         if seq_offset is not None and len(payload) >= seq_offset + 4:
                             if struct.unpack_from("<i", payload, seq_offset)[0] % 2:
@@ -428,7 +463,7 @@ def _build_parser() -> argparse.ArgumentParser:
     udp_parser.add_argument("-o", "--output", required=True, type=Path, help="Output .rec file")
 
     shm_parser = subparsers.add_parser("shm", help="Record Windows shared-memory blocks")
-    shm_parser.add_argument("--game", default="acc", help="Game identifier: ac or acc (default: acc)")
+    shm_parser.add_argument("--game", default="acc", help="Game identifier: ac, acc, rf2 or lmu (default: acc)")
     shm_parser.add_argument(
         "--block",
         dest="blocks",
@@ -464,7 +499,7 @@ def _build_parser() -> argparse.ArgumentParser:
     acc_parser.add_argument("-o", "--output", required=True, type=Path, help="Output .rec file")
 
     probe_parser = subparsers.add_parser("probe", help="Print size/version info for the game's shm blocks")
-    probe_parser.add_argument("--game", default="acc", help="Game identifier: ac or acc")
+    probe_parser.add_argument("--game", default="acc", help="Game identifier: ac, acc, rf2 or lmu")
     probe_parser.add_argument(
         "--no-broadcast", action="store_true", help="ACC: skip the UDP broadcasting check"
     )
@@ -554,6 +589,10 @@ def main(argv: list[str] | None = None) -> int:
         blocks = _resolve_blocks(args.game, args.blocks)
         if args.no_app:
             blocks.pop(AC_APP_CHANNEL, None)
+        if args.game in ("lmu", "rf2") and args.hz > 20:
+            # Recordings are uncompressed and these blocks are 240-325 KB, changing every frame.
+            logger.warning("%s blocks are large: %.0f Hz records roughly %.0f MB/s; consider --hz 10",
+                           args.game, args.hz, args.hz * (0.33 if args.game == "lmu" else 0.32))
         count = record_shm(
             block_names=blocks,
             block_sizes=_block_sizes(args.game, blocks, args.max_bytes),
