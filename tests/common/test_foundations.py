@@ -175,7 +175,6 @@ class CanonicalModelTests(unittest.TestCase):
                 "fuel.fuel_in_tank_kg": Provenance.NATIVE,
                 "fuel.fuel_remaining_laps": Provenance.DERIVED,
             },
-            extras={"debug_packet_id": 99},
         )
 
         encoded = json.dumps(frame.to_dict())

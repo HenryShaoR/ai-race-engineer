@@ -98,7 +98,6 @@ class F126Spec(F125Spec):
             "regulations_2026": bool(car[6]),
             "driving_wrong_way": bool(car[7]),
         }
-        frame.extras["f1_26"] = telemetry2
         own = frame.own_car or OwnCarState()
         regs_2026 = telemetry2["regulations_2026"]
         own.regulations_2026 = regs_2026

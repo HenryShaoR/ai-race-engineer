@@ -461,7 +461,6 @@ class CanonicalFrame:
     native_events: list[NativeEvent] = field(default_factory=list)
     freshness: dict[str, float] = field(default_factory=dict)
     provenance: dict[str, Provenance] = field(default_factory=dict)
-    extras: dict[str, Any] = field(default_factory=dict)
     game_time_s: float | None = None
     rewind: RewindInfo | None = None
 
@@ -490,7 +489,6 @@ class CanonicalFrame:
             provenance={
                 str(k): Provenance(v) for k, v in data.get("provenance", {}).items()
             },
-            extras=dict(data.get("extras", {})),
             game_time_s=(
                 float(data["game_time_s"]) if data.get("game_time_s") is not None else None
             ),

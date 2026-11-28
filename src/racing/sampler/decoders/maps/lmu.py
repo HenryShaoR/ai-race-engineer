@@ -120,19 +120,6 @@ class LmuSpec(Rf2FamilySpec):
         per_penalty = int(view.info.mTrackLimitsStepsPerPenalty)
         return int(tel.mTrackLimitsSteps) / per_point, (per_penalty / per_point if per_penalty > 0 else None)
 
-    def extras(self, view: Rf2View) -> dict[str, Any]:
-        out = super().extras(view)
-        tel = view.player_telemetry
-        if tel is not None:
-            steps = int(tel.mTrackLimitsSteps)
-            per_point = int(view.info.mTrackLimitsStepsPerPoint)
-            out.update(
-                track_limits_steps=steps,
-                track_limits_points=round(steps / per_point, 2) if per_point > 0 else None,
-                track_limits_steps_per_penalty=int(view.info.mTrackLimitsStepsPerPenalty) or None,
-                battery_soc_pct=round(float(tel.mSoC) * 100.0, 1),
-            )
-        return out
 
 
 LMU_SPEC = LmuSpec()

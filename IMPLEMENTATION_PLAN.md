@@ -177,7 +177,7 @@ The per-game mapping (offsets, units, scales) is the one thing that cannot be sh
 - **One authority per concept**: each canonical field has one primary source, and blending the same fact from both is allowed only as an explicit fallback. For example, take lap completion from a single source (probably UDP's lap-completed event, since it covers all cars) so `LapSink` and `EventSink` cannot disagree by a frame. The two transports run on different clocks, so per-domain freshness matters most here.
 - **Capabilities reflect the combination**: if an optional transport is not set up (ACC's broadcasting API must be enabled in the game's configuration), the fields that depend on it become `unavailable`, tools and events filter accordingly, and the startup check tells the user how to enable it.
 - **Incremental decode**: only re-decode a block or slot whose sequence number changed since the last tick, and reuse previous values for the rest.
-- **Boundary rule**: the decoder translates and normalises only. It never decides when a lap ended or whether to emit an event. No game-specific fields reach sinks. Anything extra goes into an `extras` dict that only debugging tools read.
+- **Boundary rule**: the decoder translates and normalises only. It never decides when a lap ended or whether to emit an event. No game-specific fields reach sinks: a value without a canonical field is not decoded.
 
 `GameRegistry` picks the `(buffer, field map)` pair at startup by explicit setting or by auto-detection (running game process, which shared-memory map exists, packets arriving on the F1 port).
 

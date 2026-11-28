@@ -137,12 +137,6 @@ def test_rf2_standings_use_native_gaps_and_per_car_compounds() -> None:
     assert (third.in_pits, third.pit_stops, third.current_lap) == (True, 1, 2)
 
 
-def test_rf2_pit_states_and_penalties_in_extras() -> None:
-    for state, name in [(2, "entering"), (3, "stopped"), (4, "exiting")]:
-        f = decode_rf2(info(), [car(0, 1, mIsPlayer=True, mPitState=state, mNumPenalties=1)], [tel(0)])
-        assert (f.extras["pit_state"], f.extras["penalties"]) == (name, 1)
-
-
 def test_rf2_restart_starts_a_new_session() -> None:
     decoder = RF2_SPEC.build_decoder()
     first = decode_rf2(info(mCurrentET=300.0), [car(0, 1, mIsPlayer=True)], [tel(0)], decoder, ts=10.0, seq=1)
@@ -180,8 +174,6 @@ def test_lmu_builtin_single_block() -> None:
     assert f.fuel.virtual_energy_pct == 96.6
     assert (f.own_car.tc_level, f.own_car.abs_level, f.own_car.engine_map) == (6, None, "1/1")
     assert f.tyres.compound == "Medium"
-    assert f.extras["pit_state"] == "stopped"  # LMU uses 4 for stopped
-    assert (f.extras["track_limits_points"], f.extras["track_limits_steps_per_penalty"]) == (2.75, 20)
     assert [e.driver_name for e in f.standings.entries] == ["Nicky Catsburg", "Driver 0"]
 
 

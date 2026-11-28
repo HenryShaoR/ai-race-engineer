@@ -97,14 +97,10 @@ FLAGS: Mapping[int, FlagType] = {
     10: FlagType.BLACK,
     11: FlagType.CHEQUERED,
 }
-FLAG_REASONS = {1: "solo_crash", 2: "vehicle_crash", 3: "vehicle_obstruction"}
 YFS_RACE_HALT = 8
 FCY_STATES = frozenset(range(1, 8))  # pending .. resume
 
-PIT_MODES = {0: "none", 1: "driving_in", 2: "in_pit", 3: "driving_out", 4: "in_garage", 5: "out_of_garage"}
 PIT_LANE_MODES = frozenset({1, 2, 3})
-PIT_SCHEDULES = {0: "none", 1: "player_requested", 2: "engineer_requested", 3: "damage_requested",
-                 4: "mandatory", 5: "drive_through", 6: "stop_go", 7: "pit_spot_occupied"}
 SCHEDULE_DRIVE_THROUGH, SCHEDULE_STOP_GO = 5, 6
 CAR_SPEED_LIMITER = 8
 DRS_INSTALLED, DRS_AVAILABLE_NOW, DRS_ACTIVE = 1, 8, 16
@@ -489,17 +485,6 @@ class Ams2Spec:
                 own.current_lap_invalid = state.validity.is_invalid(me.laps + 1)
                 own.last_lap_invalid = state.validity.is_invalid(me.laps) if me.laps > 0 else None
 
-            frame.extras.update(
-                pit_mode=PIT_MODES.get(int(sm.mPitMode), str(int(sm.mPitMode))),
-                pit_schedule=PIT_SCHEDULES.get(int(sm.mPitSchedule), str(int(sm.mPitSchedule))),
-                flag_reason=FLAG_REASONS.get(int(sm.mHighestFlagReason)),
-                yellow_flag_state=int(sm.mYellowFlagState),
-                enforced_pit_stop_lap=int(sm.mEnforcedPitStopLap) if int(sm.mEnforcedPitStopLap) > 0 else None,
-                split_ahead_s=round(float(sm.mSplitTimeAhead), 3) if float(sm.mSplitTimeAhead) >= 0 else None,
-                split_behind_s=round(float(sm.mSplitTimeBehind), 3) if float(sm.mSplitTimeBehind) >= 0 else None,
-                layout_version=int(sm.mVersion),
-                build_version=int(sm.mBuildVersionNumber),
-            )
 
         return [override]
 

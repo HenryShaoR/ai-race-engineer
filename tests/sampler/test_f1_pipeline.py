@@ -458,7 +458,6 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         self.assertTrue(frame.own_car.drs_active)
         self.assertEqual(frame.standings.player_car_index, 23)
         self.assertEqual(frame.standings.entries[-1].driver_name, "CadillacDriver")
-        self.assertEqual(frame.extras["f1_26"]["active_aero_mode"], 1)
         self.assertEqual(frame.native_events[0].code, "collision")
         self.assertEqual(frame.native_events[0].payload["severity"], 2)
 

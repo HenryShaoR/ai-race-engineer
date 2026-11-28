@@ -462,7 +462,6 @@ class Rf2FamilySpec:
             safety_car = SafetyCarStatus.FORMATION
         return FlagsState(flag=flag, safety_car=safety_car, sector_flags=sectors)  # type: ignore[arg-type]
 
-    # ------------------------------------------------------------------ standings and extras
 
     def standings(self, view: Rf2View) -> StandingsState:
         entries: list[DriverStanding] = []
@@ -489,20 +488,6 @@ class Rf2FamilySpec:
         player = int(view.player.mID) if view.player is not None else None
         return StandingsState(player_car_index=player, entries=entries)
 
-    def extras(self, view: Rf2View) -> dict[str, Any]:
-        player = view.player
-        out: dict[str, Any] = {
-            "game_phase": int(view.info.mGamePhase),
-            "yellow_flag_state": int(view.info.mYellowFlagState),
-        }
-        if player is not None:
-            state = int(player.mPitState)
-            out.update(
-                pit_state=self.pit_states.get(state, str(state)),
-                penalties=int(player.mNumPenalties),
-                finish_status=int(player.mFinishStatus),
-            )
-        return out
 
     # ------------------------------------------------------------------ overrides
 
@@ -558,7 +543,6 @@ class Rf2FamilySpec:
             if view.player is not None:
                 frame.own_car = frame.own_car or OwnCarState()
                 self.apply_timing(view.player, frame.own_car)
-            frame.extras.update(self.extras(view))
 
         return [override]
 
