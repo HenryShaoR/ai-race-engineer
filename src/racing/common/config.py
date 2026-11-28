@@ -10,6 +10,7 @@ from typing import Any
 CONFIG_PATH = Path("config.yaml")
 DEFAULT_REALTIME_MODEL = "gemini-3.8-live"
 DEFAULT_GEMINI_VOICE = "Orus"
+DEFAULT_OPENAI_VOICE = "cedar"
 VALID_REALTIME_MODELS_BY_PROVIDER: dict[str, frozenset[str]] = {
     "gemini": frozenset(
         {
@@ -37,7 +38,8 @@ _VALID_VOICE_STRATEGIES = frozenset({"realtime", "turn_based"})
 _VALID_STT_PROVIDERS = frozenset({"gemini", "openai", "local_whisper"})
 _VALID_LLM_PROVIDERS = frozenset({"gemini", "openai"})
 _VALID_TTS_PROVIDERS = frozenset({"gemini", "openai", "piper"})
-DEFAULT_TURN_BASED_LLM_MODEL = "gemini-2.5-flash"
+DEFAULT_TURN_BASED_LLM_MODEL = "gemini-3.8-flash"
+DEFAULT_TURN_BASED_OPENAI_LLM_MODEL = "gpt-6-luna"
 
 
 def derive_realtime_provider(model: str) -> str:
@@ -391,7 +393,7 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     if "voice" in realtime_data:
         rt_voice = _optional_str(realtime_data.get("voice"))
     else:
-        rt_voice = DEFAULT_GEMINI_VOICE if rt_provider == "gemini" else None
+        rt_voice = DEFAULT_GEMINI_VOICE if rt_provider == "gemini" else DEFAULT_OPENAI_VOICE
     rt_session_max_age_s = float(realtime_data.get("session_max_age_s", 540.0))
     if rt_session_max_age_s <= 0:
         raise ValueError("voice.realtime.session_max_age_s must be positive")
@@ -443,8 +445,13 @@ def load_config(path: Path | str | None = None) -> AppConfig:
             f"expected one of {sorted(_VALID_LLM_PROVIDERS)}"
         )
     raw_tb_model = llm_data.get("model")
+    default_tb_model = (
+        DEFAULT_TURN_BASED_OPENAI_LLM_MODEL
+        if tb_llm_provider == "openai"
+        else DEFAULT_TURN_BASED_LLM_MODEL
+    )
     tb_llm_model = (
-        DEFAULT_TURN_BASED_LLM_MODEL
+        default_tb_model
         if raw_tb_model is None
         else str(raw_tb_model).strip()
     )

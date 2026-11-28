@@ -45,12 +45,12 @@ class GeminiLiveBackend(RealtimeBackend):
             else f"models/{self.config.model}"
         )
         generation_config: dict[str, Any] = {"responseModalities": ["AUDIO"]}
-        if self.config.voice:
-            generation_config["speechConfig"] = {
-                "voiceConfig": {
-                    "prebuiltVoiceConfig": {"voiceName": self.config.voice},
-                }
+        voice_name = self.config.voice or "Orus"
+        generation_config["speechConfig"] = {
+            "voiceConfig": {
+                "prebuiltVoiceConfig": {"voiceName": voice_name},
             }
+        }
 
         setup_payload: dict[str, Any] = {
             "model": model_name,

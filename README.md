@@ -127,7 +127,7 @@ voice:
     # Or Level 3 (Audio-in, Audio-out OpenAI LLM, skipping both STT and TTS):
     # stt: null
     # history_stt: { provider: gemini, model: gemini-3.5-transcribe }
-    # llm: { provider: openai, model: gpt-audio-1.5, accepts_audio: true, emits_audio: true, voice: alloy }
+    # llm: { provider: openai, model: gpt-audio-1.5, accepts_audio: true, emits_audio: true, voice: cedar }
     # tts: null
 ```
 

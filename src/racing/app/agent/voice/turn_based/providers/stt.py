@@ -40,7 +40,7 @@ class OpenAISTT(BaseAiohttpClient, STT):
     ) -> None:
         super().__init__(session_factory=session_factory, timeout_s=timeout_s)
         self.api_key = api_key
-        self.model = model or "gpt-4o-mini-transcribe"
+        self.model = model or "gpt-transcribe"
         self.language = language
         self.base_url = (base_url or DEFAULT_OPENAI_BASE_URL).rstrip("/")
         self.endpoint = endpoint
@@ -88,7 +88,7 @@ class GeminiSTT(BaseAiohttpClient, STT):
     ) -> None:
         super().__init__(session_factory=session_factory, timeout_s=timeout_s)
         self.api_key = api_key
-        self.model = model or "gemini-2.5-flash"
+        self.model = model or "gemini-3.5-transcribe"
         self.language = language
         self.base_url = (base_url or DEFAULT_GEMINI_BASE_URL).rstrip("/")
         self.endpoint = endpoint

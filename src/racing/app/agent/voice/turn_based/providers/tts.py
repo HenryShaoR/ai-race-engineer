@@ -51,7 +51,7 @@ class OpenAITTS(BaseAiohttpClient, TTS):
         super().__init__(session_factory=session_factory, timeout_s=timeout_s)
         self.api_key = api_key
         self.model = model or "gpt-4o-mini-tts"
-        self.voice = voice or "alloy"
+        self.voice = voice or "cedar"
         self.base_url = (base_url or DEFAULT_OPENAI_BASE_URL).rstrip("/")
         self.endpoint = endpoint
         self.sample_rate_hz = int(sample_rate_hz)
@@ -115,7 +115,7 @@ class GeminiTTS(BaseAiohttpClient, TTS):
     ) -> None:
         super().__init__(session_factory=session_factory, timeout_s=timeout_s)
         self.api_key = api_key
-        self.model = model or "gemini-2.5-flash-preview-tts"
+        self.model = model or "gemini-3.8-flash-lite-tts"
         self.voice = voice or "Orus"
         self.base_url = (base_url or DEFAULT_GEMINI_BASE_URL).rstrip("/")
         self.endpoint = endpoint

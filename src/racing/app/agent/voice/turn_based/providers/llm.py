@@ -46,7 +46,7 @@ class GeminiLLMClient(BaseAiohttpClient, LLMClient):
         self,
         *,
         api_key: str | None,
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-3.8-flash",
         accepts_audio: bool = False,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
@@ -234,7 +234,7 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
         self,
         *,
         api_key: str | None,
-        model: str = "gpt-4o-mini",
+        model: str = "gpt-6-luna",
         accepts_audio: bool = False,
         emits_audio: bool = False,
         voice: str | None = None,
@@ -250,7 +250,7 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
         self.model = model
         self.accepts_audio = bool(accepts_audio)
         self.emits_audio = bool(emits_audio)
-        self.voice = voice or "alloy"
+        self.voice = voice or "cedar"
         self.temperature = temperature
         self.max_output_tokens = max_output_tokens
         self.base_url = (base_url or DEFAULT_OPENAI_BASE_URL).rstrip("/")

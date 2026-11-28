@@ -639,7 +639,7 @@ class TurnBasedBackendTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(rows), 2)
                 self.assertEqual(rows[0].turn_kind, "driver")
                 self.assertEqual(rows[0].provider, "gemini")
-                self.assertEqual(rows[0].model, "gemini-2.5-flash")
+                self.assertEqual(rows[0].model, "gemini-3.8-flash")
                 self.assertEqual(rows[1].turn_kind, "proactive_event")
                 self.assertEqual(rows[1].text_out, "Penalty noted, 5 seconds.")
 
@@ -1478,6 +1478,36 @@ class Level3AudioOutTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(backend.pipeline.llm.accepts_audio)
                 self.assertTrue(backend.pipeline.llm.emits_audio)
                 self.assertEqual(backend.pipeline.llm.voice, "cedar")
+
+    def test_provider_and_config_default_fallbacks(self) -> None:
+        self.assertEqual(GeminiLLMClient(api_key="k").model, "gemini-3.8-flash")
+        oai_llm = OpenAILLMClient(api_key="k")
+        self.assertEqual(oai_llm.model, "gpt-6-luna")
+        self.assertEqual(oai_llm.voice, "cedar")
+        self.assertEqual(GeminiSTT(api_key="k").model, "gemini-3.5-transcribe")
+        self.assertEqual(OpenAISTT(api_key="k").model, "gpt-transcribe")
+        gem_tts = GeminiTTS(api_key="k")
+        self.assertEqual(gem_tts.model, "gemini-3.8-flash-lite-tts")
+        self.assertEqual(gem_tts.voice, "Orus")
+        oai_tts = OpenAITTS(api_key="k")
+        self.assertEqual(oai_tts.voice, "cedar")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p_oai_rt = Path(tmp) / "oai_rt.yaml"
+            p_oai_rt.write_text(
+                "voice:\n  realtime:\n    model: gpt-realtime-2.1\n",
+                encoding="utf-8",
+            )
+            cfg_rt = load_config(p_oai_rt)
+            self.assertEqual(cfg_rt.voice.realtime.voice, "cedar")
+
+            p_oai_tb = Path(tmp) / "oai_tb.yaml"
+            p_oai_tb.write_text(
+                "voice:\n  strategy: turn_based\n  turn_based:\n    llm:\n      provider: openai\n",
+                encoding="utf-8",
+            )
+            cfg_tb = load_config(p_oai_tb)
+            self.assertEqual(cfg_tb.voice.turn_based.llm.model, "gpt-6-luna")
 
 
 if __name__ == "__main__":

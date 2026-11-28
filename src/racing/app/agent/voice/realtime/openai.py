@@ -57,14 +57,13 @@ class OpenAIRealtimeBackend(RealtimeBackend):
         )
         input_audio: dict[str, Any] = {
             "format": {"type": "audio/pcm", "rate": self.input_sample_rate_hz},
-            "transcription": {"model": "gpt-4o-mini-transcribe"},
+            "transcription": {"model": "gpt-transcribe"},
             "turn_detection": turn_detection,
         }
         output_audio: dict[str, Any] = {
             "format": {"type": "audio/pcm", "rate": self.output_sample_rate_hz},
+            "voice": self.config.voice or "cedar",
         }
-        if self.config.voice:
-            output_audio["voice"] = self.config.voice
 
         session_cfg: dict[str, Any] = {
             "type": "realtime",
