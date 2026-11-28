@@ -9,7 +9,7 @@ from racing.common.canonical import CanonicalFrame, FlagType, NativeCode, OwnCar
 _FINISH_LINE_LAP_MS_DROP = 5000
 
 
-@dataclass
+@dataclass(frozen=True)
 class FrameContext:
     """Derived per-tick state transitions computed once before fanning out to sinks."""
 
@@ -114,7 +114,6 @@ class ContextTracker:
     """Computes session, lap, sector, fuel-start, and pit transitions once per tick."""
 
     def __init__(self) -> None:
-        self.session_id: int | None = None
         self._prev_frame: CanonicalFrame | None = None
         self._last_session_uid: str | None = None
         self._chequered = _Chequered()
@@ -123,9 +122,13 @@ class ContextTracker:
         self._recorded_laps: set[int] = set()
         self._prune_recorded_laps_on_next_car = False
 
-    def update(self, frame: CanonicalFrame) -> FrameContext:
-        """Compute transitions from the previous frame to the current frame."""
-        session_changed = self._observe_session(frame)
+    def update(self, frame: CanonicalFrame, *, session_id: int | None = None, new_session: bool = False) -> FrameContext:
+        """Compute transitions from the previous frame to the current frame.
+
+        ``session_id`` is the frame's sessions row; ``new_session`` when the session store just
+        started or switched it (a session change even if the uid did not change).
+        """
+        session_changed = self._observe_session(frame) or new_session
         rewind_to = frame.rewind.to_game_time_s if frame.rewind is not None else None
         if frame.rewind is not None:
             self._on_rewind(rewind_to)
@@ -183,7 +186,7 @@ class ContextTracker:
         prev_pits = prev_car.in_pits if prev_car is not None else None
         ctx = FrameContext(
             prev_frame=self._prev_frame,
-            session_id=self.session_id,
+            session_id=session_id,
             session_changed=session_changed,
             lap_changed=lap_changed,
             completed_lap_number=completed_lap,

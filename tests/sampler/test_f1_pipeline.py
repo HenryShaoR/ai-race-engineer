@@ -650,8 +650,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
                     "INSERT INTO sessions (session_uid, game_id, track, session_type, started_at, capabilities) "
                     "VALUES ('u', 'f1_26', 'Madrid', 'race', 0.0, '{}')"
                 ).lastrowid
-            ctx = ContextTracker().update(f_ev26)
-            ctx.session_id = sid
+            ctx = ContextTracker().update(f_ev26, session_id=sid)
             batch = WriteBatch()
             EventSink().on_frame(f_ev26, ctx, batch)
             batch.commit(conn)
@@ -1926,7 +1925,6 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                     ).lastrowid
 
                 tracker = ContextTracker()
-                tracker.session_id = sid
                 lap_sink = LapSink()
                 event_sink = EventSink(rules=[LapRule()])
                 sess = SessionState(game_id="f1_25", session_uid="lap-rule-1", total_laps=3)
@@ -1968,8 +1966,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                             else None
                         ),
                     )
-                    ctx = tracker.update(frame)
-                    ctx.session_id = sid
+                    ctx = tracker.update(frame, session_id=sid)
                     batch = WriteBatch()
                     lap_sink.on_frame(frame, ctx, batch)
                     event_sink.on_frame(frame, ctx, batch)
@@ -2262,7 +2259,6 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         try:
             sink = EventSink(rules=[LapRule()])
             tracker = ContextTracker()
-            tracker.session_id = 1
             sess = SessionState(
                 game_id="f1_25",
                 session_uid="defer-chqf-1",
@@ -2271,7 +2267,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             )
 
             def _run_frame(frame: CanonicalFrame) -> list[str]:
-                ctx = tracker.update(frame)
+                ctx = tracker.update(frame, session_id=1)
                 batch = WriteBatch()
                 sink.on_frame(frame, ctx, batch)
                 return [

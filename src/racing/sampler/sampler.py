@@ -94,12 +94,8 @@ class Sampler:
             )
 
         frame = self.decoder.decode(raw)
-        ctx = self.context.update(frame)
-
-        if self.sessions.track(frame):
-            ctx.session_changed = True
-        ctx.session_id = self.session_id
-        self.context.session_id = self.session_id
+        new_session = self.sessions.track(frame)
+        ctx = self.context.update(frame, session_id=self.session_id, new_session=new_session)
 
         if logger.isEnabledFor(logging.DEBUG):
             lap = frame.own_car.current_lap if frame.own_car is not None else None
