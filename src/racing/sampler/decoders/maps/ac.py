@@ -408,7 +408,13 @@ class AcSpec:
 
         overrides = [override]
         if self.app:
-            overrides.append(build_app_override(graphics_struct=g_struct, session_types=self.session_types))
+            overrides.append(
+                build_app_override(
+                    graphics_struct=g_struct,
+                    physics_struct=self.structs["physics"],
+                    session_types=self.session_types,
+                )
+            )
         return overrides
 
     # ------------------------------------------------------------------ factories

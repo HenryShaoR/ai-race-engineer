@@ -45,7 +45,9 @@ def extract_completed_lap(frame: CanonicalFrame, ctx: FrameContext) -> dict[str,
         position_end = prev.own_car.position
 
     is_valid = True
-    if prev is not None and prev.own_car is not None and prev.own_car.current_lap_invalid:
+    if frame.own_car is not None and frame.own_car.last_lap_invalid is not None:
+        is_valid = not frame.own_car.last_lap_invalid
+    elif prev is not None and prev.own_car is not None and prev.own_car.current_lap_invalid:
         is_valid = False
 
     return {

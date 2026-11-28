@@ -253,6 +253,9 @@ class OwnCarState:
     sector1_time_ms: int | None = None
     sector2_time_ms: int | None = None
     current_lap_invalid: bool | None = None
+    # Verdict on the lap just completed, when the source can only settle it at the line
+    # (None = use current_lap_invalid from the frame before the line).
+    last_lap_invalid: bool | None = None
     lap_distance_m: float | None = None
     speed_kph: float | None = None
     gear: int | None = None

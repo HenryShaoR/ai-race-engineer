@@ -29,6 +29,7 @@ ALL_CANONICAL_FIELDS: tuple[str, ...] = (
     "own_car.sector1_time_ms",
     "own_car.sector2_time_ms",
     "own_car.current_lap_invalid",
+    "own_car.last_lap_invalid",
     "own_car.lap_distance_m",
     "own_car.speed_kph",
     "own_car.gear",

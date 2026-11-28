@@ -297,6 +297,45 @@ class AppDecoderTests(unittest.TestCase):
         self.assertAlmostEqual(st.gaps.gap(2, 1), 101.82 - 99.95, delta=0.05)
         self.assertTrue(st.gaps.is_frozen(1))
 
+    def test_ac_lap_validity_rules(self) -> None:
+        # Mirrors the recordings: AC's LapInvalidated stays 0; tyres out and BestLap tell instead.
+        from racing.sampler.decoders.maps.ac_standings import AcLapValidity
+
+        v = AcLapValidity()
+        v.update(laps=0, last_ms=None, best_ms=None, tyres_out=0)
+        self.assertFalse(v.is_invalid(1))
+        v.update(laps=0, last_ms=None, best_ms=None, tyres_out=3)  # cut T1: 3 tyres off
+        v.update(laps=0, last_ms=None, best_ms=None, tyres_out=0)
+        self.assertTrue(v.is_invalid(1))
+        v.update(laps=1, last_ms=113336, best_ms=None, tyres_out=0)  # first lap not taken as best
+        self.assertTrue(v.is_invalid(1))
+        self.assertFalse(v.is_invalid(2))
+        v.update(laps=1, last_ms=113336, best_ms=None, tyres_out=4)  # track limits on lap 2
+        v.update(laps=2, last_ms=126355, best_ms=None, tyres_out=0)
+        self.assertTrue(v.is_invalid(2))
+
+        clean = AcLapValidity()
+        clean.update(laps=0, last_ms=None, best_ms=None, tyres_out=3)  # brief excursion...
+        clean.update(laps=1, last_ms=65329, best_ms=65329, tyres_out=0)  # ...but AC took the lap
+        self.assertFalse(clean.is_invalid(1))
+        clean.update(laps=2, last_ms=64000, best_ms=65329, tyres_out=0)  # faster, refused
+        self.assertTrue(clean.is_invalid(2))
+        clean.update(laps=3, last_ms=65329, best_ms=65329, tyres_out=0)  # ties best: live verdict
+        self.assertFalse(clean.is_invalid(3))
+
+    def test_lap_row_uses_verdict_settled_at_the_line(self) -> None:
+        from racing.common.canonical import CanonicalFrame, OwnCarState
+        from racing.sampler.sinks.laps import extract_completed_lap
+
+        prev = CanonicalFrame(timestamp_s=0.0, own_car=OwnCarState(current_lap_invalid=False))
+        frame = CanonicalFrame(timestamp_s=1.0, own_car=OwnCarState(last_lap_invalid=True))
+        ctx = types.SimpleNamespace(prev_frame=prev, last_sector1_ms=None, last_sector2_ms=None,
+                                    completed_lap_number=1, lap_fuel_start_kg=None, lap_position_start=None)
+        self.assertFalse(extract_completed_lap(frame, ctx)["is_valid"])
+        frame.own_car.last_lap_invalid = None  # sources without a verdict at the line: unchanged
+        prev.own_car.current_lap_invalid = True
+        self.assertFalse(extract_completed_lap(frame, ctx)["is_valid"])
+
     def test_wrong_version_is_ignored_and_logged(self) -> None:
         dec = _Decode()
         with self.assertLogs("racing.sampler.ac_standings", level="WARNING"):
