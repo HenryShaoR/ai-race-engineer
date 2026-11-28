@@ -104,6 +104,8 @@ class RaceSummaryService:
                 "remaining_laps_provenance": fuel_res.data["remaining_laps_provenance"],
                 "burn_per_lap_kg": fuel_res.data["burn_per_lap_kg"],
                 "margin_laps": fuel_res.data["margin_laps"],
+                "refueling_allowed": fuel_res.data["refueling_allowed"],
+                "fuel_saving_needed": fuel_res.data["fuel_saving_needed"],
                 "pit_needed_for_fuel": fuel_res.data["pit_needed_for_fuel"],
             }
         else:
@@ -173,6 +175,16 @@ class RaceSummaryService:
         strategy_section = {
             "in_pits": own_car.in_pits if own_car is not None else None,
             "pit_stops": player_pit_stops,
+            "refueling_allowed": (
+                fuel_res.data.get("refueling_allowed")
+                if fuel_res.available and fuel_res.data is not None
+                else None
+            ),
+            "fuel_saving_needed": (
+                fuel_res.data.get("fuel_saving_needed")
+                if fuel_res.available and fuel_res.data is not None
+                else None
+            ),
             "pit_needed_for_fuel": (
                 fuel_res.data.get("pit_needed_for_fuel")
                 if fuel_res.available and fuel_res.data is not None

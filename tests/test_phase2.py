@@ -337,7 +337,9 @@ class ReplayBackedHarnessTests(unittest.TestCase):
                     self.assertAlmostEqual(fuel_res.data["fuel_remaining_laps"], 4.1, places=2)
                     self.assertAlmostEqual(fuel_res.data["margin_laps"], -2.55, places=2)
                     self.assertEqual(fuel_res.data["margin_laps_provenance"], "native")
-                    self.assertTrue(fuel_res.data["pit_needed_for_fuel"])
+                    self.assertIs(fuel_res.data["refueling_allowed"], False)
+                    self.assertIs(fuel_res.data["fuel_saving_needed"], True)
+                    self.assertIs(fuel_res.data["pit_needed_for_fuel"], False)
 
                     tyre_res = harness.call("get_tyre_status")
                     self.assertTrue(tyre_res.available)
@@ -2061,6 +2063,60 @@ class TrackMapToolTests(unittest.TestCase):
                     self.assertIs(sub_res.data["currently_active"], False)
             finally:
                 conn.close()
+
+    def test_negative_margin_fuel_status_respects_f1_no_refueling(self) -> None:
+        caps = F1_26_SPEC.build_decoder().capabilities()
+        for game_id, expected_refuel, expected_pit_for_fuel in (
+            ("f1_26", False, False),
+            ("acc", True, True),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                db_path = Path(tmp) / f"{game_id}_neg_fuel.db"
+                conn = connect_db(db_path)
+                try:
+                    apply_migrations(conn)
+                    _seed_synthetic_session(
+                        conn,
+                        session_uid=f"{game_id}-neg",
+                        game_id=game_id,
+                        capabilities=caps,
+                        updated_at=200.0,
+                        session_state=SessionState(
+                            game_id=game_id,
+                            session_uid=f"{game_id}-neg",
+                            session_type=SessionType.RACE,
+                            track_name="Spa",
+                            total_laps=10,
+                            track_length_m=7004.0,
+                        ),
+                        own_car=OwnCarState(position=2, current_lap=5, lap_distance_m=1000.0),
+                        fuel=FuelState(
+                            fuel_in_tank_kg=6.0,
+                            fuel_capacity_kg=110.0,
+                            fuel_remaining_laps=3.5,
+                            fuel_margin_laps=-2.0,
+                        ),
+                    )
+                    clock = FakeClock(initial=200.5)
+                    with LocalHarness.from_db(conn, clock=clock) as harness:
+                        fuel_res = harness.call("get_fuel_status")
+                        self.assertTrue(fuel_res.available)
+                        assert fuel_res.data is not None
+                        self.assertIs(fuel_res.data["refueling_allowed"], expected_refuel)
+                        self.assertIs(fuel_res.data["fuel_saving_needed"], True)
+                        self.assertIs(fuel_res.data["pit_needed_for_fuel"], expected_pit_for_fuel)
+
+                        summary_res = harness.call("get_race_summary")
+                        self.assertTrue(summary_res.available)
+                        assert summary_res.data is not None
+                        self.assertIs(summary_res.data["fuel"]["refueling_allowed"], expected_refuel)
+                        self.assertIs(summary_res.data["fuel"]["fuel_saving_needed"], True)
+                        self.assertIs(summary_res.data["fuel"]["pit_needed_for_fuel"], expected_pit_for_fuel)
+                        self.assertIs(summary_res.data["strategy"]["refueling_allowed"], expected_refuel)
+                        self.assertIs(summary_res.data["strategy"]["fuel_saving_needed"], True)
+                        self.assertIs(summary_res.data["strategy"]["pit_needed_for_fuel"], expected_pit_for_fuel)
+                finally:
+                    conn.close()
 
 
 if __name__ == "__main__":

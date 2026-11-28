@@ -1624,12 +1624,16 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Straight Mode", p26)
         self.assertIn("Overtake Mode", p26)
         self.assertIn("never say 'DRS'", p26)
+        self.assertIn("NEVER tell the driver to pit to refuel", p26)
+        self.assertIn("lift-and-coast", p26)
 
         p25 = build_system_prompt(game_id="f1_25")
         self.assertIn("traditional DRS", p25)
+        self.assertIn("NEVER tell the driver to pit to refuel", p25)
 
         p_auto = build_system_prompt(game_id="f1")
         self.assertIn("Straight Mode", p_auto)
+        self.assertIn("NEVER tell the driver to pit to refuel", p_auto)
 
         clock = _FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
@@ -1970,6 +1974,83 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn('"Hamilton"', exit_prompt)
                     self.assertIn('"Norris"', exit_prompt)
                     self.assertIn('"fuel_remaining_laps":10.2', exit_prompt)
+            finally:
+                conn.close()
+
+    async def test_f1_low_fuel_context_and_proactive_prompt_never_suggests_refuel(self) -> None:
+        from racing.app.agent.voice.events import compact_pit_context, format_proactive_event_prompt
+        from racing.common.canonical import FuelState, OwnCarState, Provenance, SessionState, SessionType
+
+        clock = _FakeClock(750.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "f1_low_fuel.db"
+            conn = connect_db(db_path)
+            apply_migrations(conn)
+            try:
+                caps = json.dumps(
+                    {
+                        "session.session_type": Provenance.NATIVE.value,
+                        "own_car.current_lap": Provenance.NATIVE.value,
+                        "fuel.fuel_in_tank_kg": Provenance.NATIVE.value,
+                        "fuel.fuel_remaining_laps": Provenance.NATIVE.value,
+                    }
+                )
+                with conn:
+                    conn.execute(
+                        "INSERT INTO sessions (session_uid, game_id, track, session_type, started_at, capabilities) "
+                        "VALUES ('f1-low-1', 'f1_26', 'Monza', 'race', 700.0, ?)",
+                        (caps,),
+                    )
+                    conn.execute(
+                        "INSERT OR REPLACE INTO heartbeat (id, updated_at, game_id, status) "
+                        "VALUES (1, 749.0, 'f1_26', 'running')"
+                    )
+                    sess_state = SessionState(
+                        game_id="f1_26",
+                        session_uid="f1-low-1",
+                        session_type=SessionType.RACE,
+                        track_name="Monza",
+                        total_laps=20,
+                        track_length_m=5793.0,
+                    )
+                    own_state = OwnCarState(position=4, current_lap=17, in_pits=False)
+                    fuel_state = FuelState(
+                        fuel_in_tank_kg=3.2,
+                        fuel_remaining_laps=2.5,
+                        fuel_margin_laps=-1.5,
+                    )
+                    for dom, obj in (
+                        ("session", sess_state),
+                        ("own_car", own_state),
+                        ("fuel", fuel_state),
+                    ):
+                        conn.execute(
+                            "INSERT INTO current_state (session_id, domain, payload, updated_at, seq) "
+                            "VALUES (1, ?, ?, 749.0, 1)",
+                            (dom, json.dumps(obj.to_dict())),
+                        )
+
+                with LocalHarness.from_db(conn, clock=clock) as h:
+                    pit_ctx = compact_pit_context(h)
+                    assert pit_ctx is not None
+                    self.assertNotIn("pit_needed_for_fuel", pit_ctx["strategy"])
+                    self.assertIs(pit_ctx["strategy"]["refueling_allowed"], False)
+                    self.assertIs(pit_ctx["strategy"]["fuel_saving_needed"], True)
+
+                    low_fuel_prompt = format_proactive_event_prompt(
+                        _event(
+                            "low_fuel",
+                            lap=17,
+                            created_at=clock.now,
+                            valid_until=clock.now + 20.0,
+                            payload={"margin_laps": -1.5, "fuel_remaining_laps": 2.5},
+                        ),
+                        h,
+                    )
+                    self.assertIn("NEVER tell the driver to pit to refuel", low_fuel_prompt)
+                    self.assertIn("lift-and-coast", low_fuel_prompt)
+                    self.assertIn('"refueling_allowed":false', low_fuel_prompt)
+                    self.assertIn('"fuel_saving_needed":true', low_fuel_prompt)
             finally:
                 conn.close()
 

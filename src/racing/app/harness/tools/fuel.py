@@ -15,7 +15,8 @@ class FuelTool(Tool):
     name = "get_fuel_status"
     description = (
         "Get fuel remaining in kg, fuel burn per lap, estimated laps of fuel remaining, "
-        "and whether a fuel stop or lift-and-coast is needed to reach the finish."
+        "finish fuel margin, whether in-race refueling is allowed, and whether fuel saving "
+        "(lift-and-coast / lean mix) or a fuel stop (only if refueling is allowed) is needed to reach the finish."
     )
     params_schema: dict[str, Any] = {
         "type": "object",

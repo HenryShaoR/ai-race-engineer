@@ -9,6 +9,7 @@ from typing import Any, Callable
 from racing.app.harness.repositories.base import LapRecord, RaceRepository, SampleRecord
 from racing.app.harness.services.capabilities import enrich_capabilities, telemetry_health
 from racing.common.canonical import DomainName, FuelState, Provenance, ToolResult
+from racing.common.game_prompts import is_refueling_allowed
 
 
 def _derive_burn_from_laps(laps: list[LapRecord]) -> tuple[float | None, int]:
@@ -211,8 +212,10 @@ class FuelService:
                 "Insufficient clean lap history to derive fuel burn per lap"
             )
 
+        refueling_allowed = is_refueling_allowed(session.game_id)
         margin_laps: float | None = None
         margin_prov: str = Provenance.UNAVAILABLE.value
+        fuel_saving_needed: bool | None = None
         pit_needed_for_fuel: bool | None = None
         fuel_needed_to_finish_kg: float | None = None
 
@@ -224,7 +227,9 @@ class FuelService:
             margin_prov = Provenance.DERIVED.value
 
         if margin_laps is not None:
-            pit_needed_for_fuel = False if race_completed else (margin_laps < 0.0)
+            short_on_fuel = False if race_completed else (margin_laps < 0.0)
+            fuel_saving_needed = short_on_fuel
+            pit_needed_for_fuel = short_on_fuel and refueling_allowed
             if burn_per_lap_kg is not None:
                 fuel_needed_to_finish_kg = (
                     0.0
@@ -256,6 +261,8 @@ class FuelService:
             "race_laps_remaining": race_laps_remaining,
             "margin_laps": margin_laps,
             "margin_laps_provenance": margin_prov,
+            "refueling_allowed": refueling_allowed,
+            "fuel_saving_needed": fuel_saving_needed,
             "pit_needed_for_fuel": pit_needed_for_fuel,
             "fuel_needed_to_finish_kg": fuel_needed_to_finish_kg,
             "units": {

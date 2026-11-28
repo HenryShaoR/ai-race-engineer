@@ -9,6 +9,7 @@ from typing import Any
 from racing.app.agent.voice.base import Turn
 from racing.app.harness import Harness
 from racing.common.canonical import EventRecord
+from racing.common.game_prompts import is_refueling_allowed
 from racing.common.laps import lap_completed_highlights
 
 _SILENCE_MARKERS = frozenset({"", "silent", "silence", "no response", "none"})
@@ -129,12 +130,19 @@ def compact_pit_context(harness: Harness) -> dict[str, Any] | None:
         if tyres.get("available")
         else {}
     )
+    refueling_allowed = fuel.get("refueling_allowed") if fuel.get("available") else None
     strategy_section = {
         k: v
         for k, v in {
             "pit_stops": strategy.get("pit_stops"),
             "estimated_tyre_laps_to_cliff": strategy.get("estimated_tyre_laps_to_cliff"),
-            "pit_needed_for_fuel": strategy.get("pit_needed_for_fuel"),
+            "refueling_allowed": refueling_allowed,
+            "fuel_saving_needed": strategy.get("fuel_saving_needed"),
+            "pit_needed_for_fuel": (
+                strategy.get("pit_needed_for_fuel")
+                if refueling_allowed is not False
+                else None
+            ),
             "fuel_remaining_laps": fuel.get("fuel_remaining_laps") if fuel.get("available") else None,
             "fuel_margin_laps": fuel.get("margin_laps") if fuel.get("available") else None,
             "wing_damage_fl_pct": strategy.get("wing_damage_fl_pct"),
@@ -217,6 +225,48 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
         return (
             f"{header} Tyre wear warning (lap={event.lap}): {ev_json}.{tyre_line} "
             "Warn the driver concisely with key wear details."
+        )
+    if event.type == "low_fuel":
+        fuel_res = harness.call("get_fuel_status", {})
+        fuel_data = (
+            fuel_res.data
+            if fuel_res.available and isinstance(fuel_res.data, dict)
+            else None
+        )
+        fuel_summary = (
+            {
+                k: v
+                for k, v in {
+                    "fuel_remaining_laps": fuel_data.get("fuel_remaining_laps"),
+                    "margin_laps": fuel_data.get("margin_laps"),
+                    "refueling_allowed": fuel_data.get("refueling_allowed"),
+                    "fuel_saving_needed": fuel_data.get("fuel_saving_needed"),
+                }.items()
+                if v is not None
+            }
+            if fuel_data is not None
+            else None
+        )
+        fuel_line = (
+            f" Fuel: {json.dumps(fuel_summary, separators=(',', ':'))}"
+            if fuel_summary
+            else ""
+        )
+        refueling_allowed = (
+            fuel_data.get("refueling_allowed")
+            if fuel_data is not None and "refueling_allowed" in fuel_data
+            else is_refueling_allowed(harness.active_game_id())
+        )
+        if refueling_allowed is False:
+            return (
+                f"{header} Low fuel warning (lap={event.lap}): {ev_json}.{fuel_line} "
+                "Warn the driver concisely about the fuel range/margin and advise fuel saving "
+                "(lift-and-coast, short-shifting, or lean fuel mix). Refueling is prohibited in F1 — "
+                "NEVER tell the driver to pit to refuel."
+            )
+        return (
+            f"{header} Low fuel warning (lap={event.lap}): {ev_json}.{fuel_line} "
+            "Warn the driver concisely with remaining fuel range and margin."
         )
     if event.type == "weather_change":
         return (
