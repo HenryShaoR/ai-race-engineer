@@ -6,6 +6,7 @@
    "payload": {
     "additional_laps": null,
     "game_id": "acc",
+    "ruleset": null,
     "session_time_left_s": 300.0,
     "session_type": "race",
     "session_uid": "42bb95f9c92bbf5b",
@@ -550,6 +551,7 @@
     "own_car.wing_damage_fr_pct": "unavailable",
     "session.additional_laps": "unavailable",
     "session.game_id": "native",
+    "session.ruleset": "unavailable",
     "session.session_time_left_s": "native",
     "session.session_type": "native",
     "session.session_uid": "native",
@@ -621,7 +623,7 @@
     "counts": {
      "derived": 1,
      "native": 56,
-     "unavailable": 30
+     "unavailable": 31
     },
     "fields": {
      "derived": {
@@ -728,7 +730,8 @@
        "own_car.wing_damage_fr_pct"
       ],
       "session": [
-       "session.additional_laps"
+       "session.additional_laps",
+       "session.ruleset"
       ],
       "tyres": [
        "tyres.age_laps",

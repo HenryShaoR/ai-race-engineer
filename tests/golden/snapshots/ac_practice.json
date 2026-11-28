@@ -6,6 +6,7 @@
    "payload": {
     "additional_laps": null,
     "game_id": "ac",
+    "ruleset": null,
     "session_time_left_s": null,
     "session_type": "practice",
     "session_uid": "31d23e2cb933f24b",
@@ -547,6 +548,7 @@
     "own_car.wing_damage_fr_pct": "unavailable",
     "session.additional_laps": "unavailable",
     "session.game_id": "native",
+    "session.ruleset": "unavailable",
     "session.session_time_left_s": "native",
     "session.session_type": "native",
     "session.session_uid": "native",
@@ -615,7 +617,7 @@
     "counts": {
      "derived": 1,
      "native": 49,
-     "unavailable": 37
+     "unavailable": 38
     },
     "fields": {
      "derived": {
@@ -719,7 +721,8 @@
        "own_car.wing_damage_fr_pct"
       ],
       "session": [
-       "session.additional_laps"
+       "session.additional_laps",
+       "session.ruleset"
       ],
       "standings": [
        "standings.entries",

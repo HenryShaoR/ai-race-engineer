@@ -422,6 +422,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         self.assertIs(frame.own_car.overtake_available, True)
         self.assertIs(frame.own_car.overtake_active, False)
         self.assertIs(frame.own_car.regulations_2026, True)
+        self.assertEqual(frame.session.ruleset, "f1_26")
         self.assertEqual(frame.own_car.wing_damage_fl_pct, 12.0)
 
         # Also check F1 25 ERS index layout (deployed_this_lap at index 23, no harvest limit)
@@ -523,6 +524,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         }
         frame1 = decoder.decode(RawSnapshot(1.0, slots))
         self.assertIs(frame1.own_car.regulations_2026, False)
+        self.assertEqual(frame1.session.ruleset, "f1_25")
         self.assertIs(frame1.own_car.drs_allowed, True)
         self.assertIs(frame1.own_car.drs_active, True)
         self.assertEqual(frame1.own_car.ers_deploy_mode, "overtake")

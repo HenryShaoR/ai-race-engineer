@@ -90,7 +90,9 @@ class Telemetry2Override(FrameOverride[F1Packets]):
     """
 
     channels = frozenset({"f1.car_telemetry_2", "f1.car_status", "f1.car_telemetry"})
-    provides = ("own_car.overtake_available", "own_car.overtake_active", "own_car.regulations_2026")
+    provides = (
+        "own_car.overtake_available", "own_car.overtake_active", "own_car.regulations_2026", "session.ruleset"
+    )
     freshness = {"own_car": ("f1.car_telemetry_2",)}
 
     def apply(self, view: F1Packets, raw: RawSnapshot, frame: CanonicalFrame) -> None:
@@ -99,6 +101,8 @@ class Telemetry2Override(FrameOverride[F1Packets]):
             return
         aero_mode, aero_available, _aero_distance = int(car[0]), bool(car[1]), int(car[2])
         overtake_available, overtake_active, regs_2026 = bool(car[3]), bool(car[4]), bool(car[6])
+        if frame.session is not None:
+            frame.session.ruleset = "f1_26" if regs_2026 else "f1_25"
         own = frame.own_car or OwnCarState()
         own.regulations_2026 = regs_2026
         if regs_2026:

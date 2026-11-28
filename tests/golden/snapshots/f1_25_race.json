@@ -6,6 +6,7 @@
    "payload": {
     "additional_laps": null,
     "game_id": "f1_25",
+    "ruleset": null,
     "session_time_left_s": 3600.0,
     "session_type": "race",
     "session_uid": "4242",
@@ -836,6 +837,7 @@
     "own_car.wing_damage_fr_pct": "native",
     "session.additional_laps": "unavailable",
     "session.game_id": "native",
+    "session.ruleset": "unavailable",
     "session.session_time_left_s": "native",
     "session.session_type": "native",
     "session.session_uid": "native",
@@ -908,7 +910,7 @@
     "counts": {
      "derived": 0,
      "native": 73,
-     "unavailable": 14
+     "unavailable": 15
     },
     "fields": {
      "derived": {},
@@ -1015,7 +1017,8 @@
        "own_car.regulations_2026"
       ],
       "session": [
-       "session.additional_laps"
+       "session.additional_laps",
+       "session.ruleset"
       ],
       "tyres": [
        "tyres.fl.brake_pad_mm",

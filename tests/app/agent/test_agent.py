@@ -1813,7 +1813,7 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("Overtake Mode enabled", oven_prompt)
 
     async def test_f1_26_non_2026_regulations_switches_prompt_and_hides_2026_ers_fields(self) -> None:
-        from racing.common.canonical import OwnCarState, Provenance
+        from racing.common.canonical import OwnCarState, Provenance, SessionState
 
         clock = FakeClock(600.0)
         with tempfile.TemporaryDirectory() as tmp:
@@ -1897,6 +1897,12 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                                 "UPDATE current_state SET payload = ?, updated_at = ?, seq = 2 "
                                 "WHERE session_id = 1 AND domain = 'own_car'",
                                 (json.dumps(own25.to_dict()), clock.now),
+                            )
+                            session25 = SessionState(game_id="f1_26", session_uid="u26", ruleset="f1_25")
+                            conn.execute(
+                                "INSERT INTO current_state (session_id, domain, payload, updated_at, seq) "
+                                "VALUES (1, 'session', ?, ?, 2)",
+                                (json.dumps(session25.to_dict()), clock.now),
                             )
 
                         self.assertEqual(h.active_game_id(), "f1_25")

@@ -76,6 +76,9 @@ class SessionState(Serde):
     track_length_m: float | None = None
     # Timed races: laps still raced after the clock reaches zero (AMS2 "+N laps").
     additional_laps: int | None = None
+    # The rules the session runs under when that differs from game_id (F1 26 running the
+    # 2025 regulations reports "f1_25"); None means game_id's own rules.
+    ruleset: str | None = None
 
 
 @dataclass

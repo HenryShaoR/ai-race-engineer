@@ -72,7 +72,7 @@ class Harness(ABC):
         return []
 
     def active_game_id(self) -> str | None:
-        """Return the effective game/regulation profile identifier of the active session (e.g. 'f1_25' for a 2025 car under 'f1_26' telemetry)."""
+        """The game id whose rules apply to the active session (its ruleset, e.g. f1_25 for F1 26 under the 2025 rules)."""
         return None
 
     def active_session_id(self) -> int | None:
@@ -362,12 +362,6 @@ class LocalHarness(Harness):
         sess = self._race_repo.active_session()
         if sess is None:
             return None
-        if sess.game_id == "f1_26":
-            own_snap = self._race_repo.current(DomainName.OWN_CAR, sess.id)
-            if (
-                own_snap is not None
-                and own_snap.state is not None
-                and own_snap.state.regulations_2026 is False
-            ):
-                return "f1_25"
-        return sess.game_id
+        snap = self._race_repo.current(DomainName.SESSION, sess.id)
+        ruleset = snap.state.ruleset if snap is not None and snap.state is not None else None
+        return ruleset or sess.game_id

@@ -121,7 +121,6 @@ def _game_id_comparisons(mod: Module) -> list[str]:
     return found
 
 
-@pytest.mark.xfail(strict=True, reason="harness.py and sampler/main.py branch on game ids (Stage 3)")
 def test_game_ids_are_compared_only_in_game_aware_modules() -> None:
     found = []
     for mod in MODULES:

@@ -6,6 +6,7 @@
    "payload": {
     "additional_laps": 1,
     "game_id": "ams2",
+    "ruleset": null,
     "session_time_left_s": 301.0,
     "session_type": "race",
     "session_uid": "d7a76057eed4b452",
@@ -659,6 +660,7 @@
     "own_car.wing_damage_fr_pct": "unavailable",
     "session.additional_laps": "native",
     "session.game_id": "native",
+    "session.ruleset": "unavailable",
     "session.session_time_left_s": "native",
     "session.session_type": "native",
     "session.session_uid": "native",
@@ -730,7 +732,7 @@
     "counts": {
      "derived": 1,
      "native": 59,
-     "unavailable": 27
+     "unavailable": 28
     },
     "fields": {
      "derived": {
@@ -838,6 +840,9 @@
        "own_car.regulations_2026",
        "own_car.wing_damage_fl_pct",
        "own_car.wing_damage_fr_pct"
+      ],
+      "session": [
+       "session.ruleset"
       ],
       "tyres": [
        "tyres.age_laps",
