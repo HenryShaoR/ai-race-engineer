@@ -31,7 +31,6 @@ from racing.common.canonical import (
     DriverStanding,
     FlagsState,
     FlagType,
-    NativeCode,
     NativeEvent,
     OwnCarState,
     SafetyCarStatus,
@@ -50,6 +49,7 @@ from racing.common.units import (
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.buffers.shm_consistency import VersionBlock
+from racing.sampler.decoders.components.penalties import PenaltyCategory, PenaltyTracker, penalty_issued, penalty_served
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
 from racing.sampler.decoders.maps.rf2_structs import (
@@ -110,81 +110,79 @@ class _SessionTracker(SessionUidTracker[float]):
         self._last_et = et
 
 
-class PenaltyTracker:
+@dataclass(frozen=True)
+class _PenaltyState:
+    count: int
+    stopped: bool
+    lap: int
+    track_limits: tuple[float, float | None] | None
+
+
+class Rf2PenaltyTracker(PenaltyTracker[_PenaltyState]):
     """Native penalty events from the player's penalty count (and LMU's track-limit points).
 
     rF2 and LMU only say how many penalties are outstanding, not which kind, so:
-    - a count that rises is a ``PENA`` event (kind unknown, never a time penalty);
-    - a count that falls is served: ``SGSV`` if the car was stopped in its box on this or the
-      previous update (rF2 clears a stop-and-go when the car stops), else ``DTSV`` (LMU cleared
-      a drive-through at the pit exit);
-    - each new whole track-limit penalty point (LMU) is a ``PENA`` warning.
-    Baselines reset per session, so a restart's zeroed counters raise nothing.
+    - a count that rises is a penalty (kind unknown, never a time penalty);
+    - a count that falls is served: a stop-and-go if the car was stopped in its box on this or the
+      previous update (rF2 clears a stop-and-go when the car stops), else a drive-through (LMU
+      cleared one at the pit exit);
+    - each new track-limit penalty step (LMU) is a warning.
     """
 
     def __init__(self, stopped_states: frozenset[int]) -> None:
+        super().__init__()
         self.stopped_states = stopped_states
-        self._uid: str | None = None
-        self._penalties: int | None = None
-        self._was_stopped = False
-        self._points: int | None = None
 
-    def events(
-        self,
-        view: Rf2View,
-        uid: str | None,
-        ts: float,
-        track_limits: tuple[float, float | None] | None = None,
-    ) -> list[NativeEvent]:
+    def state(self, view: Rf2View, track_limits: tuple[float, float | None] | None) -> _PenaltyState | None:
         player = view.player
-        if player is None or uid is None:
-            return []
-        count = int(player.mNumPenalties)
-        stopped = int(player.mPitState) in self.stopped_states
-        # Every step counts (LMU shows 0.25 points per step to the driver): seen live, a cut
-        # kept for ~4 s without giving the advantage back added one step.
-        points = float(track_limits[0]) if track_limits is not None else None
-        if uid != self._uid:
-            self._uid, self._penalties, self._was_stopped, self._points = uid, count, stopped, points
-            return []
+        if player is None:
+            return None
+        return _PenaltyState(
+            count=int(player.mNumPenalties),
+            stopped=int(player.mPitState) in self.stopped_states,
+            lap=int(player.mTotalLaps) + 1,
+            track_limits=track_limits,
+        )
+
+    def diff(self, prev: _PenaltyState, curr: _PenaltyState, ts: float) -> list[NativeEvent]:
         out: list[NativeEvent] = []
-        lap = int(player.mTotalLaps) + 1
-        if self._penalties is not None and count > self._penalties:
-            out.append(NativeEvent(code=NativeCode.PENALTY_ISSUED, timestamp_s=ts, payload={
-                "penalty": "pending_penalty",
-                "infringement": "unknown",
-                "category": "penalty",
-                "summary": (
+        if curr.count > prev.count:
+            out.append(penalty_issued(
+                ts,
+                penalty="pending_penalty",
+                infringement="unknown",
+                category=PenaltyCategory.PENALTY,
+                summary=(
                     "Penalty to serve in the pit lane (the game does not say whether it is a "
                     "drive-through or a stop-and-go)"
                 ),
-                "pending_penalties": count,
-                "is_player": True,
-                "lap": lap,
-            }))
-        elif self._penalties is not None and count < self._penalties:
+                lap=curr.lap,
+                pending_penalties=curr.count,
+            ))
+        elif curr.count < prev.count:
             # Cleared while stopped: a stop-and-go, or (LMU) a time penalty served during the
             # stop; the game does not say which. Cleared on the move: a drive-through.
-            if stopped or self._was_stopped:
-                out.append(NativeEvent(code=NativeCode.STOP_GO_SERVED, timestamp_s=ts, payload={
-                    "penalty": "served_while_stopped", "pending_penalties": count,
-                    "is_player": True, "inferred_from": "pit_state"}))
+            if curr.stopped or prev.stopped:
+                out.append(penalty_served(ts, drive_through=False, penalty="served_while_stopped",
+                                          pending_penalties=curr.count, inferred_from="pit_state"))
             else:
-                out.append(NativeEvent(code=NativeCode.DRIVE_THROUGH_SERVED, timestamp_s=ts, payload={
-                    "pending_penalties": count, "is_player": True, "inferred_from": "pit_state"}))
-        if track_limits is not None and points is not None and self._points is not None and points > self._points:
-            total, per_penalty = track_limits
-            limit = f"; a penalty follows at {per_penalty:g} points" if per_penalty else ""
-            out.append(NativeEvent(code=NativeCode.PENALTY_ISSUED, timestamp_s=ts, payload={
-                "penalty": "track_limits_warning",
-                "infringement": "track_limits",
-                "category": "warning",
-                "summary": f"Track limits: {total:g} penalty points{limit}",
-                "track_limits_points": total,
-                "is_player": True,
-                "lap": lap,
-            }))
-        self._penalties, self._was_stopped, self._points = count, stopped, points
+                out.append(penalty_served(ts, drive_through=True, pending_penalties=curr.count,
+                                          inferred_from="pit_state"))
+        # Every step counts (LMU shows 0.25 points per step to the driver): seen live, a cut
+        # kept for ~4 s without giving the advantage back added one step.
+        if curr.track_limits is not None and prev.track_limits is not None:
+            total, per_penalty = curr.track_limits
+            if total > prev.track_limits[0]:
+                limit = f"; a penalty follows at {per_penalty:g} points" if per_penalty else ""
+                out.append(penalty_issued(
+                    ts,
+                    penalty="track_limits_warning",
+                    infringement="track_limits",
+                    category=PenaltyCategory.WARNING,
+                    summary=f"Track limits: {total:g} penalty points{limit}",
+                    lap=curr.lap,
+                    track_limits_points=total,
+                ))
         return out
 
 
@@ -384,7 +382,7 @@ class Rf2Decoder(FieldMapDecoder):
         self,
         *,
         layouts: Mapping[str, tuple[Rf2Layout, Mapping[str, str]]],
-        penalties: PenaltyTracker,
+        penalties: Rf2PenaltyTracker,
         track_limits: Callable[[Rf2View], tuple[float, float | None] | None],
         game_id: str,
         **kwargs: Any,
@@ -411,7 +409,10 @@ class Rf2Decoder(FieldMapDecoder):
 
     def derive_events(self, view: Rf2View, frame: CanonicalFrame) -> list[NativeEvent]:
         uid = frame.session.session_uid if frame.session is not None else None
-        return self._penalties.events(view, uid or None, frame.timestamp_s, self._track_limits(view))
+        state = self._penalties.state(view, self._track_limits(view))
+        if not uid or state is None:
+            return []
+        return self._penalties.events(uid, state, frame.timestamp_s)
 
 
 @dataclass(frozen=True)
@@ -523,7 +524,7 @@ class Rf2FamilySpec(ShmGameSpec):
     def build_decoder(self) -> Rf2Decoder:
         return Rf2Decoder(
             layouts=self.sources(),
-            penalties=PenaltyTracker(self.stopped_pit_states()),
+            penalties=Rf2PenaltyTracker(self.stopped_pit_states()),
             track_limits=self.track_limits,
             game_id=self.game_id,
             field_map=self.build_field_map(),

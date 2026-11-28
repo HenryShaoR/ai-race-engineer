@@ -24,7 +24,7 @@ Only `racing/sampler/decoders/` knows any game's data layout. Everything after t
 | Buffers | `sampler/buffers/` | UDP, shared memory (`ShmBuffer` with one `Consistency` strategy per block, plus an optional `WriteGuard`), replay and composite. `SlotStore` holds the latest slot per channel. |
 | `FieldMapDecoder` | `sampler/decoders/field_map.py` | Decodes changed channels through the field map, then runs the overrides. `prepare()` parses the snapshot once into the game's view, and `derive_events()` adds events derived from state changes. |
 | `FrameOverride` | `sampler/decoders/overrides.py` | Logic a field map cannot express. An override declares its trigger `channels` and the fields it `provides`; capabilities and freshness follow from that. |
-| Components | `sampler/decoders/components/` | `GameClock` (F1 flashbacks) and `SessionUidTracker` (session ids for games that have none). |
+| Components | `sampler/decoders/components/` | `GameClock` (F1 flashbacks), `SessionUidTracker` (session ids for games that have none) and `PenaltyTracker` with `penalty_issued`/`penalty_served` (one payload shape for player penalties). |
 | `SessionStore` | `sampler/session_store.py` | Maps frames to `sessions` rows; heartbeat. Merging a placeholder session also moves the app's conversation and subscription rows (the one cross-process write, see IMPLEMENTATION_PLAN.md section 6). |
 | `ContextTracker` | `sampler/context.py` | Per-tick facts computed once: lap change, final lap, pit entry and exit, rewind. |
 | Rules | `sampler/rules/` | `EventRule.observe()` resets on a new session, handles a rewind, then evaluates. `NativeEventRule` maps decoder events; `RaceFinishFilter` holds `race_finished` back until the player's finish. |
@@ -36,7 +36,7 @@ Only `racing/sampler/decoders/` knows any game's data layout. Everything after t
 2. **Spec**: a `ShmGameSpec` (or `GameSpec` for UDP) dataclass with `game_id`, `block_specs()` (name, size and the `Consistency` strategy the game supports), `build_field_map()` and `build_decoder()`.
 3. **Decoder**: subclass `FieldMapDecoder`. Override `prepare()` to parse the snapshot once into a view (and to drop data the game marks invalid), and `derive_events()` for penalties or other state-change events. Extractors read the view through `view_field`.
 4. **Overrides**: one small `FrameOverride` per concern (session uid, flags, standings, timing). Use `SessionUidTracker` for the session id, `StandingsTracker` and `SplineGapTracker` for other cars, and `common/units.py` for unit conversions.
-5. **Native codes**: report discrete events as `NativeCode` members. Never invent game-specific codes for the rules.
+5. **Native codes**: report discrete events as `NativeCode` members. Never invent game-specific codes for the rules. Build player penalties with `penalty_issued`/`penalty_served`, and diff penalty state with a `PenaltyTracker` subclass.
 6. **Register** the spec in `GAME_SPECS`, and add a `GameRules` entry in `common/games.py` for the app (prompt, refuelling, tyre cliff).
 7. **Tests**: `tests/sampler/decoders/test_game_spec_contract.py` covers the new spec automatically. Add a synthetic recording writer in `tests/support/<game>.py`, decoder tests in `tests/sampler/games/`, and a golden scenario in `tests/golden/test_golden.py`.
 8. **Recording**: `racing-record shm --game <id>` takes its blocks from the spec, and `racing-golden record|check` guards real recordings.

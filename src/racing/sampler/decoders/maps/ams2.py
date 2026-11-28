@@ -27,7 +27,6 @@ from racing.common.canonical import (
     CanonicalFrame,
     FlagsState,
     FlagType,
-    NativeCode,
     NativeEvent,
     OwnCarState,
     SafetyCarStatus,
@@ -46,6 +45,7 @@ from racing.common.units import (
 from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.buffers.shm_consistency import Seqlock
+from racing.sampler.decoders.components.penalties import PenaltyCategory, PenaltyTracker, penalty_issued, penalty_served
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
 from racing.sampler.decoders.maps.ams2_structs import (
@@ -169,77 +169,80 @@ class _SessionTracker(SessionUidTracker[tuple[int, int]]):
         self._restarting = game_state == GAME_RESTARTING
 
 
-class _PenaltyTracker:
+@dataclass(frozen=True)
+class _PenaltyState:
+    schedule: int
+    pit_mode: int
+    flag: int
+    race_state: int
+    lap: int | None
+
+    @classmethod
+    def of(cls, sm: Ams2SharedMemory) -> _PenaltyState:
+        idx = player_index(sm)
+        return cls(
+            schedule=int(sm.mPitSchedule),
+            pit_mode=int(sm.mPitMode),
+            flag=int(sm.mHighestFlagColour),
+            race_state=int(sm.mRaceState),
+            lap=int(sm.mParticipantInfo[idx].mCurrentLap) if idx is not None else None,
+        )
+
+
+_PENALTY_SCHEDULES = (SCHEDULE_DRIVE_THROUGH, SCHEDULE_STOP_GO)
+
+
+class Ams2PenaltyTracker(PenaltyTracker[_PenaltyState]):
     """Player penalties from the pit schedule, the flag and the race state.
 
     Seen live (demo, track-limit tolerance 1): every cut shows the black-and-white flag (8) for
     3 s; the warning that exceeds the tolerance also sets the pit schedule to drive-through on the
     same tick; a later one disqualifies (race state 4, black flag) and clears the schedule while
-    the car is on track. So: PENA warning on a new black-and-white flag, PENA penalty when the
-    schedule becomes drive-through / stop-and-go, PENA disqualification on race state 4, and
-    DTSV / SGSV only when the schedule clears in the pit lane.
+    the car is on track. So: a warning on a new black-and-white flag, a penalty when the schedule
+    becomes drive-through / stop-and-go, a disqualification on race state 4, and served only when
+    the schedule clears in the pit lane.
     """
 
     def __init__(self) -> None:
-        self._uid: str | None = None
-        self._schedule: int | None = None
-        self._pit_mode: int = 0
-        self._flag: int = 0
-        self._race_state: int = 0
-        self._warnings: int = 0
+        super().__init__()
+        self._warnings = 0
 
-    def events(self, sm: Ams2SharedMemory, uid: str, ts: float) -> list[NativeEvent]:
-        schedule, pit_mode = int(sm.mPitSchedule), int(sm.mPitMode)
-        flag, race_state = int(sm.mHighestFlagColour), int(sm.mRaceState)
-        idx = player_index(sm)
-        lap = int(sm.mParticipantInfo[idx].mCurrentLap) if idx is not None else None
-        if uid != self._uid:
-            self._uid, self._schedule, self._pit_mode = uid, schedule, pit_mode
-            self._flag, self._race_state, self._warnings = flag, race_state, 0
-            return []
+    def on_new_session(self) -> None:
+        self._warnings = 0
+
+    def diff(self, prev: _PenaltyState, curr: _PenaltyState, ts: float) -> list[NativeEvent]:
         out: list[NativeEvent] = []
-        penalty_kinds = (SCHEDULE_DRIVE_THROUGH, SCHEDULE_STOP_GO)
-        new_warning = flag == FLAG_BLACK_WHITE and self._flag != FLAG_BLACK_WHITE
+        new_warning = curr.flag == FLAG_BLACK_WHITE and prev.flag != FLAG_BLACK_WHITE
         if new_warning:
             self._warnings += 1
-        if race_state == RACE_STATE_DISQUALIFIED and self._race_state != RACE_STATE_DISQUALIFIED:
-            out.append(NativeEvent(code=NativeCode.PENALTY_ISSUED, timestamp_s=ts, payload={
-                "penalty": "disqualified",
-                "infringement": "unknown",
-                "category": "disqualification",
-                "summary": "Disqualified from the race",
-                "warnings_this_session": self._warnings,
-                "is_player": True,
-                "lap": lap,
-            }))
-        elif schedule in penalty_kinds and schedule != self._schedule:
-            drive_through = schedule == SCHEDULE_DRIVE_THROUGH
+        common = {"lap": curr.lap, "warnings_this_session": self._warnings}
+        if curr.race_state == RACE_STATE_DISQUALIFIED and prev.race_state != RACE_STATE_DISQUALIFIED:
+            out.append(penalty_issued(ts, penalty="disqualified", infringement="unknown",
+                                      category=PenaltyCategory.DISQUALIFICATION,
+                                      summary="Disqualified from the race", **common))
+        elif curr.schedule in _PENALTY_SCHEDULES and curr.schedule != prev.schedule:
+            drive_through = curr.schedule == SCHEDULE_DRIVE_THROUGH
             kind = "Drive-through penalty" if drive_through else "Stop-and-go penalty"
-            out.append(NativeEvent(code=NativeCode.PENALTY_ISSUED, timestamp_s=ts, payload={
-                "penalty": "drive_through" if drive_through else "stop_go",
-                "infringement": "repeated_warnings" if new_warning else "unknown",
-                "category": "penalty",
-                "summary": f"{kind} after repeated warnings" if new_warning else kind,
-                "warnings_this_session": self._warnings,
-                "is_player": True,
-                "lap": lap,
-            }))
+            out.append(penalty_issued(
+                ts,
+                penalty="drive_through" if drive_through else "stop_go",
+                infringement="repeated_warnings" if new_warning else "unknown",
+                category=PenaltyCategory.PENALTY,
+                summary=f"{kind} after repeated warnings" if new_warning else kind,
+                **common,
+            ))
         elif new_warning:
-            out.append(NativeEvent(code=NativeCode.PENALTY_ISSUED, timestamp_s=ts, payload={
-                "penalty": "warning",
-                "infringement": "track_limits_or_driving_standards",
-                "category": "warning",
-                "summary": "Black-and-white flag: warning for cutting the track or driving standards",
-                "warnings_this_session": self._warnings,
-                "is_player": True,
-                "lap": lap,
-            }))
-        if self._schedule in penalty_kinds and schedule not in penalty_kinds:
-            if pit_mode in PIT_LANE_MODES or self._pit_mode in PIT_LANE_MODES:
-                code = NativeCode.DRIVE_THROUGH_SERVED if self._schedule == SCHEDULE_DRIVE_THROUGH else NativeCode.STOP_GO_SERVED
-                out.append(NativeEvent(code=code, timestamp_s=ts, payload={"is_player": True}))
-        self._schedule, self._pit_mode = schedule, pit_mode
-        self._flag, self._race_state = flag, race_state
+            out.append(penalty_issued(
+                ts,
+                penalty="warning",
+                infringement="track_limits_or_driving_standards",
+                category=PenaltyCategory.WARNING,
+                summary="Black-and-white flag: warning for cutting the track or driving standards",
+                **common,
+            ))
+        in_pit_lane = curr.pit_mode in PIT_LANE_MODES or prev.pit_mode in PIT_LANE_MODES
+        if prev.schedule in _PENALTY_SCHEDULES and curr.schedule not in _PENALTY_SCHEDULES and in_pit_lane:
+            out.append(penalty_served(ts, drive_through=prev.schedule == SCHEDULE_DRIVE_THROUGH))
         return out
 
 
@@ -407,7 +410,7 @@ class Ams2Decoder(FieldMapDecoder):
         state = _State()
         overrides = [SessionOverride(state), FlagsOverride(state), StandingsOverride(state), TimingOverride(state)]
         super().__init__(overrides=overrides, **kwargs)
-        self._penalties = _PenaltyTracker()
+        self._penalties = Ams2PenaltyTracker()
         self._version_logged = False
 
     def prepare(self, raw: RawSnapshot) -> tuple[RawSnapshot, Ams2View | None]:
@@ -429,7 +432,7 @@ class Ams2Decoder(FieldMapDecoder):
 
     def derive_events(self, view: Ams2View, frame: CanonicalFrame) -> list[NativeEvent]:
         uid = frame.session.session_uid if frame.session is not None else None
-        return self._penalties.events(view.sm, uid, frame.timestamp_s) if uid else []
+        return self._penalties.events(uid, _PenaltyState.of(view.sm), frame.timestamp_s) if uid else []
 
 
 @dataclass(frozen=True)

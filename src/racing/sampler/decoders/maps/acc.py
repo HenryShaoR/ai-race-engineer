@@ -35,7 +35,6 @@ from racing.common.canonical import (
     CanonicalFrame,
     FlagsState,
     FlagType,
-    NativeCode,
     NativeEvent,
     OwnCarState,
     SafetyCarStatus,
@@ -47,6 +46,7 @@ from racing.sampler.buffers.acc_broadcast import AccBroadcastBuffer, resolve_cli
 from racing.sampler.buffers.base import RawSnapshot, TelemetryBuffer
 from racing.sampler.buffers.composite import CompositeBuffer
 from racing.sampler.decoders.base import GameDecoder
+from racing.sampler.decoders.components.penalties import PenaltyCategory, penalty_issued, penalty_served
 from racing.sampler.decoders.field_map import FieldSpec
 from racing.sampler.decoders.maps.ac import (
     AC_FLAGS,
@@ -130,16 +130,15 @@ ACC_PENALTIES: dict[int, tuple[str, str, str, int | None]] = {
 
 
 def describe_acc_penalty(code: int, penalty_time_s: float) -> dict[str, Any]:
-    """Decoded penalty payload in the same shape as F1's PENA events."""
+    """``penalty_issued`` arguments for an ACC_PENALTY_TYPE code."""
     penalty, infringement, category, stop_go_s = ACC_PENALTIES.get(
-        code, (f"unknown_{code}", "unknown", "other", None)
+        code, (f"unknown_{code}", "unknown", PenaltyCategory.OTHER, None)
     )
     out: dict[str, Any] = {
         "penalty": penalty,
         "infringement": infringement,
         "category": category,
         "penalty_type": int(code),
-        "is_player": True,
     }
     infr = infringement.replace("_", " ")
     if stop_go_s is not None:
@@ -148,12 +147,13 @@ def describe_acc_penalty(code: int, penalty_time_s: float) -> dict[str, Any]:
     elif penalty == "post_race_time_penalty" and penalty_time_s > 0:
         out["penalty_seconds"] = round(float(penalty_time_s), 1)
         summary = f"{out['penalty_seconds']:g} second post-race time penalty"
-    elif category == "disqualification":
+    elif category == PenaltyCategory.DISQUALIFICATION:
         summary = f"Disqualified for {infr}"
     else:
         summary = f"{penalty.replace('_', ' ').capitalize()} for {infr}"
     out["summary"] = summary
     return out
+
 
 # rainIntensity: 0 none, 1 drizzle, 2 light, 3 medium, 4 heavy, 5 thunderstorm
 ACC_RAIN: dict[int, tuple[str, float]] = {
@@ -282,12 +282,9 @@ class AccSpec(AcSpec):
         if code == 0:
             served = ACC_PENALTIES.get(prev_code, ("", "", "", None))[0]
             if served in ("drive_through", "stop_go"):
-                native = NativeCode.DRIVE_THROUGH_SERVED if served == "drive_through" else NativeCode.STOP_GO_SERVED
-                return [NativeEvent(code=native, timestamp_s=ts, payload={"penalty_type": prev_code, "is_player": True})]
+                return [penalty_served(ts, drive_through=served == "drive_through", penalty_type=prev_code)]
             return []
-        payload = describe_acc_penalty(code, float(curr.penaltyTime))
-        payload["lap"] = int(curr.completedLaps) + 1
-        return [NativeEvent(code=NativeCode.PENALTY_ISSUED, timestamp_s=ts, payload=payload)]
+        return [penalty_issued(ts, lap=int(curr.completedLaps) + 1, **describe_acc_penalty(code, float(curr.penaltyTime)))]
 
     def in_start_procedure(self, graphics: Any) -> bool:
         """Red lights on the grid / formation lap of a race, before any lap is completed."""
