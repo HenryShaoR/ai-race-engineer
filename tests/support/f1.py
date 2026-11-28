@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from racing.sampler.buffers.replay import RecordingWriter
-from racing.sampler.decoders.maps.f1 import F1_25_SPEC
+from tests.support.f1_packets import F1_25_PACKETS
 
 
 def _build_f1_replay_fixture(rec_path: Path) -> float:
@@ -32,7 +32,7 @@ def _build_f1_replay_fixture(rec_path: Path) -> float:
         nonlocal seq
         pit_status = 2 if in_pits else 0
         packets = {
-            "f1.session": F1_25_SPEC.pack_session_packet(
+            "f1.session": F1_25_PACKETS.pack_session_packet(
                 session_uid=4242,
                 track_id=11,
                 session_type=15,
@@ -44,12 +44,12 @@ def _build_f1_replay_fixture(rec_path: Path) -> float:
                 track_temp_c=36,
                 rain_pct=5,
             ),
-            "f1.participants": F1_25_SPEC.pack_participants_packet(
+            "f1.participants": F1_25_PACKETS.pack_participants_packet(
                 session_uid=4242,
                 names={0: "Leclerc", 1: "Norris", 2: "Verstappen"},
                 player_car_index=1,
             ),
-            "f1.lap_data": F1_25_SPEC.pack_lap_data_packet(
+            "f1.lap_data": F1_25_PACKETS.pack_lap_data_packet(
                 session_uid=4242,
                 player_car_index=1,
                 cars={
@@ -86,7 +86,7 @@ def _build_f1_replay_fixture(rec_path: Path) -> float:
                     },
                 },
             ),
-            "f1.car_telemetry": F1_25_SPEC.pack_car_telemetry_packet(
+            "f1.car_telemetry": F1_25_PACKETS.pack_car_telemetry_packet(
                 session_uid=4242,
                 player_car_index=1,
                 cars={
@@ -100,7 +100,7 @@ def _build_f1_replay_fixture(rec_path: Path) -> float:
                     }
                 },
             ),
-            "f1.car_status": F1_25_SPEC.pack_car_status_packet(
+            "f1.car_status": F1_25_PACKETS.pack_car_status_packet(
                 session_uid=4242,
                 player_car_index=1,
                 cars={
@@ -117,7 +117,7 @@ def _build_f1_replay_fixture(rec_path: Path) -> float:
                     2: {"visual_compound": 17},
                 },
             ),
-            "f1.car_damage": F1_25_SPEC.pack_car_damage_packet(
+            "f1.car_damage": F1_25_PACKETS.pack_car_damage_packet(
                 session_uid=4242,
                 player_car_index=1,
                 cars={
@@ -134,7 +134,7 @@ def _build_f1_replay_fixture(rec_path: Path) -> float:
             writer.write_slot(ch, payload, timestamp_s=ts, seq=seq)
         for ev_code in events:
             seq += 1
-            writer.write_event("f1.event", F1_25_SPEC.pack_event_packet(ev_code, session_uid=4242, player_car_index=1), timestamp_s=ts, seq=seq)
+            writer.write_event("f1.event", F1_25_PACKETS.pack_event_packet(ev_code, session_uid=4242, player_car_index=1), timestamp_s=ts, seq=seq)
 
     with RecordingWriter(rec_path, game_id="f1", transport="udp") as writer:
         # Lap 1: clean burn 2.0 kg (positive fuel margin)

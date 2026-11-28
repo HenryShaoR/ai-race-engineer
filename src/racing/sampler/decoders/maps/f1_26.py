@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import struct
-from typing import Any, Callable, Mapping
+from typing import Any, Callable
 
 from racing.common.canonical import CanonicalFrame, NativeCode, OwnCarState
 from racing.sampler.buffers.base import RawSnapshot
@@ -130,76 +130,8 @@ class F126Spec(F125Spec):
             "own_car.regulations_2026",
         )
 
-    def _session_tail_bytes(self, **kwargs: Any) -> bytes:
-        full_zones = list(kwargs.get("active_aero_zones_full") or ())
-        partial_zones = list(kwargs.get("active_aero_zones_partial") or ())
-        drs_zones = list(kwargs.get("drs_zones") or ())
 
-        buf = bytearray()
-        buf.extend(struct.pack("<BB", int(kwargs.get("active_aero_track_status", 0)), len(full_zones)))
-        for idx in range(MAX_ACTIVE_AERO_ZONES):
-            start, end = full_zones[idx] if idx < len(full_zones) else (0.0, 0.0)
-            buf.extend(_ACTIVE_AERO_ZONE_STRUCT.pack(float(start), float(end)))
 
-        buf.extend(struct.pack("<B", len(partial_zones)))
-        for idx in range(MAX_ACTIVE_AERO_ZONES):
-            start, end = partial_zones[idx] if idx < len(partial_zones) else (0.0, 0.0)
-            buf.extend(_ACTIVE_AERO_ZONE_STRUCT.pack(float(start), float(end)))
-
-        buf.extend(struct.pack("<B", len(drs_zones)))
-        for idx in range(MAX_DRS_ZONES):
-            start, end = drs_zones[idx] if idx < len(drs_zones) else (0.0, 0.0)
-            buf.extend(_DRS_ZONE_STRUCT.pack(float(start), float(end)))
-
-        buf.extend(
-            struct.pack(
-                "<fBBBBB",
-                float(kwargs.get("start_reaction_time", 0.0)),
-                0,
-                0,
-                0,
-                0,
-                0,
-            )
-        )
-        return bytes(buf)
-
-    def _car_status_pack_args(self, d: Mapping[str, Any]) -> tuple[Any, ...]:
-        base = super()._car_status_pack_args(d)
-        # Insert m_ersHarvestLimitPerLap (float) right after m_ersHarvestedThisLapMGUH (index 22).
-        return (*base[:23], float(d.get("ers_harvest_limit_per_lap", 8_500_000.0)), *base[23:])
-
-    def pack_car_telemetry2_packet(
-        self,
-        *,
-        cars: Mapping[int, Mapping[str, Any]],
-        session_uid: int = 123456789,
-        frame_identifier: int = 1,
-        player_car_index: int = 0,
-    ) -> bytes:
-        """Build a 269-byte F1 26 PacketCarTelemetry2Data payload."""
-        header = self.pack_header(
-            packet_id=PACKET_CAR_TELEMETRY_2,
-            session_uid=session_uid,
-            frame_identifier=frame_identifier,
-            player_car_index=player_car_index,
-        )
-        body = bytearray()
-        for idx in range(self.max_cars):
-            d = cars.get(idx, {})
-            body.extend(
-                self.car_telemetry2_struct.pack(
-                    int(d.get("active_aero_mode", 0)),
-                    int(bool(d.get("active_aero_available", False))),
-                    int(d.get("active_aero_activation_distance", 0)),
-                    int(bool(d.get("overtake_available", False))),
-                    int(bool(d.get("overtake_active", False))),
-                    int(d.get("overtake_activation_distance", 0)),
-                    int(bool(d.get("regulations_2026", True))),
-                    int(bool(d.get("driving_wrong_way", False))),
-                )
-            )
-        return header + bytes(body)
 
 
 F1_26_SPEC = F126Spec()

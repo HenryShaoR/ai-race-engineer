@@ -61,6 +61,7 @@ from racing.sampler.sinks.current_state import CurrentStateSink
 from racing.sampler.sinks.events import EventSink
 from racing.sampler.sinks.laps import LapSink
 from racing.sampler.sinks.samples import SampleSink
+from tests.support.f1_packets import F1_25_PACKETS, F1_26_PACKETS
 
 
 def _sample_f1_packets(
@@ -82,7 +83,7 @@ def _sample_f1_packets(
 ) -> dict[str, bytes]:
     pit_status = 2 if in_pits else 0
     return {
-        "f1.session": F1_25_SPEC.pack_session_packet(
+        "f1.session": F1_25_PACKETS.pack_session_packet(
             session_uid=session_uid,
             track_id=11,
             session_type=15,
@@ -92,11 +93,11 @@ def _sample_f1_packets(
             marshal_zones=marshal_zones or [(0.1, 0)],
             rain_pct=0,
         ),
-        "f1.participants": F1_25_SPEC.pack_participants_packet(
+        "f1.participants": F1_25_PACKETS.pack_participants_packet(
             session_uid=session_uid,
             names={0: "Leclerc", 1: "Verstappen"},
         ),
-        "f1.lap_data": F1_25_SPEC.pack_lap_data_packet(
+        "f1.lap_data": F1_25_PACKETS.pack_lap_data_packet(
             session_uid=session_uid,
             cars={
                 0: {
@@ -118,7 +119,7 @@ def _sample_f1_packets(
                 },
             },
         ),
-        "f1.car_telemetry": F1_25_SPEC.pack_car_telemetry_packet(
+        "f1.car_telemetry": F1_25_PACKETS.pack_car_telemetry_packet(
             session_uid=session_uid,
             cars={
                 0: {
@@ -132,7 +133,7 @@ def _sample_f1_packets(
                 }
             },
         ),
-        "f1.car_status": F1_25_SPEC.pack_car_status_packet(
+        "f1.car_status": F1_25_PACKETS.pack_car_status_packet(
             session_uid=session_uid,
             cars={
                 0: {
@@ -149,7 +150,7 @@ def _sample_f1_packets(
                 1: {"visual_compound": 17},
             },
         ),
-        "f1.car_damage": F1_25_SPEC.pack_car_damage_packet(
+        "f1.car_damage": F1_25_PACKETS.pack_car_damage_packet(
             session_uid=session_uid,
             cars={
                 0: {
@@ -171,8 +172,8 @@ class F1DecoderAndUdpTests(unittest.TestCase):
             buf.ingest_datagram(pkts["f1.car_telemetry"], timestamp_s=1.0)
             pkts2 = _sample_f1_packets(speed_kph=310)
             buf.ingest_datagram(pkts2["f1.car_telemetry"], timestamp_s=1.1)
-            buf.ingest_datagram(F1_25_SPEC.pack_event_packet("DRSE"), timestamp_s=1.2)
-            buf.ingest_datagram(F1_25_SPEC.pack_event_packet("CHQF"), timestamp_s=1.3)
+            buf.ingest_datagram(F1_25_PACKETS.pack_event_packet("DRSE"), timestamp_s=1.2)
+            buf.ingest_datagram(F1_25_PACKETS.pack_event_packet("CHQF"), timestamp_s=1.3)
 
             snap = buf.snapshot()
             self.assertEqual(len(snap.slots), 1)
@@ -190,7 +191,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
             sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             try:
                 sender.sendto(pkts["f1.session"], ("127.0.0.1", buf.bound_port))
-                sender.sendto(F1_25_SPEC.pack_event_packet("CHQF"), ("127.0.0.1", buf.bound_port))
+                sender.sendto(F1_25_PACKETS.pack_event_packet("CHQF"), ("127.0.0.1", buf.bound_port))
             finally:
                 sender.close()
 
@@ -243,7 +244,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         raw1 = RawSnapshot(
             timestamp_s=10.0,
             slots=slots,
-            events=(RawEvent("f1.event", F1_25_SPEC.pack_event_packet("CHQF"), 10.0, 100),),
+            events=(RawEvent("f1.event", F1_25_PACKETS.pack_event_packet("CHQF"), 10.0, 100),),
         )
         frame1 = decoder.decode(raw1)
 
@@ -313,7 +314,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         self.assertEqual(len(pkts["f1.car_telemetry"]), 1352)
         self.assertEqual(len(pkts["f1.car_status"]), 1239)
         self.assertEqual(len(pkts["f1.car_damage"]), 1041)
-        self.assertEqual(len(F1_25_SPEC.pack_event_packet("CHQF")), 45)
+        self.assertEqual(len(F1_25_PACKETS.pack_event_packet("CHQF")), 45)
         hdr = parse_f1_header(pkts["f1.session"])
         self.assertEqual(hdr.packet_format, 2025)
         self.assertEqual(hdr.game_year, 25)
@@ -323,19 +324,19 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         self.assertEqual(decoder.game_id, "f1_26")
 
         pkts_26 = {
-            "f1.session": F1_26_SPEC.pack_session_packet(
+            "f1.session": F1_26_PACKETS.pack_session_packet(
                 session_uid=202601,
                 track_id=42,
                 session_type=15,
                 active_aero_zones_full=[(0.1, 0.25)],
                 drs_zones=[(0.5, 0.7)],
             ),
-            "f1.participants": F1_26_SPEC.pack_participants_packet(
+            "f1.participants": F1_26_PACKETS.pack_participants_packet(
                 session_uid=202601,
                 player_car_index=23,
                 names={0: "Antonelli", 23: "CadillacDriver"},
             ),
-            "f1.lap_data": F1_26_SPEC.pack_lap_data_packet(
+            "f1.lap_data": F1_26_PACKETS.pack_lap_data_packet(
                 session_uid=202601,
                 player_car_index=23,
                 cars={
@@ -343,12 +344,12 @@ class F1DecoderAndUdpTests(unittest.TestCase):
                     23: {"position": 24, "current_lap": 5, "last_lap_ms": 106500},
                 },
             ),
-            "f1.car_telemetry": F1_26_SPEC.pack_car_telemetry_packet(
+            "f1.car_telemetry": F1_26_PACKETS.pack_car_telemetry_packet(
                 session_uid=202601,
                 player_car_index=23,
                 cars={23: {"speed_kph": 334, "gear": 8, "rpm": 12100, "engine_temp_c": 105}},
             ),
-            "f1.car_status": F1_26_SPEC.pack_car_status_packet(
+            "f1.car_status": F1_26_PACKETS.pack_car_status_packet(
                 session_uid=202601,
                 player_car_index=23,
                 cars={
@@ -363,12 +364,12 @@ class F1DecoderAndUdpTests(unittest.TestCase):
                     }
                 },
             ),
-            "f1.car_damage": F1_26_SPEC.pack_car_damage_packet(
+            "f1.car_damage": F1_26_PACKETS.pack_car_damage_packet(
                 session_uid=202601,
                 player_car_index=23,
                 cars={23: {"fl_wing_damage": 12, "fr_wing_damage": 3}},
             ),
-            "f1.car_telemetry_2": F1_26_SPEC.pack_car_telemetry2_packet(
+            "f1.car_telemetry_2": F1_26_PACKETS.pack_car_telemetry2_packet(
                 session_uid=202601,
                 player_car_index=23,
                 cars={
@@ -396,7 +397,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
             ch: RawSlot(ch, data, 5.0, idx + 1)
             for idx, (ch, data) in enumerate(pkts_26.items())
         }
-        coll_event = F1_26_SPEC.pack_event_packet("COLL", details=bytes([23, 0, 2]))
+        coll_event = F1_26_PACKETS.pack_event_packet("COLL", details=bytes([23, 0, 2]))
         self.assertEqual(len(coll_event), 45)
         frame = decoder.decode(
             RawSnapshot(
@@ -431,7 +432,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
                 {
                     "f1.car_status": RawSlot(
                         "f1.car_status",
-                        F1_25_SPEC.pack_car_status_packet(
+                        F1_25_PACKETS.pack_car_status_packet(
                             player_car_index=0,
                             cars={
                                 0: {
@@ -470,13 +471,13 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         slots = {
             "f1.session": RawSlot(
                 "f1.session",
-                F1_26_SPEC.pack_session_packet(session_uid=202602, track_id=11, session_type=15),
+                F1_26_PACKETS.pack_session_packet(session_uid=202602, track_id=11, session_type=15),
                 1.0,
                 1,
             ),
             "f1.car_telemetry": RawSlot(
                 "f1.car_telemetry",
-                F1_26_SPEC.pack_car_telemetry_packet(
+                F1_26_PACKETS.pack_car_telemetry_packet(
                     session_uid=202602,
                     player_car_index=0,
                     cars={0: {"speed_kph": 310, "gear": 8, "drs_active": True}},
@@ -486,7 +487,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
             ),
             "f1.car_status": RawSlot(
                 "f1.car_status",
-                F1_26_SPEC.pack_car_status_packet(
+                F1_26_PACKETS.pack_car_status_packet(
                     session_uid=202602,
                     player_car_index=0,
                     cars={
@@ -503,7 +504,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
             ),
             "f1.car_telemetry_2": RawSlot(
                 "f1.car_telemetry_2",
-                F1_26_SPEC.pack_car_telemetry2_packet(
+                F1_26_PACKETS.pack_car_telemetry2_packet(
                     session_uid=202602,
                     player_car_index=0,
                     cars={
@@ -534,7 +535,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
             **slots,
             "f1.car_status": RawSlot(
                 "f1.car_status",
-                F1_26_SPEC.pack_car_status_packet(
+                F1_26_PACKETS.pack_car_status_packet(
                     session_uid=202602,
                     player_car_index=0,
                     cars={
@@ -574,7 +575,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
                 {
                     "f1.session": RawSlot(
                         "f1.session",
-                        F1_25_SPEC.pack_session_packet(session_type=st_id, track_id=39),
+                        F1_25_PACKETS.pack_session_packet(session_type=st_id, track_id=39),
                         1.0,
                         st_id,
                     )
@@ -585,14 +586,14 @@ class F1DecoderAndUdpTests(unittest.TestCase):
             self.assertEqual(f.session.track_name, "Silverstone (Reverse)")
 
         # Inactive (1) and invalid (0) cars filtered from standings
-        lap_pkt = F1_25_SPEC.pack_lap_data_packet(
+        lap_pkt = F1_25_PACKETS.pack_lap_data_packet(
             cars={
                 0: {"position": 1, "current_lap": 2, "result_status": 2},
                 1: {"position": 2, "current_lap": 2, "result_status": 1},
                 2: {"position": 3, "current_lap": 2, "result_status": 0},
             }
         )
-        part_pkt = F1_25_SPEC.pack_participants_packet(names={0: "Active", 1: "Inactive", 2: "Invalid"})
+        part_pkt = F1_25_PACKETS.pack_participants_packet(names={0: "Active", 1: "Inactive", 2: "Invalid"})
         f_stand = dec25.decode(
             RawSnapshot(
                 2.0,
@@ -605,8 +606,8 @@ class F1DecoderAndUdpTests(unittest.TestCase):
         self.assertEqual([e.driver_name for e in f_stand.standings.entries], ["Active"])
 
         # F1 25 DRSD and SGSV event payloads
-        drsd_pkt = F1_25_SPEC.pack_event_packet("DRSD", details=bytes([1]))
-        sgsv_pkt = F1_25_SPEC.pack_event_packet("SGSV", details=struct.pack("<Bf", 4, 5.25))
+        drsd_pkt = F1_25_PACKETS.pack_event_packet("DRSD", details=bytes([1]))
+        sgsv_pkt = F1_25_PACKETS.pack_event_packet("SGSV", details=struct.pack("<Bf", 4, 5.25))
         f_ev25 = dec25.decode(
             RawSnapshot(
                 3.0,
@@ -627,10 +628,10 @@ class F1DecoderAndUdpTests(unittest.TestCase):
                 4.0,
                 {},
                 events=(
-                    RawEvent("f1.event", F1_26_SPEC.pack_event_packet("PMEN", details=bytes([2])), 4.0, 1),
-                    RawEvent("f1.event", F1_26_SPEC.pack_event_packet("PMDI"), 4.1, 2),
-                    RawEvent("f1.event", F1_26_SPEC.pack_event_packet("OVEN"), 4.2, 3),
-                    RawEvent("f1.event", F1_26_SPEC.pack_event_packet("OVDI"), 4.3, 4),
+                    RawEvent("f1.event", F1_26_PACKETS.pack_event_packet("PMEN", details=bytes([2])), 4.0, 1),
+                    RawEvent("f1.event", F1_26_PACKETS.pack_event_packet("PMDI"), 4.1, 2),
+                    RawEvent("f1.event", F1_26_PACKETS.pack_event_packet("OVEN"), 4.2, 3),
+                    RawEvent("f1.event", F1_26_PACKETS.pack_event_packet("OVDI"), 4.3, 4),
                 ),
             )
         )
@@ -730,14 +731,14 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             no_zones = packet_kw.get("marshal_zones") == []
             pkts = _sample_f1_packets(lap=1, **packet_kw)
             if no_zones:  # the helper substitutes a default zone for an empty list
-                pkts["f1.session"] = F1_25_SPEC.pack_session_packet(
+                pkts["f1.session"] = F1_25_PACKETS.pack_session_packet(
                     session_uid=999, track_id=11, session_type=15, total_laps=53, track_length_m=5793,
                     safety_car_status=packet_kw.get("safety_car", 0), marshal_zones=[], rain_pct=0,
                 )
             seq[0] += 10
             slots = {ch: RawSlot(ch, d, ts, seq[0] + i) for i, (ch, d) in enumerate(pkts.items())}
             raw_events = tuple(
-                RawEvent("f1.event", F1_25_SPEC.pack_event_packet(code), ts, seq[0] + 9) for code in events
+                RawEvent("f1.event", F1_25_PACKETS.pack_event_packet(code), ts, seq[0] + 9) for code in events
             )
             frame = decoder.decode(RawSnapshot(ts, slots, raw_events))
             return frame, [e for e in rule.evaluate(frame, tracker.update(frame))]
@@ -833,10 +834,10 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         self.assertFalse(EVENT_CATALOG["blue_flag"].default_subscribed[SessionType.PRACTICE])
 
     def test_f1_brake_temps_and_car_settings_decoded(self) -> None:
-        for spec in (F1_25_SPEC, F1_26_SPEC):
+        for spec, packets in ((F1_25_SPEC, F1_25_PACKETS), (F1_26_SPEC, F1_26_PACKETS)):
             decoder = spec.build_decoder()
-            telem = spec.pack_car_telemetry_packet(cars={0: {"brake_temps": (310, 320, 510, 520)}})
-            status = spec.pack_car_status_packet(
+            telem = packets.pack_car_telemetry_packet(cars={0: {"brake_temps": (310, 320, 510, 520)}})
+            status = packets.pack_car_status_packet(
                 cars={0: {"traction_control": 2, "anti_lock_brakes": 1, "fuel_mix": 3, "front_brake_bias": 57}}
             )
             frame = decoder.decode(
@@ -879,7 +880,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             lap: int = 8,
         ) -> list[str]:
             pkts = _sample_f1_packets(lap=lap, fuel_rem_laps=rem)
-            pkts["f1.session"] = F1_25_SPEC.pack_session_packet(
+            pkts["f1.session"] = F1_25_PACKETS.pack_session_packet(
                 session_uid=999,
                 track_id=11,
                 session_type=session_type,
@@ -937,7 +938,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                         w.write_slot(ch, payload, ts, seq)
                     if ts == 2.4:
                         seq += 1
-                        w.write_event("f1.event", F1_25_SPEC.pack_event_packet("CHQF"), 2.4, seq)
+                        w.write_event("f1.event", F1_25_PACKETS.pack_event_packet("CHQF"), 2.4, seq)
 
             conn = connect_db(db_path)
             apply_migrations(conn)
@@ -1183,7 +1184,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                     for payload in _sample_f1_packets(**params).values():
                         buf.ingest_datagram(payload, timestamp_s=ts)
                     if send_chqf:
-                        buf.ingest_datagram(F1_25_SPEC.pack_event_packet("CHQF"), timestamp_s=ts)
+                        buf.ingest_datagram(F1_25_PACKETS.pack_event_packet("CHQF"), timestamp_s=ts)
                     sampler.tick()
                     if idx == 2:
                         # Early CHQF before finish line must not have recorded Lap 5 or released race_finished yet
@@ -1228,7 +1229,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                     for payload in _sample_f1_packets(session_uid=101, lap=lap, last_lap_ms=last_ms).values():
                         buf.ingest_datagram(payload, timestamp_s=ts)
                     if send_chqf:
-                        buf.ingest_datagram(F1_25_SPEC.pack_event_packet("CHQF"), timestamp_s=ts)
+                        buf.ingest_datagram(F1_25_PACKETS.pack_event_packet("CHQF"), timestamp_s=ts)
                     sampler.tick()
                 sid1 = sampler.session_id
 
@@ -1241,7 +1242,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                     for payload in _sample_f1_packets(session_uid=202, lap=lap, last_lap_ms=last_ms).values():
                         buf.ingest_datagram(payload, timestamp_s=ts)
                     if send_chqf:
-                        buf.ingest_datagram(F1_25_SPEC.pack_event_packet("CHQF"), timestamp_s=ts)
+                        buf.ingest_datagram(F1_25_PACKETS.pack_event_packet("CHQF"), timestamp_s=ts)
                     sampler.tick()
                 sid2 = sampler.session_id
             finally:
@@ -1274,7 +1275,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
     def test_f1_decodes_flbk_event_details(self) -> None:
         raw_evt = RawEvent(
             channel="f1.event",
-            data=F1_26_SPEC.pack_event_packet("FLBK", struct.pack("<If", 1234, 56.75)),
+            data=F1_26_PACKETS.pack_event_packet("FLBK", struct.pack("<If", 1234, 56.75)),
             timestamp_s=12.0,
             seq=1,
         )
@@ -1294,7 +1295,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             probe_sock.close()
 
             pkts = _sample_f1_packets(session_uid=9090, lap=2)
-            flbk_pkt = F1_26_SPEC.pack_event_packet("FLBK", struct.pack("<If", 1234, 56.75), session_uid=9090)
+            flbk_pkt = F1_26_PACKETS.pack_event_packet("FLBK", struct.pack("<If", 1234, 56.75), session_uid=9090)
 
             def send_packets() -> None:
                 time.sleep(0.05)
@@ -1356,24 +1357,24 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
 
         pkts_26 = {
             "f1.session": with_game_year_25(
-                F1_26_SPEC.pack_session_packet(session_uid=202699, track_id=42, session_type=15)
+                F1_26_PACKETS.pack_session_packet(session_uid=202699, track_id=42, session_type=15)
             ),
             "f1.lap_data": with_game_year_25(
-                F1_26_SPEC.pack_lap_data_packet(
+                F1_26_PACKETS.pack_lap_data_packet(
                     session_uid=202699,
                     player_car_index=0,
                     cars={0: {"position": 1, "current_lap": 3}},
                 )
             ),
             "f1.car_telemetry": with_game_year_25(
-                F1_26_SPEC.pack_car_telemetry_packet(
+                F1_26_PACKETS.pack_car_telemetry_packet(
                     session_uid=202699,
                     player_car_index=0,
                     cars={0: {"speed_kph": 334, "gear": 8, "rpm": 12000}},
                 )
             ),
             "f1.car_telemetry_2": with_game_year_25(
-                F1_26_SPEC.pack_car_telemetry2_packet(
+                F1_26_PACKETS.pack_car_telemetry2_packet(
                     session_uid=202699,
                     player_car_index=0,
                     cars={0: {"regulations_2026": True, "overtake_available": True}},
@@ -1462,14 +1463,14 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             fl_wing: int = 0,
         ) -> dict[str, bytes]:
             raw = {
-                "f1.session": F1_26_SPEC.pack_session_packet(
+                "f1.session": F1_26_PACKETS.pack_session_packet(
                     session_uid=session_uid,
                     track_id=21,
                     session_type=15,
                     total_laps=5,
                     track_length_m=4909,
                 ),
-                "f1.lap_data": F1_26_SPEC.pack_lap_data_packet(
+                "f1.lap_data": F1_26_PACKETS.pack_lap_data_packet(
                     session_uid=session_uid,
                     cars={
                         0: {
@@ -1483,11 +1484,11 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                         }
                     },
                 ),
-                "f1.car_telemetry": F1_26_SPEC.pack_car_telemetry_packet(
+                "f1.car_telemetry": F1_26_PACKETS.pack_car_telemetry_packet(
                     session_uid=session_uid,
                     cars={0: {"speed_kph": 280, "gear": 7, "rpm": 11500}},
                 ),
-                "f1.car_status": F1_26_SPEC.pack_car_status_packet(
+                "f1.car_status": F1_26_PACKETS.pack_car_status_packet(
                     session_uid=session_uid,
                     cars={
                         0: {
@@ -1499,7 +1500,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                         }
                     },
                 ),
-                "f1.car_damage": F1_26_SPEC.pack_car_damage_packet(
+                "f1.car_damage": F1_26_PACKETS.pack_car_damage_packet(
                     session_uid=session_uid,
                     cars={0: {"fl_wing_damage": fl_wing, "fr_wing_damage": 0}},
                 ),
@@ -1585,7 +1586,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 ).values():
                     buf.ingest_datagram(p, timestamp_s=now)
                 pena_pkt = _patch_hdr(
-                    F1_26_SPEC.pack_event_packet(
+                    F1_26_PACKETS.pack_event_packet(
                         "PENA",
                         struct.pack("<BBBBBBB", 5, 27, 0, 255, 5, 2, 0),
                         session_uid=5555,
@@ -1605,7 +1606,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 # Tick 4: FLBK event + BUTN countdown event (no slot updates yet)
                 now = 1700000612.0
                 flbk_pkt = _patch_hdr(
-                    F1_26_SPEC.pack_event_packet(
+                    F1_26_PACKETS.pack_event_packet(
                         "FLBK",
                         struct.pack("<If", 5032, 79.924),
                         session_uid=5555,
@@ -1615,7 +1616,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                     overall_frame_identifier=5376,
                 )
                 butn_pkt = _patch_hdr(
-                    F1_26_SPEC.pack_event_packet("BUTN", session_uid=5555),
+                    F1_26_PACKETS.pack_event_packet("BUTN", session_uid=5555),
                     session_time=85.6,
                     frame_identifier=5032,
                     overall_frame_identifier=5376,
@@ -1698,12 +1699,12 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         decoder = F1_26_SPEC.build_decoder()
 
         def _make_slots(st: float, frm: int, ovr: int, lap: int, fuel_kg: float, seq_base: int) -> dict[str, RawSlot]:
-            lap_pkt = F1_26_SPEC.pack_lap_data_packet(session_uid=7070, cars={0: {"position": 1, "current_lap": lap}})
-            stat_pkt = F1_26_SPEC.pack_car_status_packet(
+            lap_pkt = F1_26_PACKETS.pack_lap_data_packet(session_uid=7070, cars={0: {"position": 1, "current_lap": lap}})
+            stat_pkt = F1_26_PACKETS.pack_car_status_packet(
                 session_uid=7070,
                 cars={0: {"fuel_in_tank_kg": fuel_kg, "fuel_capacity_kg": 110.0, "fuel_remaining_laps": 4.0}},
             )
-            sess_pkt = F1_26_SPEC.pack_session_packet(session_uid=7070, track_id=21, session_type=15)
+            sess_pkt = F1_26_PACKETS.pack_session_packet(session_uid=7070, track_id=21, session_type=15)
             out: dict[str, RawSlot] = {}
             for offset, (ch, p) in enumerate([("f1.session", sess_pkt), ("f1.lap_data", lap_pkt), ("f1.car_status", stat_pkt)]):
                 hdr = parse_f1_header(p)
@@ -1780,7 +1781,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 self.assertIsNone(inspect_database(db_path)["sessions"][0]["ended_at"])
 
                 now = 1700000705.0
-                send_raw = F1_26_SPEC.pack_event_packet("SEND", session_uid=6060)
+                send_raw = F1_26_PACKETS.pack_event_packet("SEND", session_uid=6060)
                 send_hdr = parse_f1_header(send_raw)
                 send_patched = (
                     F1_HEADER_STRUCT.pack(
@@ -1817,7 +1818,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             # Recording with simultaneous slot bursts + duplicate-channel boundary + SEND
             pkts1 = _sample_f1_packets(session_uid=9191, lap=1, speed_kph=280)
             pkts2 = _sample_f1_packets(session_uid=9191, lap=2, last_lap_ms=82100, speed_kph=300)
-            send_pkt = F1_25_SPEC.pack_event_packet("SEND", session_uid=9191)
+            send_pkt = F1_25_PACKETS.pack_event_packet("SEND", session_uid=9191)
             with RecordingWriter(rec_path, game_id="f1", transport="udp", created_at=1700000000.0) as w:
                 seq = 0
                 for ch, payload in pkts1.items():
@@ -1878,8 +1879,8 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
 
                 # Initial full frame on Lap 2 at st=100.0
                 for p in (
-                    F1_26_SPEC.pack_session_packet(session_uid=9292, track_id=21, session_type=15),
-                    F1_26_SPEC.pack_lap_data_packet(session_uid=9292, cars={0: {"position": 1, "current_lap": 2}}),
+                    F1_26_PACKETS.pack_session_packet(session_uid=9292, track_id=21, session_type=15),
+                    F1_26_PACKETS.pack_lap_data_packet(session_uid=9292, cars={0: {"position": 1, "current_lap": 2}}),
                 ):
                     buf2.ingest_datagram(_hdr(p, 100.0, 5000, 5000), timestamp_s=now)
                 sampler.tick()
@@ -1887,7 +1888,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 # Rewind tick receives ONLY f1.session first (own_car is None)
                 now = 1700000901.0
                 buf2.ingest_datagram(
-                    _hdr(F1_26_SPEC.pack_session_packet(session_uid=9292, track_id=21, session_type=15), 90.0, 4500, 5001),
+                    _hdr(F1_26_PACKETS.pack_session_packet(session_uid=9292, track_id=21, session_type=15), 90.0, 4500, 5001),
                     timestamp_s=now,
                 )
                 sampler.tick()
@@ -1897,7 +1898,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 # Next tick (1ms later) delivers f1.lap_data -> full sample written + flashback.lap backfilled
                 now = 1700000901.001
                 buf2.ingest_datagram(
-                    _hdr(F1_26_SPEC.pack_lap_data_packet(session_uid=9292, cars={0: {"position": 1, "current_lap": 2}}), 90.0, 4500, 5001),
+                    _hdr(F1_26_PACKETS.pack_lap_data_packet(session_uid=9292, cars={0: {"position": 1, "current_lap": 2}}), 90.0, 4500, 5001),
                     timestamp_s=now,
                 )
                 sampler.tick()
@@ -2042,7 +2043,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         ev_player = F1_25_SPEC.decode_event(
             RawEvent(
                 channel="f1.event",
-                data=F1_25_SPEC.pack_event_packet("FTLP", details=ftlp_details, player_car_index=2),
+                data=F1_25_PACKETS.pack_event_packet("FTLP", details=ftlp_details, player_car_index=2),
                 timestamp_s=10.0,
                 seq=1,
             )
@@ -2050,7 +2051,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         ev_other = F1_25_SPEC.decode_event(
             RawEvent(
                 channel="f1.event",
-                data=F1_25_SPEC.pack_event_packet("FTLP", details=ftlp_details, player_car_index=0),
+                data=F1_25_PACKETS.pack_event_packet("FTLP", details=ftlp_details, player_car_index=0),
                 timestamp_s=10.0,
                 seq=2,
             )
@@ -2372,19 +2373,19 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         dec = F1_25_SPEC.build_decoder()
         zones = [(0.0, 1), (0.35, 3), (0.55, 1), (0.80, 0)]
         pkts = {
-            "f1.session": F1_25_SPEC.pack_session_packet(
+            "f1.session": F1_25_PACKETS.pack_session_packet(
                 session_uid=7777,
                 track_length_m=5400,
                 marshal_zones=zones,
             ),
-            "f1.lap_data": F1_25_SPEC.pack_lap_data_packet(
+            "f1.lap_data": F1_25_PACKETS.pack_lap_data_packet(
                 session_uid=7777,
                 cars={
                     0: {"position": 2, "current_lap": 5, "lap_distance_m": 1200.0, "sector": 1, "result_status": 2},
                     1: {"position": 1, "current_lap": 5, "lap_distance_m": 2100.0, "sector": 2, "result_status": 2},
                 },
             ),
-            "f1.participants": F1_25_SPEC.pack_participants_packet(
+            "f1.participants": F1_25_PACKETS.pack_participants_packet(
                 session_uid=7777,
                 names={0: "Player", 1: "Leader"},
             ),
@@ -2630,7 +2631,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         self.assertEqual(ev_out.payload["car_behind"]["driver_name"], "BehindCar")
 
     def test_f1_race_fuel_margin_vs_practice_and_no_false_low_fuel(self) -> None:
-        for spec in (F1_25_SPEC, F1_26_SPEC):
+        for spec, packets in ((F1_25_SPEC, F1_25_PACKETS), (F1_26_SPEC, F1_26_PACKETS)):
             decoder = spec.build_decoder()
 
             def _decode_step(
@@ -2645,14 +2646,14 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 result_status: int = 2,
             ) -> CanonicalFrame:
                 pkts = {
-                    "f1.session": spec.pack_session_packet(
+                    "f1.session": packets.pack_session_packet(
                         session_uid=888,
                         track_id=10,
                         session_type=session_type,
                         total_laps=total_laps,
                         track_length_m=7007,
                     ),
-                    "f1.lap_data": spec.pack_lap_data_packet(
+                    "f1.lap_data": packets.pack_lap_data_packet(
                         session_uid=888,
                         cars={
                             0: {
@@ -2663,7 +2664,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                             }
                         },
                     ),
-                    "f1.car_status": spec.pack_car_status_packet(
+                    "f1.car_status": packets.pack_car_status_packet(
                         session_uid=888,
                         cars={
                             0: {
@@ -2729,13 +2730,13 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             start=1,
         ):
             pkts = {
-                "f1.session": F1_26_SPEC.pack_session_packet(
+                "f1.session": F1_26_PACKETS.pack_session_packet(
                     session_uid=909, track_id=10, session_type=15, total_laps=5, track_length_m=7007
                 ),
-                "f1.lap_data": F1_26_SPEC.pack_lap_data_packet(
+                "f1.lap_data": F1_26_PACKETS.pack_lap_data_packet(
                     session_uid=909, cars={0: {"position": 1, "current_lap": lap, "lap_distance_m": dist}}
                 ),
-                "f1.car_status": F1_26_SPEC.pack_car_status_packet(
+                "f1.car_status": F1_26_PACKETS.pack_car_status_packet(
                     session_uid=909,
                     cars={0: {"fuel_in_tank_kg": kg, "fuel_capacity_kg": 110.0, "fuel_remaining_laps": mfd}},
                 ),

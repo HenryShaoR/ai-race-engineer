@@ -44,6 +44,7 @@ from racing.devtools.inspect_db import inspect_database
 from racing.sampler.buffers.base import RawEvent
 from racing.sampler.buffers.replay import RecordingWriter
 from racing.sampler.decoders.maps.f1 import F1_25_SPEC
+from tests.support.f1_packets import F1_25_PACKETS
 from tests.support.fakes import FakeClock
 
 
@@ -662,7 +663,7 @@ class EventPolicyTests(unittest.TestCase):
         details = bytes([0, 41, 4, 255, 5, 9, 0])  # vehicle_index=4
         raw_ai = RawEvent(
             channel="f1.event",
-            data=F1_25_SPEC.pack_event_packet("PENA", details=details, player_car_index=0),
+            data=F1_25_PACKETS.pack_event_packet("PENA", details=details, player_car_index=0),
             timestamp_s=10.0,
             seq=1,
         )
@@ -674,7 +675,7 @@ class EventPolicyTests(unittest.TestCase):
 
         raw_player = RawEvent(
             channel="f1.event",
-            data=F1_25_SPEC.pack_event_packet("PENA", details=details, player_car_index=4),
+            data=F1_25_PACKETS.pack_event_packet("PENA", details=details, player_car_index=4),
             timestamp_s=11.0,
             seq=2,
         )
@@ -691,7 +692,7 @@ class EventPolicyTests(unittest.TestCase):
         ev = F1_25_SPEC.decode_event(
             RawEvent(
                 channel="f1.event",
-                data=F1_25_SPEC.pack_event_packet("PENA", details=details, player_car_index=0),
+                data=F1_25_PACKETS.pack_event_packet("PENA", details=details, player_car_index=0),
                 timestamp_s=10.0,
                 seq=1,
             )
@@ -739,7 +740,7 @@ class EventPolicyTests(unittest.TestCase):
         from racing.sampler.sinks.events import _map_native_event
 
         ev = F1_25_SPEC.decode_event(
-            RawEvent(channel="f1.event", data=F1_25_SPEC.pack_event_packet("DTSV"), timestamp_s=292.36, seq=1)
+            RawEvent(channel="f1.event", data=F1_25_PACKETS.pack_event_packet("DTSV"), timestamp_s=292.36, seq=1)
         )
         assert ev is not None
         mapped = _map_native_event(ev, 1)
@@ -756,7 +757,7 @@ class EventPolicyTests(unittest.TestCase):
         ai = F1_25_SPEC.decode_event(
             RawEvent(
                 channel="f1.event",
-                data=F1_25_SPEC.pack_event_packet("SGSV", details=bytes([4]) + bytes(4), player_car_index=0),
+                data=F1_25_PACKETS.pack_event_packet("SGSV", details=bytes([4]) + bytes(4), player_car_index=0),
                 timestamp_s=300.0,
                 seq=2,
             )
@@ -771,7 +772,7 @@ class EventPolicyTests(unittest.TestCase):
         ev = F1_25_SPEC.decode_event(
             RawEvent(
                 channel="f1.event",
-                data=F1_25_SPEC.pack_event_packet("PENA", details=details, player_car_index=0),
+                data=F1_25_PACKETS.pack_event_packet("PENA", details=details, player_car_index=0),
                 timestamp_s=10.0,
                 seq=1,
             )
@@ -789,7 +790,7 @@ class EventPolicyTests(unittest.TestCase):
         inval = F1_25_SPEC.decode_event(
             RawEvent(
                 channel="f1.event",
-                data=F1_25_SPEC.pack_event_packet(
+                data=F1_25_PACKETS.pack_event_packet(
                     "PENA", details=bytes([10, 26, 0, 255, 255, 3, 255]), player_car_index=0
                 ),
                 timestamp_s=11.0,
@@ -1152,7 +1153,7 @@ class AgentV4EndToEndTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             rec_path = Path(tmp) / "v4_replay.rec"
             with RecordingWriter(rec_path, game_id="f1", transport="udp", created_at=100.0) as writer:
-                pkt = F1_25_SPEC.pack_session_packet(
+                pkt = F1_25_PACKETS.pack_session_packet(
                     session_uid=9001,
                     track_id=11,
                     session_type=15,
