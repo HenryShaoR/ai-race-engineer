@@ -74,6 +74,10 @@ class Harness(ABC):
         """Return the effective game/regulation profile identifier of the active session (e.g. 'f1_25' for a 2025 car under 'f1_26' telemetry)."""
         return None
 
+    def active_session_id(self) -> int | None:
+        """Return the id of the active session; a new id means a new session (e.g. a restarted race)."""
+        return None
+
 
 class LocalHarness(Harness):
     """In-process Harness backed by repositories, services, ToolRegistry, and EventFeed."""
@@ -348,6 +352,10 @@ class LocalHarness(Harness):
             sess = self._race_repo.active_session()
             resolved_sid = sess.id if sess is not None else None
         return self._conv_repo.list_recent(limit=limit, session_id=resolved_sid)
+
+    def active_session_id(self) -> int | None:
+        sess = self._race_repo.active_session()
+        return sess.id if sess is not None else None
 
     def active_game_id(self) -> str | None:
         sess = self._race_repo.active_session()

@@ -60,6 +60,10 @@ class VoiceBackend(ABC):
     async def start(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
         """Initialize backend session state with available tools and prompt."""
 
+    async def reset_session(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
+        """Forget the conversation so far and continue with new tools and prompt (a new race session)."""
+        return None
+
     @abstractmethod
     async def driver_turn(self, audio_clip: bytes) -> Turn:
         """Process a driver push-to-talk audio clip through tools and audio output."""

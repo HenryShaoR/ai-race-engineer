@@ -116,6 +116,11 @@ class FakeVoiceBackend(VoiceBackend):
         self.started = True
         self.stopped = False
 
+    async def reset_session(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
+        self.tools = list(tools)
+        self.system_prompt = system_prompt
+        self.reset_count = getattr(self, "reset_count", 0) + 1
+
     def _tool_names(self) -> set[str]:
         names: set[str] = set()
         for entry in self.tools:

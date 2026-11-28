@@ -81,6 +81,15 @@ class TurnBasedBackend(VoiceBackend):
         self._started = True
         self._stopped = False
 
+    async def reset_session(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
+        self._tools = list(tools)
+        self._system_prompt = system_prompt
+        self._history = []
+        self._evicted_digest = []
+        self._compaction_summary = None
+        self._pending_context = []
+        logger.info("Turn-based conversation reset for a new session")
+
     def _prune_pending_context(self, now_s: float) -> None:
         if not self._pending_context:
             return

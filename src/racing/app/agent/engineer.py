@@ -47,6 +47,7 @@ class RaceEngineerAgent:
         self._explicit_system_prompt = system_prompt is not None
         self._fallback_game_id = game_id
         self._active_game_id = self.harness.active_game_id() or game_id
+        self._active_session_id: int | None = None
         self.system_prompt = (
             system_prompt
             if system_prompt is not None
@@ -143,6 +144,7 @@ class RaceEngineerAgent:
             if resolved_game != self._active_game_id:
                 self._active_game_id = resolved_game
                 self.system_prompt = build_system_prompt(game_id=resolved_game)
+        self._active_session_id = self.harness.active_session_id()
         self.audio_io.start()
         self.backend.set_turn_callback(self._record_turn)
         tools = self.harness.list_tools(provider=self.backend.provider_schema)
@@ -231,6 +233,36 @@ class RaceEngineerAgent:
         elif decision.action == EventAction.INJECT_SILENT:
             await self.backend.event_turn(event, respond=False)
         return decision
+
+    async def _sync_session(self) -> None:
+        """Start a fresh conversation when the active session changes (e.g. a restarted race).
+
+        The previous session's conversation, buffered events and callout state describe a
+        race that no longer exists, so the backend is reset with the new session's tools and
+        prompt. The first session seen after startup only updates the game prompt.
+        """
+        session_id = self.harness.active_session_id()
+        previous = self._active_session_id
+        if session_id is None or session_id == previous:
+            await self._sync_game_prompt()
+            return
+        self._active_session_id = session_id
+        if previous is None:
+            await self._sync_game_prompt()
+            return
+        if not self._explicit_system_prompt:
+            game = self.harness.active_game_id() or self._fallback_game_id
+            self._active_game_id = game
+            self.system_prompt = build_system_prompt(game_id=game)
+        self.policy.reset()
+        tools = self.harness.list_tools(provider=self.backend.provider_schema)
+        logger.info(
+            "New session %s (was %s, game=%s); resetting the conversation",
+            session_id,
+            previous,
+            self._active_game_id,
+        )
+        await self.backend.reset_session(tools, self.system_prompt)
 
     async def _sync_game_prompt(self) -> None:
         if self._explicit_system_prompt:
@@ -345,7 +377,7 @@ class RaceEngineerAgent:
         )
         try:
             while not self._stop_requested:
-                await self._sync_game_prompt()
+                await self._sync_session()
                 for event in self.harness.poll_events():
                     await self.handle_event(event)
 

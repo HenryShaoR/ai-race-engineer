@@ -114,6 +114,7 @@ class RealtimeBackend(VoiceBackend):
         self._setup_completed: bool = False
         self._session_started_at: float = 0.0
         self._resync_needed: bool = False
+        self._new_race_session: bool = False
         self._idle_disconnected: bool = False
         self._resync_count: int = 0
         self._next_reconnect_at: float = 0.0
@@ -456,12 +457,28 @@ class RealtimeBackend(VoiceBackend):
 
     def _build_resync_summary(self) -> str:
         """Build compact session resync context strictly through Harness.call()."""
+        if self._new_race_session:
+            payload = {"new_session": True, **build_race_context_snapshot(self._harness)}
+            return (
+                "A new session has started (for example a restarted race); anything said "
+                "before is about the previous session. Silent race state context "
+                "(do not speak until asked): "
+                + to_llm_json(payload)
+            )
         payload = {"session_resync": True, **build_race_context_snapshot(self._harness)}
         return (
             "Session reconnected cleanly. Silent race state context for continuity "
             "(do not speak until asked): "
             + to_llm_json(payload)
         )
+
+    async def reset_session(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
+        """Reconnect at the next idle moment so the new session starts with an empty conversation."""
+        self._tools = list(tools)
+        self._system_prompt = system_prompt
+        self._new_race_session = True
+        self._resync_needed = True
+        logger.info("Realtime conversation will reset for a new session")
 
     def _needs_reconnect(self) -> bool:
         return (
@@ -488,6 +505,7 @@ class RealtimeBackend(VoiceBackend):
                 await self._close_transport()
                 await self._open_session()
                 summary = self._build_resync_summary()
+                self._new_race_session = False
                 await self._inject_context_text(summary, respond=False)
                 self._resync_count += 1
                 logger.info("Realtime session resynced cleanly (#%d)", self._resync_count)
