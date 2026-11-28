@@ -132,11 +132,7 @@ class RaceEngineerAgent:
         if self._started:
             return
         self._stop_requested = False
-        if not self._explicit_system_prompt:
-            resolved_game = self.harness.active_game_id() or self._fallback_game_id
-            if resolved_game != self._active_game_id:
-                self._active_game_id = resolved_game
-                self.system_prompt = build_system_prompt(game_id=resolved_game)
+        self._use_game(self.harness.active_game_id() or self._fallback_game_id)
         self._active_session_id = self.harness.active_session_id()
         self.audio_io.start()
         self.backend.set_turn_callback(self._record_turn)
@@ -241,10 +237,7 @@ class RaceEngineerAgent:
         if previous is None:
             await self._sync_game_prompt()
             return
-        if not self._explicit_system_prompt:
-            game = self.harness.active_game_id() or self._fallback_game_id
-            self._active_game_id = game
-            self.system_prompt = build_system_prompt(game_id=game)
+        self._use_game(self.harness.active_game_id() or self._fallback_game_id)
         self.policy.reset()
         tools = self.harness.list_tools(provider=self.backend.provider_schema)
         logger.info(
@@ -255,14 +248,21 @@ class RaceEngineerAgent:
         )
         await self.backend.reset_session(tools, self.system_prompt)
 
+    def _use_game(self, game_id: str | None) -> bool:
+        """Switch the system prompt to ``game_id``'s; True when it changed.
+
+        An explicitly given system prompt is never replaced.
+        """
+        if self._explicit_system_prompt or game_id == self._active_game_id:
+            return False
+        self._active_game_id = game_id
+        self.system_prompt = build_system_prompt(game_id=game_id)
+        return True
+
     async def _sync_game_prompt(self) -> None:
-        if self._explicit_system_prompt:
-            return
         detected = self.harness.active_game_id()
-        if not detected or detected == self._active_game_id:
+        if not detected or not self._use_game(detected):
             return
-        self._active_game_id = detected
-        self.system_prompt = build_system_prompt(game_id=detected)
         self.backend.set_system_prompt(self.system_prompt)
         game_prompt = get_game_prompt(detected)
         logger.info("Detected active game '%s'; updated agent game prompt", detected)
