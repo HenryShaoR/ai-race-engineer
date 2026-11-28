@@ -8,6 +8,7 @@ from racing.common.canonical import CanonicalFrame, DriverStanding
 from racing.common.events.catalog import EventType
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
+from racing.sampler.rules.neighbors import neighbor_context
 
 
 class PitRule(EventRule):
@@ -83,41 +84,6 @@ class PitRule(EventRule):
         return entry.pit_stops if entry is not None else None
 
     @staticmethod
-    def _neighbor_context(
-        frame: CanonicalFrame,
-        curr_pos: int | None,
-    ) -> dict[str, dict[str, Any]]:
-        if curr_pos is None or curr_pos <= 0 or frame.standings is None or not frame.standings.entries:
-            return {}
-
-        p_idx = frame.standings.player_car_index
-        player_entry: DriverStanding | None = None
-        by_pos: dict[int, DriverStanding] = {}
-        for entry in frame.standings.entries:
-            by_pos[entry.position] = entry
-            if p_idx is not None and entry.car_index == p_idx:
-                player_entry = entry
-        if player_entry is None:
-            player_entry = by_pos.get(curr_pos)
-
-        result: dict[str, dict[str, Any]] = {}
-        ahead = by_pos.get(curr_pos - 1)
-        if ahead is not None:
-            result["car_ahead"] = {
-                "driver_name": ahead.driver_name,
-                "position": ahead.position,
-                "gap_s": player_entry.gap_to_car_ahead_s if player_entry is not None else None,
-            }
-        behind = by_pos.get(curr_pos + 1)
-        if behind is not None:
-            result["car_behind"] = {
-                "driver_name": behind.driver_name,
-                "position": behind.position,
-                "gap_s": behind.gap_to_car_ahead_s,
-            }
-        return result
-
-    @staticmethod
     def _laps_remaining(frame: CanonicalFrame) -> tuple[int | None, int | None]:
         total_laps = frame.session.total_laps if frame.session is not None else None
         curr_lap = frame.own_car.current_lap if frame.own_car is not None else None
@@ -149,7 +115,7 @@ class PitRule(EventRule):
             if (frame.fuel is not None and frame.fuel.fuel_margin_laps is not None)
             else None
         )
-        neighbors = self._neighbor_context(frame, pos)
+        neighbors = neighbor_context(frame, pos)
 
         emitted: list[EmittedEvent] = []
 

@@ -282,7 +282,7 @@ class AppDecoderTests(unittest.TestCase):
 
     def test_lap_row_uses_verdict_settled_at_the_line(self) -> None:
         from racing.common.canonical import CanonicalFrame, OwnCarState
-        from racing.sampler.sinks.laps import extract_completed_lap
+        from racing.sampler.completed_lap import extract_completed_lap
 
         prev = CanonicalFrame(timestamp_s=0.0, own_car=OwnCarState(current_lap_invalid=False))
         frame = CanonicalFrame(timestamp_s=1.0, own_car=OwnCarState(last_lap_invalid=True))

@@ -7,9 +7,9 @@ from typing import Any
 from racing.common.canonical import CanonicalFrame, NativeCode, Provenance
 from racing.common.events.catalog import EventType
 from racing.common.laps import build_lap_entry
+from racing.sampler.completed_lap import extract_completed_lap
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
-from racing.sampler.sinks.laps import extract_completed_lap
 
 
 class LapRule(EventRule):

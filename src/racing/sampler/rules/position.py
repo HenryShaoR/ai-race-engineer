@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from racing.common.canonical import CanonicalFrame, DriverStanding
+from racing.common.canonical import CanonicalFrame
 from racing.common.events.catalog import EventType
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
+from racing.sampler.rules.neighbors import neighbor_context
 
 
 class PositionRule(EventRule):
@@ -27,41 +28,6 @@ class PositionRule(EventRule):
         self._candidate_since_ts = None
         self._saw_pit_since_confirm = False
         self._after_flashback = False
-
-    @staticmethod
-    def _neighbor_context(
-        frame: CanonicalFrame,
-        curr_pos: int,
-    ) -> dict[str, dict[str, Any]]:
-        if frame.standings is None or not frame.standings.entries:
-            return {}
-
-        p_idx = frame.standings.player_car_index
-        player_entry: DriverStanding | None = None
-        by_pos: dict[int, DriverStanding] = {}
-        for entry in frame.standings.entries:
-            by_pos[entry.position] = entry
-            if p_idx is not None and entry.car_index == p_idx:
-                player_entry = entry
-        if player_entry is None:
-            player_entry = by_pos.get(curr_pos)
-
-        result: dict[str, dict[str, Any]] = {}
-        ahead = by_pos.get(curr_pos - 1)
-        if ahead is not None:
-            result["car_ahead"] = {
-                "driver_name": ahead.driver_name,
-                "position": ahead.position,
-                "gap_s": player_entry.gap_to_car_ahead_s if player_entry is not None else None,
-            }
-        behind = by_pos.get(curr_pos + 1)
-        if behind is not None:
-            result["car_behind"] = {
-                "driver_name": behind.driver_name,
-                "position": behind.position,
-                "gap_s": behind.gap_to_car_ahead_s,
-            }
-        return result
 
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
         if ctx.session_changed:
@@ -121,7 +87,7 @@ class PositionRule(EventRule):
             "after_pit_stop": after_pit,
             "after_flashback": after_flashback,
         }
-        payload.update(self._neighbor_context(frame, curr_pos))
+        payload.update(neighbor_context(frame, curr_pos))
 
         return [
             EmittedEvent.from_catalog(
