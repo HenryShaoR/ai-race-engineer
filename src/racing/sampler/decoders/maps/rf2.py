@@ -22,7 +22,6 @@ Findings from live probes (see the Phase 5 plan for the full notes):
 
 from __future__ import annotations
 
-import hashlib
 import math
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping
@@ -50,6 +49,7 @@ from racing.common.units import (
 )
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
+from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
 from racing.sampler.decoders.maps.rf2_structs import (
     RF2_PLUGIN_LAYOUT,
@@ -96,24 +96,16 @@ def canonical_sector(raw: int) -> int | None:
     return {0: 3, 1: 1, 2: 2}.get(int(raw))
 
 
-class _SessionTracker:
-    """session_uid per (track, session); a clock that goes back more than 2 s is a restart."""
+class _SessionTracker(SessionUidTracker[float]):
+    """Key (track, session); a clock (mCurrentET) going back more than 2 s is a restart."""
 
-    def __init__(self, game_id: str) -> None:
-        self.game_id = game_id
-        self.uid: str | None = None
-        self._key: tuple[Any, ...] | None = None
-        self._last_et: float | None = None
+    _last_et: float | None = None
 
-    def update(self, track: str, session: int, et: float, ts: float) -> str:
-        key = (track, session)
-        restarted = key == self._key and self._last_et is not None and et < self._last_et - 2.0
-        if self.uid is None or key != self._key or restarted:
-            self._key = key
-            raw = "|".join(str(k) for k in (self.game_id, *key, f"{ts:.3f}"))
-            self.uid = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+    def is_restart(self, et: float) -> bool:
+        return self._last_et is not None and et < self._last_et - 2.0
+
+    def observe(self, et: float) -> None:
         self._last_et = et
-        return self.uid
 
 
 class Rf2Decoder(FieldMapDecoder):
@@ -534,7 +526,7 @@ class Rf2FamilySpec:
             track = cstr(view.info.mTrackName)
             if not track:
                 return  # the game has not loaded a session yet
-            uid = state.session.update(track, int(view.info.mSession), float(view.info.mCurrentET), raw.timestamp_s)
+            uid = state.session.update((track, int(view.info.mSession)), float(view.info.mCurrentET), raw.timestamp_s)
             if frame.session is None:
                 frame.session = SessionState(game_id=game_id, session_uid=uid)
             frame.session.session_uid = uid

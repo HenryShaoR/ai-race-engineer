@@ -13,7 +13,6 @@ Verified against AC 1.16.4 (sm 1.7). Notes from the recordings:
 from __future__ import annotations
 
 import ctypes
-import hashlib
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Mapping
 
@@ -29,6 +28,7 @@ from racing.common.canonical import (
 from racing.common.units import CORNERS, lap_ms, litres_to_kg
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
+from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
 from racing.sampler.decoders.maps.ac_standings import (
     APP_CHANNEL,
@@ -92,33 +92,22 @@ def _cached(channel: str, struct_type: type[ctypes.Structure], payload: bytes, c
     return parsed
 
 
-class _SessionTracker:
-    """Synthesises a stable session_uid per (track, car, session type, session index) run.
+class _SessionTracker(SessionUidTracker[tuple[int, float]]):
+    """Restart: completedLaps decreasing or distanceTraveled dropping by more than 100 m.
 
-    A new uid starts when the key changes or a restart is detected (completedLaps decreasing or
-    distanceTraveled dropping by more than 100 m). The start timestamp is part of the hash, so
-    the same track/car on another day gets a different uid.
+    Progress is ``(completed_laps, distance_m)``.
     """
 
-    def __init__(self, game_id: str) -> None:
-        self.game_id = game_id
-        self.uid: str | None = None
-        self._key: tuple[Any, ...] | None = None
-        self._last_completed: int | None = None
-        self._last_distance: float | None = None
+    _last: tuple[int, float] | None = None
 
-    def update(self, key: tuple[Any, ...], completed_laps: int, distance_m: float, ts: float) -> str:
-        restarted = self._key == key and (
-            (self._last_completed is not None and completed_laps < self._last_completed)
-            or (self._last_distance is not None and distance_m < self._last_distance - 100.0)
-        )
-        if self.uid is None or key != self._key or restarted:
-            self._key = key
-            raw = "|".join(str(k) for k in (self.game_id, *key, f"{ts:.3f}"))
-            self.uid = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
-        self._last_completed = completed_laps
-        self._last_distance = distance_m
-        return self.uid
+    def is_restart(self, progress: tuple[int, float]) -> bool:
+        if self._last is None:
+            return False
+        (laps, distance), (last_laps, last_distance) = progress, self._last
+        return laps < last_laps or distance < last_distance - 100.0
+
+    def observe(self, progress: tuple[int, float]) -> None:
+        self._last = progress
 
 
 @dataclass
@@ -373,7 +362,7 @@ class AcSpec:
             # session uid (needs static for track/car)
             if st is not None:
                 uid = state.session.update(
-                    self.session_key(g, st), int(g.completedLaps), float(g.distanceTraveled), raw.timestamp_s
+                    self.session_key(g, st), (int(g.completedLaps), float(g.distanceTraveled)), raw.timestamp_s
                 )
                 if frame.session is None:
                     frame.session = SessionState(game_id=game_id, session_uid=uid)

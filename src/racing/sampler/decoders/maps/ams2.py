@@ -18,7 +18,6 @@ Built from the header layout and its documented units; live-only details are mar
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
@@ -45,6 +44,7 @@ from racing.common.units import (
 )
 from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
+from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
 from racing.sampler.decoders.maps.ams2_structs import (
     SEQUENCE_OFFSET,
@@ -80,7 +80,7 @@ SESSION_TYPES: Mapping[int, SessionType] = {
     5: SessionType.RACE,
     6: SessionType.PRACTICE,  # time attack
 }
-SESSION_FORMATION = 4
+SESSION_FORMATION, SESSION_RACE = 4, 5
 RACE_STATE_FINISHED, RACE_STATE_DISQUALIFIED = 3, 4
 FLAG_BLACK_WHITE = 8
 
@@ -143,29 +143,26 @@ def surface_temp_c(sm: Ams2SharedMemory, i: int) -> float | None:
     return across if across is not None else _avg_c(sm.mTyreTemp[i])
 
 
-class _SessionTracker:
-    """session_uid per (track, session state); a restart or falling lap count starts a new one."""
+class _SessionTracker(SessionUidTracker[tuple[int, int]]):
+    """Key (track, car, session state); progress ``(game_state, laps)``.
 
-    def __init__(self) -> None:
-        self.uid: str | None = None
-        self._key: tuple[Any, ...] | None = None
-        self._laps: int | None = None
-        self._restarting = False
+    A restart is the game leaving its restarting state or the lap count falling. The
+    formation lap belongs to its race, so formation -> race keeps the uid.
+    """
 
-    def update(self, key: tuple[Any, ...], game_state: int, laps: int, ts: float) -> str:
-        restarted = key == self._key and (
-            (self._restarting and game_state != GAME_RESTARTING)
-            or (self._laps is not None and laps < self._laps)
-        )
+    _restarting = False
+    _laps: int | None = None
+
+    def is_restart(self, progress: tuple[int, int]) -> bool:
+        game_state, laps = progress
+        return (self._restarting and game_state != GAME_RESTARTING) or (self._laps is not None and laps < self._laps)
+
+    def continues(self, old: tuple, new: tuple) -> bool:
+        return old[:-1] == new[:-1] and {old[-1], new[-1]} == {SESSION_FORMATION, SESSION_RACE}
+
+    def observe(self, progress: tuple[int, int]) -> None:
+        game_state, self._laps = progress
         self._restarting = game_state == GAME_RESTARTING
-        # The formation lap belongs to its race: keep one uid when it turns into the race.
-        same_race = self._key is not None and key[:-1] == self._key[:-1] and {key[-1], self._key[-1]} == {4, 5}
-        if self.uid is None or (key != self._key and not same_race) or restarted:
-            raw = "|".join(str(k) for k in ("ams2", *key, f"{ts:.3f}"))
-            self.uid = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
-        self._key = key
-        self._laps = laps
-        return self.uid
 
 
 class _PenaltyTracker:
@@ -300,7 +297,7 @@ def player_x(fn: Callable[[Any], Any]) -> Extractor:
 
 @dataclass
 class _State:
-    session: _SessionTracker = field(default_factory=_SessionTracker)
+    session: _SessionTracker = field(default_factory=lambda: _SessionTracker("ams2"))
     standings: StandingsTracker = field(default_factory=StandingsTracker)
     validity: LapValidityLatch = field(default_factory=LapValidityLatch)
     penalties: _PenaltyTracker = field(default_factory=_PenaltyTracker)
@@ -447,7 +444,7 @@ class Ams2Spec:
                 return
             laps = int(sm.mParticipantInfo[idx].mLapsCompleted) if idx is not None else 0
             uid = state.session.update((name, cstr(sm.mCarName), int(sm.mSessionState)),
-                                       int(sm.mGameState), laps, raw.timestamp_s)
+                                       (int(sm.mGameState), laps), raw.timestamp_s)
             if uid != state.uid:
                 state.uid = uid
                 state.standings.reset()
