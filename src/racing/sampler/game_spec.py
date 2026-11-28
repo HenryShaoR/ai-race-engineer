@@ -92,4 +92,4 @@ class ShmGameSpec(GameSpec):
         """Channel -> the named block it is read from."""
 
     def build_base_live_buffer(self, cfg: SamplerConfig) -> TelemetryBuffer:
-        return ShmBuffer(self.block_specs(), stall_s=cfg.shm_stall_s)
+        return ShmBuffer(self.block_specs(), stall_s=cfg.shm.stall_s)

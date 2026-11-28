@@ -221,7 +221,7 @@ There is no address to discover. Each game publishes its blocks under fixed, doc
 |---|---|---|
 | Assetto Corsa, ACC | `Local\acpmf_physics`, `Local\acpmf_graphics`, `Local\acpmf_static` | AC, ACC and AC Rally share these names, so the struct layout you apply decides the game. ACC also offers a UDP broadcasting API that must be enabled in the game's configuration |
 | AC EVO | `Local\acevo_pmf_physics`, `..._graphics`, `..._static` | Recent libraries use these. One compatibility project lists the old acpmf names for EVO, so `GameRegistry` should try the EVO names first and fall back |
-| LMU | `LMU_Data` (one block of about 325 KB: generic, paths, scoring, telemetry), plus the lock `LMU_SharedMemoryLockData` | Built in. Needs Settings > Gameplay > Enable Plugins and a restart. The structs are rFactor 2's with LMU fields in the expansion bytes. The rF2 plugin blocks remain a fallback (`sampler.lmu.source: rf2_plugin`) |
+| LMU | `LMU_Data` (one block of about 325 KB: generic, paths, scoring, telemetry), plus the lock `LMU_SharedMemoryLockData` | Built in. Needs Settings > Gameplay > Enable Plugins and a restart. The structs are rFactor 2's with LMU fields in the expansion bytes. The rF2 plugin blocks remain a fallback (`sampler.games.lmu.source: rf2_plugin`) |
 | rFactor 2 | `$rFactor2SMMP_Telemetry$`, `$rFactor2SMMP_Scoring$`, `$rFactor2SMMP_Rules$`, `$rFactor2SMMP_Extended$` | Needs the community `rFactor2SharedMemoryMapPlugin64.dll`, installed with `racing-install-rf2-plugin`. Each block has an 8-byte version header |
 | AMS2 | `$pcars2$` (20,700 bytes, Project CARS 2 layout version 14) | Needs Options > System > Shared Memory = "Project CARS 2"; game updates can reset it. The demo works the same as the full game |
 

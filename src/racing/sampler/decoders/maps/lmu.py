@@ -51,7 +51,7 @@ LMU_MISSING_HINT = (
 )
 LMU_PLUGIN_MISSING_HINT = (
     "rF2 Shared Memory Map Plugin not loaded in LMU: install it with "
-    "racing-install-rf2-plugin --game lmu, or use sampler.lmu.source: builtin"
+    "racing-install-rf2-plugin --game lmu, or use sampler.games.lmu.source: builtin"
 )
 
 
@@ -76,8 +76,8 @@ class LmuSpec(Rf2FamilySpec):
             raise ValueError(f"LMU source must be one of {LMU_SOURCES}, got {self.source!r}")
 
     def build_base_live_buffer(self, cfg: SamplerConfig) -> TelemetryBuffer:
-        """Live blocks follow ``sampler.lmu.source``; the decoder reads either source."""
-        return ShmBuffer(replace(self, source=cfg.lmu.source).block_specs(), stall_s=cfg.shm_stall_s)
+        """Live blocks follow ``sampler.games.lmu.source``; the decoder reads either source."""
+        return ShmBuffer(replace(self, source=cfg.games.lmu.source).block_specs(), stall_s=cfg.shm.stall_s)
 
     def sources(self) -> dict[str, tuple[Rf2Layout, dict[str, str]]]:
         # The decoder accepts either source, so a recording from one replays with the other.

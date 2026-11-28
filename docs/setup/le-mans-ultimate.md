@@ -15,11 +15,12 @@ In `config.yaml`:
 ```yaml
 sampler:
   game_id: lmu
-  lmu:
-    source: builtin
+  games:
+    lmu:
+      source: builtin
 ```
 
-`builtin` is the default, so you can leave out the `lmu:` section.
+`builtin` is the default, so you can leave out the `games:` section.
 
 AiRaceEngineer must run on the same PC as LMU and in the same Windows session. Run it as the same user and with the same rights as the game; if LMU runs as administrator, so must AiRaceEngineer.
 
@@ -59,4 +60,4 @@ The [rF2 Shared Memory Map Plugin](rfactor2.md) also works in LMU. Use it only i
 racing-install-rf2-plugin --game lmu --dll "<path to rf2_sm_tools_3.7.15.1.zip>"
 ```
 
-Then set `sampler.lmu.source: rf2_plugin`.
+Then set `sampler.games.lmu.source: rf2_plugin`.

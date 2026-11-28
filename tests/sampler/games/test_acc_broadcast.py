@@ -174,19 +174,19 @@ class ConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "c.yaml"
             path.write_text(
-                "sampler:\n  acc_broadcast:\n    port: auto\n    password: ''\n    update_ms: 100\n",
+                "sampler:\n  games:\n    acc:\n      broadcast:\n        port: auto\n        password: ''\n        update_ms: 100\n",
                 encoding="utf-8",
             )
-            cfg = load_config(path).sampler.acc_broadcast
+            cfg = load_config(path).sampler.games.acc.broadcast
             self.assertTrue(cfg.enabled)
             self.assertIsNone(cfg.port)
             self.assertEqual(cfg.password, "")  # an empty password is a real value, not auto
             self.assertIsNone(cfg.command_password)
             self.assertEqual(cfg.update_ms, 100)
-            path.write_text("sampler:\n  acc_broadcast:\n    port: 70000\n", encoding="utf-8")
+            path.write_text("sampler:\n  games:\n    acc:\n      broadcast:\n        port: 70000\n", encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_config(path)
-        self.assertTrue(load_config().sampler.acc_broadcast.enabled)
+        self.assertTrue(load_config().sampler.games.acc.broadcast.enabled)
 
 
 # ---------------------------------------------------------------------------- client buffer
@@ -340,7 +340,7 @@ class CompositeTests(unittest.TestCase):
         buf = profile.build_live_buffer(cfg)
         self.assertIsInstance(buf, CompositeBuffer)
         self.assertIsInstance(buf.buffers[1], AccBroadcastBuffer)
-        cfg.acc_broadcast.enabled = False
+        cfg.games.acc.broadcast.enabled = False
         self.assertNotIsInstance(profile.build_live_buffer(cfg), CompositeBuffer)
         self.assertFalse(profile.composite_enabled(cfg))
 

@@ -36,14 +36,14 @@ AC publishes telemetry through Windows shared memory (`Local\acpmf_physics`, `_g
 2. Enable it once: Content Manager > Settings > Assetto Corsa > Python apps (original launcher: Options > General > UI Modules), tick **AiRaceEngineer**.
 3. In a session its small window shows how many cars it writes. Check with `python -m racing.devtools.record probe --game ac` (the `cars` block should be found).
 
-With the app the leaderboard, driver names, cars in the pits, gaps and own lap validity become available (`sampler.ac_app.enabled`, default true). Without it AC falls back to shared memory only and those tools are unavailable. AC's white flag is ignored: depending on the Content Manager setting it means either last lap or slow car ahead.
+With the app the leaderboard, driver names, cars in the pits, gaps and own lap validity become available (`sampler.games.ac.app.enabled`, default true). Without it AC falls back to shared memory only and those tools are unavailable. AC's white flag is ignored: depending on the Content Manager setting it means either last lap or slow car ahead.
 
 #### Assetto Corsa Competizione (`game_id: acc`)
 
 ACC uses the same shared-memory block names and setup as AC (no in-game setting needed for shared memory). Penalties issued by race control (drive-through, stop-and-go, disqualification) are announced. Over shared memory ACC does not report other cars, lap validity (`isValidLap` stays 1 even on track-limits laps), tyre wear, surface temperatures or track length, so those are unavailable. It adds brake bias (per-car offsets in `src/racing/sampler/decoders/maps/acc_brake_bias.yaml`, editable; unlisted cars report none), TC/ABS/engine map, brake pad life, rain intensity, track grip and race-control flags (including per-sector yellows). Other cars come from ACC's UDP broadcasting API, which the sampler uses alongside shared memory:
 
 1. In `Documents\Assetto Corsa Competizione\Config\broadcasting.json` set `"updListenerPort": 9000` (0 means disabled) and keep `connectionPassword` (default `asd`). Restart ACC after changing it.
-2. Leave `sampler.acc_broadcast.port` / `password` at `auto` to read them from that file, or set them explicitly.
+2. Leave `sampler.games.acc.broadcast.port` / `password` at `auto` to read them from that file, or set them explicitly.
 3. Check it while ACC is running: `python -m racing.devtools.record probe --game acc` should show `"registered": true`.
 
 With broadcasting the leaderboard, gaps (from race progress; best-lap deltas outside races), driver names, cars in the pits, own lap validity, track length and lap distance become available. Without it, ACC falls back to shared memory only and those tools are unavailable.

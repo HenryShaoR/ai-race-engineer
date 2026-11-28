@@ -206,13 +206,13 @@ def test_lmu_block_specs_per_source() -> None:
 
 def test_lmu_config_source(tmp_path: Path) -> None:
     cfg_path = tmp_path / "config.yaml"
-    cfg_path.write_text("sampler:\n  game_id: lmu\n  lmu:\n    source: rf2_plugin\n", encoding="utf-8")
+    cfg_path.write_text("sampler:\n  game_id: lmu\n  games:\n    lmu:\n      source: rf2_plugin\n", encoding="utf-8")
     cfg = load_config(cfg_path)
-    assert cfg.sampler.lmu.source == "rf2_plugin"
+    assert cfg.sampler.games.lmu.source == "rf2_plugin"
     buffer = default_registry().get("lmu").build_live_buffer(cfg.sampler)
     assert set(buffer.blocks) == {"scoring", "telemetry"}
-    cfg_path.write_text("sampler:\n  lmu:\n    source: udp\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="sampler.lmu.source"):
+    cfg_path.write_text("sampler:\n  games:\n    lmu:\n      source: udp\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="sampler.games.lmu.source"):
         load_config(cfg_path)
 
 

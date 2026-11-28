@@ -165,11 +165,11 @@ class SeqlockTests(unittest.TestCase):
 
     def test_registry_and_config(self) -> None:
         cfg = load_config().sampler
-        self.assertTrue(cfg.ac_app.enabled)
+        self.assertTrue(cfg.games.ac.app.enabled)
         profile = default_registry().get("ac")
         self.assertIn("cars", profile.build_live_buffer(cfg).blocks)
         self.assertTrue(profile.composite_enabled(cfg))
-        cfg.ac_app.enabled = False
+        cfg.games.ac.app.enabled = False
         self.assertNotIn("cars", profile.build_live_buffer(cfg).blocks)
         acc_shm = default_registry().get("acc").build_live_buffer(cfg).buffers[0]  # ACC: never the AC app
         self.assertNotIn("cars", acc_shm.blocks)

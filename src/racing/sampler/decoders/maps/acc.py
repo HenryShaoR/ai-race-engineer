@@ -348,7 +348,7 @@ class BrakeBiasOverride(FrameOverride[AcView]):
 
 def build_acc_broadcast_buffer(cfg: SamplerConfig) -> AccBroadcastBuffer:
     """ACC broadcasting client from config, with ``auto`` values read from broadcasting.json."""
-    bc = cfg.acc_broadcast
+    bc = cfg.games.acc.broadcast
     port, password, command_password, warnings = resolve_client_settings(
         port=bc.port, password=bc.password, command_password=bc.command_password
     )
@@ -372,7 +372,7 @@ class AccBroadcastExtension(TransportExtension):
         self.spec = spec.with_broadcast()
 
     def enabled(self, cfg: SamplerConfig) -> bool:
-        return cfg.acc_broadcast.enabled
+        return cfg.games.acc.broadcast.enabled
 
     def build_decoder(self) -> GameDecoder:
         return self.spec.build_decoder()

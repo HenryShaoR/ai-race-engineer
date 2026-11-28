@@ -436,3 +436,27 @@ class RecordReplayTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_unknown_config_keys_are_rejected(tmp_path) -> None:
+    import pytest
+
+    path = tmp_path / "config.yaml"
+    path.write_text("sampler:\n  acc_broadcast:\n    enabled: false\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Unknown config key.*config.sampler: acc_broadcast"):
+        load_config(path)
+    path.write_text("voice:\n  realtime:\n    provider: gemini\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="config.voice.realtime: provider"):
+        load_config(path)
+
+
+def test_config_values_are_typed_and_validated(tmp_path) -> None:
+    import pytest
+
+    path = tmp_path / "config.yaml"
+    path.write_text("voice:\n  push_to_talk:\n    min_clip_ms: lots\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="config.voice.push_to_talk.min_clip_ms must be a number"):
+        load_config(path)
+    path.write_text("voice:\n  push_to_talk:\n    max_clip_ms: 10\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="max_clip_ms must be >= min_clip_ms"):
+        load_config(path)

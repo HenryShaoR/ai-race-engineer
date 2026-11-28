@@ -463,7 +463,7 @@ class AcAppExtension(TransportExtension):
         self.spec = spec.with_app()
 
     def enabled(self, cfg: SamplerConfig) -> bool:
-        return cfg.ac_app.enabled
+        return cfg.games.ac.app.enabled
 
     def build_decoder(self) -> GameDecoder:
         return self.spec.build_decoder()

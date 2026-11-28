@@ -24,25 +24,29 @@ sampler:
   shm:
     # Re-open a shared-memory block whose update counter has not changed for this long (s)
     stall_s: 2.0
-  # ACC only: the broadcasting API (UDP) adds other cars (leaderboard, gaps) and lap validity.
-  # Enable it in Documents/Assetto Corsa Competizione/Config/broadcasting.json (updListenerPort > 0).
-  acc_broadcast:
-    enabled: true
-    host: 127.0.0.1
-    # auto = read updListenerPort / connectionPassword / commandPassword from broadcasting.json
-    port: auto
-    password: auto
-    command_password: auto
-    # How often ACC sends realtime updates (ms)
-    update_ms: 250
-  # AC only: other cars (leaderboard, gaps) and lap validity come from our in-game app.
-  # Install it with `python -m racing.devtools.install_ac_app` and enable it in-game.
-  ac_app:
-    enabled: true
-  # LMU only: builtin = LMU's own export (Settings > Gameplay > Enable Plugins);
-  # rf2_plugin = the rF2 shared-memory plugin installed in LMU (fallback).
-  lmu:
-    source: builtin
+  # Settings that only apply to one game.
+  games:
+    # AC: other cars (leaderboard, gaps) and lap validity come from our in-game app.
+    # Install it with `python -m racing.devtools.install_ac_app` and enable it in-game.
+    ac:
+      app:
+        enabled: true
+    # ACC: the broadcasting API (UDP) adds other cars (leaderboard, gaps) and lap validity.
+    # Enable it in Documents/Assetto Corsa Competizione/Config/broadcasting.json (updListenerPort > 0).
+    acc:
+      broadcast:
+        enabled: true
+        host: 127.0.0.1
+        # auto = read updListenerPort / connectionPassword / commandPassword from broadcasting.json
+        port: auto
+        password: auto
+        command_password: auto
+        # How often ACC sends realtime updates (ms)
+        update_ms: 250
+    # LMU: builtin = LMU's own export (Settings > Gameplay > Enable Plugins);
+    # rf2_plugin = the rF2 shared-memory plugin installed in LMU (fallback).
+    lmu:
+      source: builtin
 
 voice:
   # Voice agent architecture: realtime | turn_based
