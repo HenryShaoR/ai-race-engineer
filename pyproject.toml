@@ -23,6 +23,9 @@ local-stt = [
 local-tts = [
     "piper-tts>=1.3",
 ]
+layout = [
+    "libclang>=16",
+]
 local-voice = [
     "faster-whisper>=1.0",
     "piper-tts>=1.3",
@@ -36,6 +39,7 @@ racing-record = "racing.devtools.record:main"
 racing-replay = "racing.devtools.replay:main"
 racing-inspect-db = "racing.devtools.inspect_db:main"
 racing-simulate-db = "racing.devtools.simulate_db:main"
+racing-layout-check = "racing.devtools.layout_check:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
