@@ -41,8 +41,12 @@ from racing.common.canonical import (
     SafetyCarStatus,
     SessionType,
 )
+from racing.common.config import SamplerConfig
 from racing.common.units import CORNERS
-from racing.sampler.buffers.base import RawSnapshot
+from racing.sampler.buffers.acc_broadcast import AccBroadcastBuffer, resolve_client_settings
+from racing.sampler.buffers.base import RawSnapshot, TelemetryBuffer
+from racing.sampler.buffers.composite import CompositeBuffer
+from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.field_map import FieldSpec
 from racing.sampler.decoders.maps.ac import (
     AC_FLAGS,
@@ -56,6 +60,7 @@ from racing.sampler.decoders.maps.ac import (
 from racing.sampler.decoders.maps.ac_structs import ACC_STRUCTS, wstr
 from racing.sampler.decoders.maps.acc_standings import BroadcastOverride
 from racing.sampler.decoders.overrides import FrameOverride
+from racing.sampler.game_spec import TransportExtension
 
 logger = logging.getLogger("racing.sampler.acc")
 
@@ -194,6 +199,9 @@ class AccSpec(AcSpec):
 
     def with_broadcast(self, enabled: bool = True) -> AccSpec:
         return replace(self, broadcast=enabled)
+
+    def extension(self) -> TransportExtension | None:
+        return None if self.broadcast else AccBroadcastExtension(self)
 
     def build_field_map(self) -> dict[str, FieldSpec]:
         m = {k: v for k, v in super().build_field_map().items() if k not in ACC_REMOVED_FIELDS}
@@ -336,6 +344,42 @@ class BrakeBiasOverride(FrameOverride[AcView]):
             return
         frame.own_car = frame.own_car or OwnCarState()
         frame.own_car.brake_bias_pct = round(raw_bias * 100.0 + offset, 1)
+
+
+def build_acc_broadcast_buffer(cfg: SamplerConfig) -> AccBroadcastBuffer:
+    """ACC broadcasting client from config, with ``auto`` values read from broadcasting.json."""
+    bc = cfg.acc_broadcast
+    port, password, command_password, warnings = resolve_client_settings(
+        port=bc.port, password=bc.password, command_password=bc.command_password
+    )
+    for warning in warnings:
+        logger.warning(warning)
+    return AccBroadcastBuffer(
+        host=bc.host,
+        port=port,
+        connection_password=password,
+        command_password=command_password,
+        update_interval_ms=bc.update_ms,
+    )
+
+
+class AccBroadcastExtension(TransportExtension):
+    """ACC's UDP broadcasting API (other cars, gaps, lap validity) next to shared memory."""
+
+    description = "UDP broadcasting"
+
+    def __init__(self, spec: AccSpec) -> None:
+        self.spec = spec.with_broadcast()
+
+    def enabled(self, cfg: SamplerConfig) -> bool:
+        return cfg.acc_broadcast.enabled
+
+    def build_decoder(self) -> GameDecoder:
+        return self.spec.build_decoder()
+
+    def build_live_buffer(self, cfg: SamplerConfig) -> TelemetryBuffer:
+        shm = self.spec.with_broadcast(False).build_base_live_buffer(cfg)
+        return CompositeBuffer([shm, build_acc_broadcast_buffer(cfg)], required=[True, False])
 
 
 ACC_SPEC = AccSpec()

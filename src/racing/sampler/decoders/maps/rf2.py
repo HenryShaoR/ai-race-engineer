@@ -58,6 +58,7 @@ from racing.sampler.decoders.maps.rf2_structs import (
     parse_view,
 )
 from racing.sampler.decoders.overrides import FrameOverride
+from racing.sampler.game_spec import ShmGameSpec
 
 SCORING, TELEMETRY = "scoring", "telemetry"
 
@@ -413,7 +414,7 @@ class Rf2Decoder(FieldMapDecoder):
 
 
 @dataclass(frozen=True)
-class Rf2FamilySpec:
+class Rf2FamilySpec(ShmGameSpec):
     """Field map, overrides, blocks and decoder factory for rF2; LmuSpec extends it."""
 
     game_id: str = "rf2"

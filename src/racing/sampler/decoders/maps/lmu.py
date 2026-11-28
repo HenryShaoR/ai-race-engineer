@@ -17,10 +17,12 @@ LMU differences from rF2, from live probes:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping
 
-from racing.sampler.buffers.shm import ShmBlockSpec
+from racing.common.config import SamplerConfig
+from racing.sampler.buffers.base import TelemetryBuffer
+from racing.sampler.buffers.shm import ShmBlockSpec, ShmBuffer
 from racing.sampler.decoders.field_map import FieldSpec
 from racing.sampler.decoders.maps.rf2 import (
     RF2_BLOCK_NAMES,
@@ -71,6 +73,10 @@ class LmuSpec(Rf2FamilySpec):
     def __post_init__(self) -> None:
         if self.source not in LMU_SOURCES:
             raise ValueError(f"LMU source must be one of {LMU_SOURCES}, got {self.source!r}")
+
+    def build_base_live_buffer(self, cfg: SamplerConfig) -> TelemetryBuffer:
+        """Live blocks follow ``sampler.lmu.source``; the decoder reads either source."""
+        return ShmBuffer(replace(self, source=cfg.lmu.source).block_specs(), stall_s=cfg.shm_stall_s)
 
     def sources(self) -> dict[str, tuple[Rf2Layout, dict[str, str]]]:
         # The decoder accepts either source, so a recording from one replays with the other.

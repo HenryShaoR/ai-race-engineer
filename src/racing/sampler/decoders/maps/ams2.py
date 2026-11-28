@@ -60,6 +60,7 @@ from racing.sampler.decoders.standings import (
     LapValidityLatch,
     StandingsTracker,
 )
+from racing.sampler.game_spec import ShmGameSpec
 
 logger = logging.getLogger("racing.sampler.ams2")
 
@@ -431,7 +432,7 @@ class Ams2Decoder(FieldMapDecoder):
 
 
 @dataclass(frozen=True)
-class Ams2Spec:
+class Ams2Spec(ShmGameSpec):
     game_id: str = "ams2"
 
     def block_specs(self) -> dict[str, ShmBlockSpec]:

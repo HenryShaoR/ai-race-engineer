@@ -5,7 +5,9 @@ from __future__ import annotations
 import struct
 
 from racing.common.canonical import CanonicalFrame, Provenance
-from racing.sampler.buffers.base import RawSnapshot
+from racing.common.config import SamplerConfig
+from racing.sampler.buffers.base import RawSnapshot, TelemetryBuffer
+from racing.sampler.buffers.udp import UdpBuffer
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.field_map import FieldMapDecoder
 from racing.sampler.decoders.maps.f1_25 import (
@@ -15,6 +17,7 @@ from racing.sampler.decoders.maps.f1_25 import (
     parse_f1_header,
 )
 from racing.sampler.decoders.maps.f1_26 import F1_26_SPEC
+from racing.sampler.game_spec import GameSpec
 
 _F1_SPECS: dict[int, F125Spec] = {
     F1_25_SPEC.packet_format: F1_25_SPEC,
@@ -25,6 +28,11 @@ _F1_SPECS: dict[int, F125Spec] = {
 def classify_f1_packet(payload: bytes) -> tuple[str, bool]:
     """Classify any F1 25 or F1 26 UDP datagram as (channel, is_event)."""
     return F1_26_SPEC.classify_packet(payload)
+
+
+def f1_udp_buffer(cfg: SamplerConfig) -> UdpBuffer:
+    """The F1 UDP listener; one classifier serves F1 25 and F1 26 packets."""
+    return UdpBuffer(host=cfg.udp_host, port=cfg.udp_port, classifier=classify_f1_packet)
 
 
 class F1AutoDecoder(GameDecoder):
@@ -100,8 +108,24 @@ class F1AutoDecoder(GameDecoder):
         return self._delegate.decode(raw)
 
 
+class F1AutoSpec(GameSpec):
+    """``f1``: F1 25 or F1 26, chosen per packet from its packet format."""
+
+    game_id = "f1"
+    transport = "udp"
+
+    def build_decoder(self) -> GameDecoder:
+        return F1AutoDecoder()
+
+    def build_base_live_buffer(self, cfg: SamplerConfig) -> TelemetryBuffer:
+        return f1_udp_buffer(cfg)
+
+
+F1_AUTO_SPEC = F1AutoSpec()
+
 __all__ = [
     "F1AutoDecoder",
+    "F1_AUTO_SPEC",
     "F1_25_SPEC",
     "F1_26_SPEC",
     "F1_HEADER_STRUCT",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, ClassVar, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -19,11 +19,13 @@ from racing.common.canonical import (
     SessionType,
     StandingsState,
 )
-from racing.sampler.buffers.base import RawEvent, RawSnapshot
+from racing.common.config import SamplerConfig
+from racing.sampler.buffers.base import RawEvent, RawSnapshot, TelemetryBuffer
 from racing.sampler.decoders.components.game_clock import GameClock, SlotTiming
 from racing.sampler.decoders.field_map import VIEW_KEY, FieldMapDecoder, FieldSpec
 from racing.sampler.decoders.maps.f1_penalties import describe_penalty
 from racing.sampler.decoders.overrides import FrameOverride
+from racing.sampler.game_spec import GameSpec
 
 MAX_MARSHAL_ZONES = 21
 _FUEL_MIX_NAMES: dict[int, str] = {0: "lean", 1: "standard", 2: "rich", 3: "max"}
@@ -199,10 +201,11 @@ def _combine_ms(ms_part: int, min_part: int) -> int:
     return int(min_part) * 60_000 + int(ms_part)
 
 
-class F125Spec:
+class F125Spec(GameSpec):
     """F1 25 UDP specification (22 cars, 57B ParticipantData, 60B CarTelemetry, 55B CarStatus, 46B CarDamage)."""
 
     game_id: str = "f1_25"
+    transport: ClassVar[str] = "udp"
     packet_format: int = 2025
     game_year: int = 25
     max_cars: int = 22
@@ -732,6 +735,11 @@ class F125Spec:
             frame_id=int(hdr.frame_identifier),
             overall_frame_id=int(hdr.overall_frame_identifier),
         )
+
+    def build_base_live_buffer(self, cfg: SamplerConfig) -> TelemetryBuffer:
+        from racing.sampler.decoders.maps.f1 import f1_udp_buffer  # f1.py builds on this module
+
+        return f1_udp_buffer(cfg)
 
     def build_decoder(self) -> F1Decoder:
         return F1Decoder(

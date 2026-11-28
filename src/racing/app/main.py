@@ -183,8 +183,8 @@ def main(argv: list[str] | None = None) -> int:
             registry = default_registry()
             header = RecordingReader(args.replay).read_header()
             game_id = header.game_id if header.game_id in registry.list_games() else cfg.sampler.game_id
-            profile = registry.get(game_id)
-            decoder = profile.decoder(composite=header.transport == "composite")
+            spec = registry.get(game_id)
+            decoder = spec.decoder(composite=header.transport == "composite")
             buf = ReplayBuffer(args.replay, speed=0.0)
             sampler = Sampler(
                 buffer=buf,

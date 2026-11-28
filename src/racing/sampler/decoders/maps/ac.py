@@ -25,9 +25,11 @@ from racing.common.canonical import (
     SessionState,
     SessionType,
 )
+from racing.common.config import SamplerConfig
 from racing.common.units import CORNERS, lap_ms, litres_to_kg
-from racing.sampler.buffers.base import RawSlot, RawSnapshot
+from racing.sampler.buffers.base import RawSlot, RawSnapshot, TelemetryBuffer
 from racing.sampler.buffers.shm import ShmBlockSpec
+from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
 from racing.sampler.decoders.maps.ac_standings import APP_CHANNEL, AppOverride
@@ -39,6 +41,7 @@ from racing.sampler.decoders.maps.ac_structs import (
     wstr,
 )
 from racing.sampler.decoders.overrides import FrameOverride
+from racing.sampler.game_spec import ShmGameSpec, TransportExtension
 
 STATUS_OFF, STATUS_REPLAY, STATUS_LIVE, STATUS_PAUSE = 0, 1, 2, 3
 _LIVE_STATUSES = frozenset({STATUS_LIVE, STATUS_PAUSE})
@@ -279,7 +282,7 @@ class FlagsOverride(_AcOverride):
 
 
 @dataclass(frozen=True)
-class AcSpec:
+class AcSpec(ShmGameSpec):
     """Field map and decoder factory for Assetto Corsa; subclassed by AccSpec."""
 
     game_id: str = "ac"
@@ -291,6 +294,9 @@ class AcSpec:
 
     def with_app(self, enabled: bool = True) -> AcSpec:
         return replace(self, app=enabled)
+
+    def extension(self) -> TransportExtension | None:
+        return None if self.app else AcAppExtension(self)
 
     # ------------------------------------------------------------------ extractors
 
@@ -447,5 +453,23 @@ APP_BLOCK_SPEC = ShmBlockSpec(
     missing_hint="AiRaceEngineer AC app not running: install it with "
     "'python -m racing.devtools.install_ac_app' and enable it in-game",
 )
+
+class AcAppExtension(TransportExtension):
+    """Our in-game app's block (other cars, lap validity) next to AC's own blocks."""
+
+    description = "AiRaceEngineer app"
+
+    def __init__(self, spec: AcSpec) -> None:
+        self.spec = spec.with_app()
+
+    def enabled(self, cfg: SamplerConfig) -> bool:
+        return cfg.ac_app.enabled
+
+    def build_decoder(self) -> GameDecoder:
+        return self.spec.build_decoder()
+
+    def build_live_buffer(self, cfg: SamplerConfig) -> TelemetryBuffer:
+        return self.spec.build_base_live_buffer(cfg)
+
 
 AC_SPEC = AcSpec()

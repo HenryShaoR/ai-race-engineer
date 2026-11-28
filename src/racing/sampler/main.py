@@ -48,10 +48,10 @@ def main(argv: list[str] | None = None) -> int:
                 game_id,
             )
             game_id = recorded_game
-    profile = registry.get(game_id)
+    spec = registry.get(game_id)
     if args.replay is None:
-        composite = profile.composite_enabled(cfg.sampler)
-    decoder = profile.decoder(composite=composite)
+        composite = spec.composite_enabled(cfg.sampler)
+    decoder = spec.decoder(composite=composite)
 
     conn = connect_db(db_path, busy_timeout_ms=cfg.db.busy_timeout_ms)
     apply_migrations(conn)
@@ -80,12 +80,7 @@ def main(argv: list[str] | None = None) -> int:
             conn.close()
         return 0
 
-    if profile.transport == "shm":
-        transport_desc = "shared memory (game must run on this PC; waiting until it starts)"
-        if composite:
-            transport_desc += " + UDP broadcasting" if game_id == "acc" else " + AiRaceEngineer app"
-    else:
-        transport_desc = f"udp={cfg.sampler.udp_host}:{cfg.sampler.udp_port}"
+    transport_desc = spec.describe_live(cfg.sampler)
     logger.info(
         "Starting live sampler (game_id=%s, %s, tick_hz=%.1f, db=%s, duration=%s, log_level=%s)",
         game_id,
@@ -95,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         f"{args.duration:.1f}s" if args.duration > 0 else "unlimited",
         cfg.log_level,
     )
-    buf = profile.build_live_buffer(cfg.sampler)
+    buf = spec.build_live_buffer(cfg.sampler)
     sampler = Sampler(buffer=buf, decoder=decoder, conn=conn)
     period = 1.0 / cfg.sampler.tick_hz if cfg.sampler.tick_hz > 0 else 0.05
     start = time.monotonic()
