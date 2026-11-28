@@ -7,6 +7,7 @@ import base64
 import json
 from pathlib import Path
 import tempfile
+import types
 from typing import Any, AsyncIterator, Mapping, Sequence
 import unittest
 from unittest import mock
@@ -908,6 +909,120 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
                     async for _ in tts.synthesize(_text_gen()):
                         pass
                 self.assertIn("piper", str(ctx2.exception).lower())
+
+    async def test_local_whisper_falls_back_to_cpu_on_missing_cuda_dll(self) -> None:
+        constructed: list[tuple[str, str, str]] = []
+
+        class _Seg:
+            def __init__(self, text: str) -> None:
+                self.text = text
+
+        class _FakeWhisperModel:
+            def __init__(self, model_name: str, *, device: str, compute_type: str) -> None:
+                constructed.append((model_name, device, compute_type))
+                self._device = device
+
+            def transcribe(self, samples: Any, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
+                if self._device != "cpu":
+                    if kwargs.get("language"):
+                        def _lazy_fail() -> Any:
+                            if False:
+                                yield _Seg("")
+                            raise RuntimeError("Library cudnn_ops64_9.dll is not found")
+
+                        return _lazy_fail(), {}
+                    raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
+                return [_Seg("box this lap")], {}
+
+        fake_mod = types.SimpleNamespace(WhisperModel=_FakeWhisperModel)
+        pcm = synthesize_tone_pcm(40)
+        with mock.patch.dict("sys.modules", {"faster_whisper": fake_mod}):
+            stt = LocalWhisperSTT(model="base")
+            self.assertEqual(await stt.transcribe(pcm), "box this lap")
+            self.assertEqual(
+                constructed,
+                [("base", "auto", "default"), ("base", "cpu", "int8")],
+            )
+            self.assertEqual(await stt.transcribe(pcm), "box this lap")
+            self.assertEqual(len(constructed), 2)
+
+            constructed.clear()
+            stt_lang = LocalWhisperSTT(model="base", language="en")
+            self.assertEqual(await stt_lang.transcribe(pcm), "box this lap")
+            self.assertEqual(
+                constructed,
+                [("base", "auto", "default"), ("base", "cpu", "int8")],
+            )
+
+            stt_cuda = LocalWhisperSTT(model="base", device="cuda")
+            with self.assertRaises(RuntimeError) as ctx:
+                await stt_cuda.transcribe(pcm)
+            self.assertIn("cublas64_12.dll", str(ctx.exception))
+
+    async def test_piper_tts_resolves_stem_onnx_and_json_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            stem = tmp_dir / "en_GB-northern_english_male-medium"
+            onnx_file = Path(f"{stem}.onnx")
+            json_file = Path(f"{stem}.onnx.json")
+            onnx_file.write_bytes(b"fake-onnx")
+            json_file.write_text("{}", encoding="utf-8")
+
+            alt_onnx = tmp_dir / "alt.onnx"
+            alt_json = tmp_dir / "alt.json"
+            alt_onnx.write_bytes(b"fake-alt-onnx")
+            alt_json.write_text("{}", encoding="utf-8")
+
+            self.assertEqual(
+                PiperTTS(model=str(stem))._resolve_model_paths(),
+                (str(onnx_file), str(json_file)),
+            )
+            self.assertEqual(
+                PiperTTS(model=str(onnx_file))._resolve_model_paths(),
+                (str(onnx_file), str(json_file)),
+            )
+            self.assertEqual(
+                PiperTTS(model=str(json_file))._resolve_model_paths(),
+                (str(onnx_file), str(json_file)),
+            )
+            self.assertEqual(
+                PiperTTS(model=str(alt_onnx))._resolve_model_paths(),
+                (str(alt_onnx), str(alt_json)),
+            )
+
+            load_calls: list[tuple[str, str | None]] = []
+
+            class _FakeChunk:
+                audio_int16_bytes = b"\x01\x00\x02\x00"
+
+            class _FakeVoice:
+                config = types.SimpleNamespace(sample_rate=22050)
+
+                def synthesize(self, text: str) -> list[_FakeChunk]:
+                    return [_FakeChunk()]
+
+            class _FakePiperVoice:
+                @staticmethod
+                def load(model_path: str, config_path: str | None = None) -> _FakeVoice:
+                    load_calls.append((model_path, config_path))
+                    return _FakeVoice()
+
+            fake_piper_voice_mod = types.SimpleNamespace(PiperVoice=_FakePiperVoice)
+            fake_piper_mod = types.SimpleNamespace(voice=fake_piper_voice_mod)
+            with mock.patch.dict(
+                "sys.modules",
+                {"piper": fake_piper_mod, "piper.voice": fake_piper_voice_mod},
+            ):
+                tts = PiperTTS(model=str(stem))
+
+                async def _text_gen() -> AsyncIterator[str]:
+                    yield "Box this lap."
+
+                frames = [f async for f in tts.synthesize(_text_gen())]
+                self.assertEqual(len(frames), 1)
+                self.assertEqual(frames[0].pcm_bytes, b"\x01\x00\x02\x00")
+                self.assertEqual(frames[0].sample_rate_hz, 22050)
+                self.assertEqual(load_calls, [(str(onnx_file), str(json_file))])
 
 
 class TurnBasedConfigAndFactoryTests(unittest.TestCase):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -197,16 +198,48 @@ class PiperTTS(TTS):
         self.sample_rate_hz = int(sample_rate_hz)
         self._voice_obj: Any = None
 
-    def _synthesize_sync(self, text: str) -> AudioFrame:
-        if not self.model:
+    def _resolve_model_paths(self) -> tuple[str, str | None]:
+        if not self.model or not str(self.model).strip():
             raise RuntimeError(
                 "voice.turn_based.tts.model (path to .onnx Piper voice model) is required for provider='piper'."
             )
+        raw = str(self.model).strip()
+        lower = raw.lower()
+        if lower.endswith(".onnx.json"):
+            model_path = raw[:-5]
+        elif lower.endswith(".onnx"):
+            model_path = raw
+        elif lower.endswith(".json"):
+            candidate_onnx = f"{raw[:-5]}.onnx"
+            model_path = candidate_onnx if Path(candidate_onnx).is_file() else raw
+        else:
+            voices_onnx = Path("assets") / "voices" / f"{raw}.onnx"
+            if Path(f"{raw}.onnx").is_file():
+                model_path = f"{raw}.onnx"
+            elif Path(raw).is_file():
+                model_path = raw
+            elif voices_onnx.is_file():
+                model_path = str(voices_onnx)
+            else:
+                model_path = raw
+
+        config_path: str | None = None
+        if Path(f"{model_path}.json").is_file():
+            config_path = f"{model_path}.json"
+        elif model_path.lower().endswith(".onnx") and Path(f"{model_path[:-5]}.json").is_file():
+            config_path = f"{model_path[:-5]}.json"
+        return model_path, config_path
+
+    def _synthesize_sync(self, text: str) -> AudioFrame:
+        model_path, config_path = self._resolve_model_paths()
         try:
             from piper.voice import PiperVoice
 
             if self._voice_obj is None:
-                self._voice_obj = PiperVoice.load(self.model)
+                if config_path is not None:
+                    self._voice_obj = PiperVoice.load(model_path, config_path=config_path)
+                else:
+                    self._voice_obj = PiperVoice.load(model_path)
             pcm_chunks = [chunk.audio_int16_bytes for chunk in self._voice_obj.synthesize(text)]
             rate = int(getattr(self._voice_obj.config, "sample_rate", self.sample_rate_hz))
             return AudioFrame(pcm_bytes=b"".join(pcm_chunks), sample_rate_hz=rate, channels=1)
@@ -217,8 +250,11 @@ class PiperTTS(TTS):
                     "piper-tts is not installed and 'piper' binary was not found on PATH; "
                     "install `piper-tts` or use provider 'gemini'/'openai'."
                 )
+            cmd = [piper_bin, "--model", model_path, "--output_raw"]
+            if config_path is not None:
+                cmd.extend(["--config", config_path])
             proc = subprocess.run(
-                [piper_bin, "--model", self.model, "--output_raw"],
+                cmd,
                 input=text.encode("utf-8"),
                 capture_output=True,
                 check=False,

@@ -13,5 +13,6 @@ dist/
 *.db-shm
 data/
 tmp/
+assets/voices/
 config.yaml
 config.yml
