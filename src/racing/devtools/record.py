@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import argparse
-import ctypes
 import logging
 import socket
 import struct
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Mapping
 
 from racing.common.logging import configure_logging
 from racing.sampler.buffers.acc_broadcast import AccBroadcastBuffer
 from racing.sampler.buffers.replay import RecordingWriter
+from racing.sampler.buffers.shm import ShmBlockSpec
+from racing.sampler.buffers.shm_consistency import VersionBlock
 from racing.sampler.buffers.win32_mapping import PersistentBlockReader
+from racing.sampler.decoders.maps.ac import AcAppExtension
+from racing.sampler.decoders.maps.ac_standings import APP_CHANNEL
 from racing.sampler.decoders.maps.f1 import (
     F1_HEADER_STRUCT,
     classify_f1_packet,
@@ -151,52 +155,49 @@ def record_udp(
     return count
 
 
-def _win32_shm_reader(block_sizes: dict[str, int] | None = None) -> BlockReader:
-    """Create a persistent read-only Windows shared-memory reader."""
-    del block_sizes  # whole mapping is copied; size is logged and recorded as-is
+def _win32_shm_reader() -> BlockReader:
+    """Create a persistent read-only Windows shared-memory reader (copies whole mappings)."""
     return PersistentBlockReader()
 
 
-# Default shared-memory blocks per game: channel -> Windows mapping name.
-SHM_GAME_BLOCKS: dict[str, dict[str, str]] = {
-    game: {
-        "physics": "Local\\acpmf_physics",
-        "graphics": "Local\\acpmf_graphics",
-        "static": "Local\\acpmf_static",
-    }
-    for game in ("ac", "acc")
+# Blocks recorded for research next to the ones the decoder reads (rF2 plugin rules and
+# extended data); size 0 records the whole mapping.
+RESEARCH_BLOCKS: dict[str, dict[str, ShmBlockSpec]] = {
+    "rf2": {
+        "rules": ShmBlockSpec("$rFactor2SMMP_Rules$", 0, VersionBlock()),
+        "extended": ShmBlockSpec("$rFactor2SMMP_Extended$", 0, VersionBlock()),
+    },
 }
-# AC: our in-game app's block (other cars); recorded when present.
-AC_APP_CHANNEL = "cars"
-SHM_GAME_BLOCKS["ac"][AC_APP_CHANNEL] = "Local\\acpmf_airaceengineer"
-# Blocks written with a seqlock (counter odd while writing): channel -> counter offset.
-_SEQLOCK_CHANNELS = {AC_APP_CHANNEL: 4}
-
-# rFactor 2 via TheIronWolf's plugin: each block starts with mVersionUpdateBegin/End (uint32).
-SHM_GAME_BLOCKS["rf2"] = {
-    "telemetry": "$rFactor2SMMP_Telemetry$",
-    "scoring": "$rFactor2SMMP_Scoring$",
-    "rules": "$rFactor2SMMP_Rules$",
-    "extended": "$rFactor2SMMP_Extended$",
-}
-_VERSION_BLOCK_NAMES = frozenset(SHM_GAME_BLOCKS["rf2"].values())
-# Le Mans Ultimate's built-in export: one block, no counter; the game's lock mapping
-# {LONG waiters; LONG busy} shows when a write is in progress (read only, never taken).
-SHM_GAME_BLOCKS["lmu"] = {"data": "LMU_Data"}
-# Automobilista 2: one block (Project CARS 2 layout) with a seqlock at mSequenceNumber.
-SHM_GAME_BLOCKS["ams2"] = {"data": "$pcars2$"}
-_SEQLOCK_NAMES = {"$pcars2$": 7320}
-_GUARDS = {"LMU_Data": ("LMU_SharedMemoryLockData", 4)}
 
 
-def _guard_busy(read_block: BlockReader, os_name: str) -> bool:
+def recording_blocks(game_id: str, *, app: bool = True) -> dict[str, ShmBlockSpec]:
+    """The blocks a game's decoder reads (AC: with our app's block), plus research blocks."""
+    from racing.sampler.game_spec import ShmGameSpec
+    from racing.sampler.registry import default_registry
+
+    try:
+        spec = default_registry().get(game_id)
+    except KeyError as exc:
+        raise SystemExit(str(exc)) from None
+    if not isinstance(spec, ShmGameSpec):
+        raise SystemExit(f"{game_id} is not a shared-memory game")
+    ext = spec.extension()
+    if app and isinstance(ext, AcAppExtension):
+        spec = ext.spec
+    return {**spec.block_specs(), **RESEARCH_BLOCKS.get(game_id, {})}
+
+
+def _guard_busy(read_block: BlockReader, spec: ShmBlockSpec) -> bool:
     """True while the block's write guard (if it has one) reports a write in progress."""
-    guard = _GUARDS.get(os_name)
-    if guard is None:
+    if spec.guard is None:
         return False
-    name, offset = guard
-    raw = read_block(name)
-    return raw is not None and len(raw) >= offset + 4 and struct.unpack_from("<i", raw, offset)[0] != 0
+    raw = read_block(spec.guard.name)
+    return raw is not None and spec.guard.busy(raw)
+
+
+def _whole_copy(spec: ShmBlockSpec, payload: bytes) -> bool:
+    """The strategy's check on the copy alone (the recorder does not re-read)."""
+    return spec.consistency.consistent(payload, lambda n: payload[:n])
 
 
 def _wstr(data: bytes, offset: int, chars: int) -> str:
@@ -205,7 +206,7 @@ def _wstr(data: bytes, offset: int, chars: int) -> str:
 
 
 def probe_shm(
-    blocks: dict[str, str],
+    blocks: Mapping[str, ShmBlockSpec],
     *,
     reader: BlockReader | None = None,
 ) -> dict[str, dict[str, object]]:
@@ -213,7 +214,8 @@ def probe_shm(
     read_block = reader or _win32_shm_reader()
     report: dict[str, dict[str, object]] = {}
     try:
-        for channel, name in blocks.items():
+        for channel, spec in blocks.items():
+            name = spec.name
             data = read_block(name)
             if data is None:
                 report[channel] = {"name": name, "found": False}
@@ -229,11 +231,11 @@ def probe_shm(
             if channel == "static":
                 info["smVersion"] = _wstr(data, 0, 15)
                 info["acVersion"] = _wstr(data, 30, 15)
-            if name in _VERSION_BLOCK_NAMES and len(data) >= 8:
+            if isinstance(spec.consistency, VersionBlock) and len(data) >= 8:
                 info["versionUpdateBegin"], info["versionUpdateEnd"] = struct.unpack_from("<II", data, 0)
-            if name in _GUARDS:
-                info["guard_busy"] = _guard_busy(read_block, name)
-            if channel == AC_APP_CHANNEL and len(data) >= 16:
+            if spec.guard is not None:
+                info["guard_busy"] = _guard_busy(read_block, spec)
+            if channel == APP_CHANNEL and len(data) >= 16:
                 version, sequence, num_cars, focused = struct.unpack_from("<4i", data, 0)
                 info.update(version=version, sequence=sequence, num_cars=num_cars, focused_car=focused)
             report[channel] = info
@@ -246,12 +248,11 @@ def probe_shm(
 
 def record_shm(
     *,
-    block_names: Iterable[str] | dict[str, str],
+    blocks: Mapping[str, ShmBlockSpec],
     output_path: Path | str,
     game_id: str = "acc",
     hz: float = 60.0,
     duration_s: float = 10.0,
-    block_sizes: dict[str, int] | None = None,
     reader: BlockReader | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
     broadcast: AccBroadcastBuffer | None = None,
@@ -261,11 +262,7 @@ def record_shm(
     With ``broadcast`` (ACC), every broadcasting datagram is recorded into the same file as
     well, and the header transport is ``composite``. ``duration_s <= 0`` records until Ctrl+C.
     """
-    if isinstance(block_names, dict):
-        channels = dict(block_names)  # channel -> OS name
-    else:
-        channels = {n: n for n in block_names}  # legacy: channel == OS name
-    read_block = reader or _win32_shm_reader(block_sizes or {})
+    read_block = reader or _win32_shm_reader()
     period = 1.0 / hz if hz > 0 else 0.0
     start = time.monotonic()
     deadline = start + duration_s if duration_s > 0 else float("inf")
@@ -276,7 +273,7 @@ def record_shm(
 
     missing_logged: set[str] = set()
     # "composite": a second source next to the game's own blocks (ACC broadcast, AC app).
-    transport = "composite" if broadcast is not None or AC_APP_CHANNEL in channels else "shm"
+    transport = "composite" if broadcast is not None or APP_CHANNEL in blocks else "shm"
     try:
         with RecordingWriter(output_path, game_id=game_id, transport=transport) as writer:
 
@@ -304,20 +301,20 @@ def record_shm(
                     if tick_start >= deadline:
                         break
                     rel_ts = tick_start - start
-                    for channel, os_name in channels.items():
-                        if _guard_busy(read_block, os_name):
+                    for channel, spec in blocks.items():
+                        os_name = spec.name
+                        if _guard_busy(read_block, spec):
                             continue  # the game is writing: take the next copy
                         payload = read_block(os_name)
-                        if payload is not None and _guard_busy(read_block, os_name):
+                        if payload is not None and _guard_busy(read_block, spec):
                             continue
                         if payload is None:
                             if channel not in missing_logged:
                                 missing_logged.add(channel)
                                 logger.warning("Block %s not available yet (game not running?)", os_name)
                             continue
-                        if channel in missing_logged:
-                            missing_logged.discard(channel)
-                        limit = (block_sizes or {}).get(channel)
+                        missing_logged.discard(channel)
+                        limit = spec.size or None
                         if channel not in last_payloads:
                             logger.info("Block %s (%s) first read: %d bytes", channel, os_name, len(payload))
                             if limit is not None and any(payload[limit:]):
@@ -328,14 +325,8 @@ def record_shm(
                                 )
                         if limit is not None:
                             payload = payload[:limit]
-                        if os_name in _VERSION_BLOCK_NAMES and len(payload) >= 8:
-                            begin, end = struct.unpack_from("<II", payload, 0)
-                            if begin != end:
-                                continue  # the plugin is mid-write: take the next copy
-                        seq_offset = _SEQLOCK_CHANNELS.get(channel, _SEQLOCK_NAMES.get(os_name))
-                        if seq_offset is not None and len(payload) >= seq_offset + 4:
-                            if struct.unpack_from("<i", payload, seq_offset)[0] % 2:
-                                continue  # the app is mid-write: take the next copy
+                        if not _whole_copy(spec, payload):
+                            continue  # the game is mid-write: take the next copy
                         if last_payloads.get(channel) == payload:
                             continue
                         last_payloads[channel] = payload
@@ -430,7 +421,7 @@ def probe_broadcast(buffer: AccBroadcastBuffer, *, wait_s: float = 5.0) -> dict[
 
 def _broadcast_buffer_from_config() -> AccBroadcastBuffer:
     from racing.common.config import load_app_config
-    from racing.sampler.registry import build_acc_broadcast_buffer
+    from racing.sampler.decoders.maps.acc import build_acc_broadcast_buffer
 
     return build_acc_broadcast_buffer(load_app_config().sampler)
 
@@ -440,7 +431,7 @@ def _acc_player_car_id() -> int | None:
 
     reader = PersistentBlockReader()
     try:
-        data = reader(SHM_GAME_BLOCKS["acc"]["graphics"])
+        data = reader(recording_blocks("acc")["graphics"].name)
     finally:
         reader.close()
     return int(parse_block(ACC_STRUCTS["graphics"], data).playerCarID) if data else None
@@ -508,53 +499,22 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _resolve_blocks(game: str, overrides: list[str] | None) -> dict[str, str]:
-    if overrides:
-        out: dict[str, str] = {}
-        for item in overrides:
-            channel, sep, name = item.partition("=")
-            if not sep:
-                raise SystemExit(f"--block must look like CHANNEL=NAME, got {item!r}")
-            out[channel] = name
-        return out
-    if game not in SHM_GAME_BLOCKS:
-        raise SystemExit(f"No default blocks for game {game!r} (known: {sorted(SHM_GAME_BLOCKS)})")
-    return dict(SHM_GAME_BLOCKS[game])
+def _resolve_blocks(game: str, overrides: list[str] | None, *, app: bool = True) -> dict[str, ShmBlockSpec]:
+    """``--block CHANNEL=NAME`` overrides (whole mapping, content compared), else the game's blocks."""
+    if not overrides:
+        return recording_blocks(game, app=app)
+    out: dict[str, ShmBlockSpec] = {}
+    for item in overrides:
+        channel, sep, name = item.partition("=")
+        if not sep:
+            raise SystemExit(f"--block must look like CHANNEL=NAME, got {item!r}")
+        out[channel] = ShmBlockSpec(name, 0)
+    return out
 
 
-def _rf2_family_sizes(game: str) -> dict[str, int]:
-    """Bytes the rF2/LMU decoders use per channel (the mappings are page-rounded)."""
-    from racing.sampler.decoders.maps.rf2_structs import (
-        LMU_BUILTIN_LAYOUT,
-        RF2_PLUGIN_LAYOUT,
-    )
-
-    if game == "rf2":
-        return {"telemetry": RF2_PLUGIN_LAYOUT.telemetry_size, "scoring": RF2_PLUGIN_LAYOUT.scoring_size}
-    if game == "lmu":
-        return {"data": LMU_BUILTIN_LAYOUT.scoring_size}
-    if game == "ams2":
-        from racing.sampler.decoders.maps.ams2_structs import SHARED_MEMORY_SIZE
-
-        return {"data": SHARED_MEMORY_SIZE}
-    return {}
-
-
-def _block_sizes(game: str, blocks: dict[str, str], max_bytes: int | None) -> dict[str, int] | None:
-    """Per-channel byte limits: explicit --max-bytes, else the game's struct sizes, else whole mapping."""
-    if max_bytes is not None:
-        return {ch: max_bytes for ch in blocks}
-    from racing.sampler.decoders.maps.ac_structs import (
-        AC_STRUCTS,
-        ACC_STRUCTS,
-        AcAppBlock,
-    )
-
-    structs = {"ac": {**AC_STRUCTS, AC_APP_CHANNEL: AcAppBlock}, "acc": ACC_STRUCTS}.get(game)
-    if structs is None:
-        rf2_family = _rf2_family_sizes(game)
-        return {ch: rf2_family[ch] for ch in blocks if ch in rf2_family} or None
-    return {ch: ctypes.sizeof(structs[ch]) for ch in blocks if ch in structs}
+def with_max_bytes(blocks: Mapping[str, ShmBlockSpec], max_bytes: int | None) -> dict[str, ShmBlockSpec]:
+    """``--max-bytes``: record that many bytes of every block instead of its struct size."""
+    return {ch: replace(spec, size=max_bytes) if max_bytes is not None else spec for ch, spec in blocks.items()}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -592,15 +552,14 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, indent=2))
         return 0 if ok else 1
     elif args.transport == "acc":
-        blocks = _resolve_blocks("acc", None)
+        blocks = recording_blocks("acc")
         logger.info(
             "Recording ACC shared memory%s -> %s (press Ctrl+C to stop)...",
             "" if args.no_broadcast else " + UDP broadcasting",
             args.output,
         )
         count = record_shm(
-            block_names=blocks,
-            block_sizes=_block_sizes("acc", blocks, None),
+            blocks=blocks,
             output_path=args.output,
             game_id="acc",
             hz=args.hz,
@@ -608,16 +567,13 @@ def main(argv: list[str] | None = None) -> int:
             broadcast=None if args.no_broadcast else _broadcast_buffer_from_config(),
         )
     else:
-        blocks = _resolve_blocks(args.game, args.blocks)
-        if args.no_app:
-            blocks.pop(AC_APP_CHANNEL, None)
+        blocks = with_max_bytes(_resolve_blocks(args.game, args.blocks, app=not args.no_app), args.max_bytes)
         if args.game in ("lmu", "rf2") and args.hz > 20:
             # Recordings are uncompressed and these blocks are 240-325 KB, changing every frame.
             logger.warning("%s blocks are large: %.0f Hz records roughly %.0f MB/s; consider --hz 10",
                            args.game, args.hz, args.hz * (0.33 if args.game == "lmu" else 0.32))
         count = record_shm(
-            block_names=blocks,
-            block_sizes=_block_sizes(args.game, blocks, args.max_bytes),
+            blocks=blocks,
             output_path=args.output,
             game_id=args.game,
             hz=args.hz,

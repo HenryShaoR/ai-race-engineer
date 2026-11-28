@@ -352,10 +352,10 @@ class EndToEndTests(unittest.TestCase):
 
 class DevtoolsTests(unittest.TestCase):
     def test_probe_reports_app_block(self) -> None:
-        from racing.devtools.record import SHM_GAME_BLOCKS, probe_shm
+        from racing.devtools.record import probe_shm, recording_blocks
 
-        blocks = SHM_GAME_BLOCKS["ac"]
-        data = {blocks["cars"]: app_block([dict(), dict()], sequence=10, focused=0)}
+        blocks = recording_blocks("ac")
+        data = {blocks["cars"].name: app_block([dict(), dict()], sequence=10, focused=0)}
         report = probe_shm(blocks, reader=data.get)
         self.assertEqual(
             {k: report["cars"][k] for k in ("found", "version", "sequence", "num_cars")},
@@ -370,7 +370,7 @@ class DevtoolsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "ac.rec"
             record_shm(
-                block_names={"cars": "app"},
+                blocks={"cars": ShmBlockSpec("app", 0, Seqlock(offset=4))},
                 output_path=out,
                 game_id="ac",
                 hz=500.0,

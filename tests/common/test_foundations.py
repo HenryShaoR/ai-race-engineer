@@ -49,6 +49,7 @@ from racing.sampler.buffers.replay import (
     RecordType,
     ReplayBuffer,
 )
+from racing.sampler.buffers.shm import ShmBlockSpec
 from tests.support.fakes import FakeClock
 from tests.support.paths import REPO_ROOT
 
@@ -387,7 +388,7 @@ class RecordReplayTests(unittest.TestCase):
                 return next(seq_values, None)
 
             recorded = record_shm(
-                block_names=["Local\\acpmf_physics"],
+                blocks={"physics": ShmBlockSpec("Local\\acpmf_physics", 0)},
                 output_path=shm_path,
                 game_id="acc",
                 hz=1000.0,

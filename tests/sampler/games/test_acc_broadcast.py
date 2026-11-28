@@ -24,6 +24,7 @@ from racing.sampler.buffers.acc_broadcast import (
 )
 from racing.sampler.buffers.composite import ChannelCollisionError, CompositeBuffer
 from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
+from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.decoders.maps import acc_broadcast as bc
 from racing.sampler.decoders.maps.acc import ACC_SPEC
 from racing.sampler.decoders.maps.acc_standings import (
@@ -614,7 +615,7 @@ class RecorderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "acc.rec"
             record_shm(
-                block_names={"graphics": "graphics", "static": "static"},
+                blocks={"graphics": ShmBlockSpec("graphics", 0), "static": ShmBlockSpec("static", 0)},
                 output_path=out,
                 game_id="acc",
                 hz=200.0,

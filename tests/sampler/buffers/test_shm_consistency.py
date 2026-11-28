@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from racing.devtools.record import SHM_GAME_BLOCKS, probe_shm, record_shm
+from racing.devtools.record import probe_shm, record_shm, recording_blocks
 from racing.sampler.buffers.replay import RecordingReader
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.buffers.shm_consistency import ContentCompare, VersionBlock, WriteGuard
@@ -128,7 +128,8 @@ def test_record_skips_torn_rf2_and_busy_lmu_copies(tmp_path: Path) -> None:
         return None
 
     out = tmp_path / "mixed.rec"
-    record_shm(block_names={"scoring": "$rFactor2SMMP_Scoring$", "data": "LMU_Data"}, output_path=out,
+    blocks = {"scoring": recording_blocks("rf2")["scoring"], "data": recording_blocks("lmu")["data"]}
+    record_shm(blocks=blocks, output_path=out,
                game_id="rf2", hz=500.0, duration_s=0.03, reader=reader)
     _header, records = RecordingReader(out).read_all()
     scoring = [r.data for r in records if r.channel == "scoring"]
@@ -143,8 +144,8 @@ def test_probe_reports_rf2_versions_and_lmu_guard() -> None:
         "LMU_Data": bytes(64),
         "LMU_SharedMemoryLockData": _lock(1),
     }
-    rf2 = probe_shm(SHM_GAME_BLOCKS["rf2"], reader=data.get)
+    rf2 = probe_shm(recording_blocks("rf2"), reader=data.get)
     assert (rf2["scoring"]["versionUpdateBegin"], rf2["scoring"]["versionUpdateEnd"]) == (11, 10)
     assert rf2["telemetry"]["found"] is False
-    lmu = probe_shm(SHM_GAME_BLOCKS["lmu"], reader=data.get)
+    lmu = probe_shm(recording_blocks("lmu"), reader=data.get)
     assert lmu["data"]["found"] and lmu["data"]["guard_busy"] is True

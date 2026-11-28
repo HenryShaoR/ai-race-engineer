@@ -6,7 +6,7 @@ import ctypes
 import struct
 import unittest
 
-from racing.devtools.record import SHM_GAME_BLOCKS, _block_sizes, probe_shm
+from racing.devtools.record import probe_shm, recording_blocks, with_max_bytes
 from racing.sampler.decoders.maps.ac_structs import (
     AC_STRUCTS,
     ACC_STRUCTS,
@@ -71,11 +71,12 @@ class AcStructLayoutTests(unittest.TestCase):
 
 class ShmRecorderTests(unittest.TestCase):
     def test_default_block_sizes_are_struct_sizes(self) -> None:
-        blocks = SHM_GAME_BLOCKS["acc"]
-        self.assertEqual(_block_sizes("acc", blocks, None), {"physics": 800, "graphics": 1588, "static": 820})
-        self.assertEqual(_block_sizes("ac", blocks, None), {"physics": 712, "graphics": 360, "static": 684})
-        self.assertEqual(_block_sizes("acc", blocks, 2048), {ch: 2048 for ch in blocks})
-        self.assertIsNone(_block_sizes("other", {"x": "y"}, None))
+        def sizes(blocks):
+            return {ch: spec.size for ch, spec in blocks.items()}
+
+        self.assertEqual(sizes(recording_blocks("acc")), {"physics": 800, "graphics": 1588, "static": 820})
+        self.assertEqual(sizes(recording_blocks("ac", app=False)), {"physics": 712, "graphics": 360, "static": 684})
+        self.assertEqual(sizes(with_max_bytes(recording_blocks("acc"), 2048)), {ch: 2048 for ch in ("physics", "graphics", "static")})
 
     def test_probe_reports_found_missing_and_versions(self) -> None:
         static = bytearray(4096)
@@ -83,9 +84,9 @@ class ShmRecorderTests(unittest.TestCase):
         static[30:36] = "1.7".encode("utf-16-le")
         physics = bytearray(4096)
         struct.pack_into("<i", physics, 0, 1540)
-        names = SHM_GAME_BLOCKS["acc"]
-        data = {names["physics"]: bytes(physics), names["static"]: bytes(static)}
-        report = probe_shm(SHM_GAME_BLOCKS["acc"], reader=data.get)
+        blocks = recording_blocks("acc")
+        data = {blocks["physics"].name: bytes(physics), blocks["static"].name: bytes(static)}
+        report = probe_shm(blocks, reader=data.get)
         self.assertEqual(report["physics"]["int0"], 1540)
         self.assertEqual(report["physics"]["size"], 4096)
         self.assertFalse(report["graphics"]["found"])
