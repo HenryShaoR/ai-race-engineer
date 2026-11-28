@@ -22,6 +22,7 @@ from racing.app.agent.voice.events import (
     format_proactive_event_prompt,
     format_silent_event_text,
     is_silence_only_text,
+    event_turn_tag,
     is_silent_optional_turn,
 )
 from racing.app.agent.voice.realtime.transport import (
@@ -640,7 +641,7 @@ class RealtimeBackend(VoiceBackend):
                 is_explicit=True,
                 future=turn_future,
             )
-            self._active_turn.text_in_parts.append(f"[event:{event.type}]")
+            self._active_turn.text_in_parts.append(event_turn_tag(event))
             self._accepting_response = True
             await self._inject_context_text(prompt_text, respond=True)
             return await turn_future

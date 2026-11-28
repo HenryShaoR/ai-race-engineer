@@ -15,6 +15,7 @@ from racing.app.agent.policy import EventAction, EventDecision, EventPolicy
 from racing.app.agent.prompt import build_system_prompt
 from racing.app.agent.scheduler import TurnScheduler
 from racing.app.agent.voice.base import Turn, VoiceBackend
+from racing.app.agent.voice.events import OPTIONAL_EVENT_PREFIXES
 from racing.app.harness import Harness
 from racing.common.canonical import ConversationTurnRecord, EventRecord
 from racing.common.games import get_game_prompt
@@ -105,7 +106,7 @@ class RaceEngineerAgent:
             return
         self._recorded_turn_ids.add(ident)
         if (
-            (turn.text_in or "").startswith(("[event:lap_completed]", "[event:position_changed]"))
+            (turn.text_in or "").startswith(OPTIONAL_EVENT_PREFIXES)
             and not turn.audio_out
             and not turn.text_out
             and not turn.tool_calls

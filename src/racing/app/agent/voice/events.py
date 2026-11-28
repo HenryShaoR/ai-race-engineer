@@ -15,7 +15,29 @@ from racing.common.laps import lap_completed_highlights
 
 _SILENCE_MARKERS = frozenset({"", "silent", "silence", "no response", "none"})
 _TAG_RE = re.compile(r"<[^>]+>")
-_OPTIONAL_EVENT_PREFIXES = ("[event:lap_completed]", "[event:position_changed]")
+_OPTIONAL_EVENT_PREFIXES = (
+    "[event:lap_completed]",
+    "[event:position_changed]",
+    "[event:track_limits_warning]",
+)
+
+OPTIONAL_EVENT_PREFIXES = _OPTIONAL_EVENT_PREFIXES
+
+
+def is_track_limits_warning(event: EventRecord) -> bool:
+    """A counted track-limits cut that is only a warning (LMU penalty points, AMS2 black-and-white)."""
+    return (
+        event.type == "penalty_issued"
+        and event.payload.get("category") == "warning"
+        and "track_limits" in str(event.payload.get("infringement") or "")
+    )
+
+
+def event_turn_tag(event: EventRecord) -> str:
+    """Turn label for a proactive event; optional events are recognised by it (see is_silent_optional_turn)."""
+    if is_track_limits_warning(event):
+        return "[event:track_limits_warning]"
+    return f"[event:{event.type}]"
 
 
 def _finite_or_none(value: Any) -> Any:
@@ -202,6 +224,16 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
             "Announce the finish and finishing position, tailoring your tone to the result "
             "(celebrate a win or podium, commend solid points, or encourage after a tough finish)."
             f"{summary_line} Event: {ev_json}"
+        )
+    if is_track_limits_warning(event):
+        summary = event.payload.get("summary") or "Track limits warning"
+        return (
+            f"{header} OPTIONAL, gentle reminder (lap {event.lap}): a cut was counted against "
+            f"track limits. Race control: {summary}. If it is worth saying now, give ONE short, "
+            "calm sentence: note the running total if known and to keep it inside the lines. "
+            "No alarm, no lecture, never call it a penalty. If you reminded the driver very "
+            "recently or they are mid-battle, reply with only the word: silent. "
+            f"Event: {ev_json}"
         )
     if event.type == "penalty_issued":
         summary = event.payload.get("summary")

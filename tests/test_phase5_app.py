@@ -228,3 +228,38 @@ def test_fuel_status_has_no_energy_section_for_rf2(tmp_path: Path) -> None:
             assert "energy" not in data and "limiting_resource" not in data
     finally:
         conn.close()
+
+
+def _penalty_event(**payload: object):
+    from racing.common.canonical import EventRecord
+
+    return EventRecord(id=1, session_id=1, type="penalty_issued", priority=2, lap=2, created_at=0.0,
+                       payload={"is_player": True, **payload})
+
+
+def test_track_limits_warning_is_an_optional_gentle_reminder() -> None:
+    from racing.app.agent.voice.base import Turn
+    from racing.app.agent.voice.events import (
+        event_turn_tag,
+        format_proactive_event_prompt,
+        is_silent_optional_turn,
+    )
+
+    lmu = _penalty_event(penalty="track_limits_warning", infringement="track_limits", category="warning",
+                         summary="Track limits: 0.25 penalty points; a penalty follows at 5 points",
+                         track_limits_points=0.25)
+    ams2 = _penalty_event(penalty="warning", infringement="track_limits_or_driving_standards",
+                          category="warning", summary="Black-and-white flag: warning")
+    drive_through = _penalty_event(penalty="drive_through", infringement="unknown", category="penalty",
+                                   summary="Drive-through penalty")
+    for ev in (lmu, ams2):
+        assert event_turn_tag(ev) == "[event:track_limits_warning]"
+        text = format_proactive_event_prompt(ev, None)
+        assert "OPTIONAL" in text and "only the word: silent" in text and "never call it a penalty" in text
+        assert is_silent_optional_turn(Turn(text_in=event_turn_tag(ev), text_out="silent"))
+    assert "0.25 penalty points" in format_proactive_event_prompt(lmu, None)
+
+    # A real penalty is never optional: a "silent" reply is not swallowed.
+    assert event_turn_tag(drive_through) == "[event:penalty_issued]"
+    assert "OPTIONAL" not in format_proactive_event_prompt(drive_through, None)
+    assert not is_silent_optional_turn(Turn(text_in=event_turn_tag(drive_through), text_out="silent"))

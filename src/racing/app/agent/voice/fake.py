@@ -22,6 +22,7 @@ from racing.app.agent.voice.base import (
     Turn,
     VoiceBackend,
 )
+from racing.app.agent.voice.events import event_turn_tag
 from racing.app.harness import Harness
 from racing.common.canonical import EventRecord, ToolResult
 
@@ -277,7 +278,7 @@ class FakeVoiceBackend(VoiceBackend):
             chunk_delay_s=0.0,
         )
         turn = Turn(
-            text_in=f"[event:{event.type}]",
+            text_in=event_turn_tag(event),
             text_out=text_out,
             audio_out=played_pcm,
             cancelled=was_cancelled,
