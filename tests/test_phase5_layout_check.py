@@ -237,3 +237,35 @@ def test_probe_timeline_logs_changes(header_layout: dict, tmp_path: Path) -> Non
     assert len(changes) == 1 and changes[0]["old"] == 5 and changes[0]["new"] == 6
     assert changes[0]["et"] >= 25.0
     assert report["watch_baseline"]["$rFactor2SMMP_Scoring$"]["mVehicles[1].mID"] == 3
+
+
+def test_probe_applies_root_offset(header_layout: dict, tmp_path: Path) -> None:
+    """rF2 plugin mappings put an 8-byte version block in front of the struct."""
+    import dataclasses
+
+    frames = []
+    for i in range(30):
+        block = _CBlock()
+        block.mCurrentET = 10.0 + i
+        block.mPhase = 5 if i < 15 else 6
+        frames.append(struct.pack("<II", i + 1, i + 1) + bytes(block))
+    preset = dataclasses.replace(
+        PRESETS["rf2"],
+        watch={"$rFactor2SMMP_Scoring$": ("mPhase",)},
+        watch_clock={"$rFactor2SMMP_Scoring$": "mCurrentET"},
+        root_offsets={"$rFactor2SMMP_Scoring$": 8},
+    )
+
+    def opener(name: str) -> _FakeBlock:
+        if name == "$rFactor2SMMP_Scoring$":
+            return _FakeBlock(frames)
+        raise FileNotFoundError(name)
+
+    report = probe(preset, seconds=0.5, hz=200, layout=Layout(header_layout), out_dir=tmp_path,
+                   snapshots=1, roots={"$rFactor2SMMP_Scoring$": "Block"}, opener=opener)
+    entry = report["mappings"]["$rFactor2SMMP_Scoring$"]
+    assert entry["root_offset"] == 8 and entry["layout_matches_mapping"]
+    assert entry["sampled_size"] == ctypes.sizeof(_CBlock) + 8
+    (change,) = [e for e in report["timeline"] if e["path"] == "mPhase"]
+    assert (change["old"], change["new"]) == (5, 6) and change["et"] >= 25.0
+    assert entry["decoded_last"]["mCurrentET"] >= 25.0

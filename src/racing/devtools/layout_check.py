@@ -62,6 +62,10 @@ RF2_PLUGIN_ROOTS = {
     "$rFactor2SMMP_Extended$": "rF2Extended",
 }
 FORCE_FEEDBACK_BLOCK = "$rFactor2SMMP_ForceFeedback$"  # no version header
+# The plugin maps rF2MappedBufferVersionBlock {mVersionUpdateBegin, mVersionUpdateEnd} and then
+# the buffer struct (MappedBuffer.h), so struct offsets start 8 bytes into the mapping.
+RF2_VERSION_BLOCK_SIZE = 8
+RF2_ROOT_OFFSETS = {b: RF2_VERSION_BLOCK_SIZE for b in RF2_PLUGIN_BLOCKS if b != FORCE_FEEDBACK_BLOCK}
 
 
 @dataclass(frozen=True)
@@ -71,6 +75,8 @@ class GamePreset:
     header_globs: tuple[str, ...]
     mappings: tuple[str, ...]
     roots: dict[str, str] = field(default_factory=dict)
+    # Bytes in front of the root struct in the mapping (rF2 plugin: 8-byte version block).
+    root_offsets: dict[str, int] = field(default_factory=dict)
     # Other named kernel objects worth checking for (they are not data mappings).
     lock_mappings: tuple[str, ...] = ()
     lock_events: tuple[str, ...] = ()
@@ -89,6 +95,7 @@ PRESETS: dict[str, GamePreset] = {
         header_globs=("Support/SharedMemoryInterface/**/*.h", "Support/SharedMemoryInterface/**/*.hpp"),
         mappings=("LMU_Data", "LMUSharedMem", *RF2_PLUGIN_BLOCKS),
         roots={"LMU_Data": "SharedMemoryLayout", **RF2_PLUGIN_ROOTS},
+        root_offsets=dict(RF2_ROOT_OFFSETS),
         lock_mappings=("LMU_SharedMemoryLockData",),
         lock_events=("LMU_SharedMemoryLockEvent",),
         version_header_mappings=tuple(b for b in RF2_PLUGIN_BLOCKS if b != FORCE_FEEDBACK_BLOCK),
@@ -107,6 +114,7 @@ PRESETS: dict[str, GamePreset] = {
         header_globs=("Support/**/*.h", "Support/**/*.hpp", "Plugins/**/*.h"),
         mappings=tuple(RF2_PLUGIN_BLOCKS),
         roots=dict(RF2_PLUGIN_ROOTS),
+        root_offsets=dict(RF2_ROOT_OFFSETS),
         version_header_mappings=tuple(b for b in RF2_PLUGIN_BLOCKS if b != FORCE_FEEDBACK_BLOCK),
         watch={"$rFactor2SMMP_Scoring$": (
             *(f"mScoringInfo.{n}" for n in _SCORING_INFO_WATCH),
@@ -828,12 +836,14 @@ def probe(
     clocks: dict[str, tuple[int, dict[str, Any]]] = {}
     if layout:
         for name in blocks:
-            root = layout.pick_root(roots.get(name), blocks[name].size)
+            base = preset.root_offsets.get(name, 0)
+            root = layout.pick_root(roots.get(name), blocks[name].size - base)
             if not root:
                 continue
             for path in preset.watch.get(name, ()):
                 try:
-                    watches.setdefault(name, []).extend(layout.expand(root, path))
+                    watches.setdefault(name, []).extend(
+                        (p, off + base, f) for p, off, f in layout.expand(root, path))
                 except KeyError:
                     report["mappings"][name].setdefault("watch_missing", []).append(path)
             clock_path = preset.watch_clock.get(name)
@@ -842,7 +852,7 @@ def probe(
             except KeyError:
                 found_clock = []
             if found_clock:
-                clocks[name] = (found_clock[0][1], found_clock[0][2])
+                clocks[name] = (found_clock[0][1] + base, found_clock[0][2])
     watch_prev: dict[str, dict[str, str]] = {name: {} for name in blocks}
     timeline: list[dict[str, Any]] = []
     max_timeline = 20000
@@ -871,20 +881,22 @@ def probe(
     seq_offsets: dict[str, int] = {}
     for name, block in blocks.items():
         entry = report["mappings"][name]
-        root = layout.pick_root(roots.get(name), block.size) if layout else None
+        base = preset.root_offsets.get(name, 0)
+        root = layout.pick_root(roots.get(name), block.size - base) if layout else None
         root_for[name] = root
         root_size = layout.size(root) if (layout and root) else None
-        size = min(block.size, root_size) if root_size else block.size
+        size = min(block.size, root_size + base) if root_size else block.size
         sizes[name] = size
-        entry.update(root_record=root, root_size=root_size, sampled_size=size)
+        entry.update(root_record=root, root_size=root_size, root_offset=base, sampled_size=size)
         if root_size is not None:
-            entry["layout_matches_mapping"] = root_size <= block.size and block.size - root_size < 4096
+            used = root_size + base
+            entry["layout_matches_mapping"] = used <= block.size and block.size - used < 4096
         stats[name] = BlockStats(size)
         tear[name] = {"reads": 0, "begin_end_mismatch": 0, "changed_during_copy": 0, "seq_odd": 0}
         if layout and root:
             for f in layout._fields(root):
                 if f["name"] == "mSequenceNumber":
-                    seq_offsets[name] = f["offset"]
+                    seq_offsets[name] = f["offset"] + base
 
     interval = 1.0 / hz
     deadline = time.monotonic() + seconds
@@ -981,7 +993,10 @@ def probe(
         root = root_for[name]
         if layout and root:
             for c in counters + clocks:
-                c["field"] = layout.resolve(root, c["offset"])
+                base = preset.root_offsets.get(name, 0)
+                c["field"] = (layout.resolve(root, c["offset"] - base) if c["offset"] >= base
+                              else ("mVersionUpdateBegin", "mVersionUpdateEnd")[c["offset"] // 4]
+                              if c["offset"] < 8 else f"<prefix+{c['offset']}>")
         if counters:
             top = int(counters[0]["changed_in"].split("/")[0])
             entry["update_hz_estimate"] = round(top / max(report["sampled_seconds"], 1e-6), 1)
@@ -992,8 +1007,9 @@ def probe(
             entry["sequence_offset"] = seq_offsets[name]
         entry["snapshots"] = saved[name]
         if layout and root:
-            entry["decoded_first"] = layout.decode(root, first_data[name])
-            entry["decoded_last"] = layout.decode(root, last_data[name])
+            base = preset.root_offsets.get(name, 0)
+            entry["decoded_first"] = layout.decode(root, first_data[name], base)
+            entry["decoded_last"] = layout.decode(root, last_data[name], base)
     report["result"] = "ok"
     return report
 
