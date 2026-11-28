@@ -70,6 +70,7 @@ class SamplerConfig:
     tick_hz: float = 20.0
     udp_host: str = "127.0.0.1"
     udp_port: int = 20777
+    shm_stall_s: float = 2.0
 
 
 @dataclass
@@ -328,6 +329,8 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     tick_hz = float(sampler_data.get("tick_hz", 20.0))
     udp_host = str(sampler_data.get("udp_host", "127.0.0.1"))
     udp_port = int(sampler_data.get("udp_port", 20777))
+    shm_data = sampler_data.get("shm", {}) if isinstance(sampler_data.get("shm"), dict) else {}
+    shm_stall_s = float(shm_data.get("stall_s", 2.0))
     log_level = str(data.get("log_level", "INFO")).upper()
 
     voice_strategy = str(voice_data.get("strategy", "realtime")).strip().lower()
@@ -541,6 +544,7 @@ def load_config(path: Path | str | None = None) -> AppConfig:
             tick_hz=tick_hz,
             udp_host=udp_host,
             udp_port=udp_port,
+            shm_stall_s=shm_stall_s,
         ),
         voice=VoiceConfig(
             strategy=voice_strategy,

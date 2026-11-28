@@ -11,7 +11,8 @@ db:
   busy_timeout_ms: 5000
 
 sampler:
-  # Supported game profile IDs: f1 (auto-detect F1 25/26) | f1_25 | f1_26
+  # Supported game profile IDs: f1 (auto-detect F1 25/26) | f1_25 | f1_26 | ac
+  # (AC uses Windows shared memory on the same PC; udp_* settings are ignored for it)
   game_id: f1
   # Telemetry sampling frequency in Hz
   tick_hz: 20.0
@@ -19,6 +20,9 @@ sampler:
   udp_host: 127.0.0.1
   # UDP listen port for incoming game telemetry packets
   udp_port: 20777
+  shm:
+    # Re-open a shared-memory block whose update counter has not changed for this long (s)
+    stall_s: 2.0
 
 voice:
   # Voice agent architecture: realtime | turn_based

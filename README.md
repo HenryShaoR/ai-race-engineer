@@ -26,12 +26,25 @@ You can customize settings in `config.yaml`, or replay a recorded `.rec` file:
 python -m racing.sampler.main --replay data/f1_26_flashback.rec --speed 0
 ```
 
+Replays use the `game_id` stored in the recording, so `config.yaml` does not need to match.
+
+#### Assetto Corsa (`game_id: ac`)
+
+AC publishes telemetry through Windows shared memory (`Local\acpmf_physics`, `_graphics`, `_static`), so the sampler must run on the same PC, as the same user (and elevated only if AC is). No in-game setting is needed. Set `sampler.game_id: ac`; the sampler waits until the game is running and re-opens the blocks if AC restarts. AC has no data for other cars, lap validity, DRS/ERS or wing damage, so the leaderboard and gap tools report them as unavailable.
+
 ### 2. Record & Replay Raw Telemetry
 
 Capture live UDP packets to a binary `.rec` fixture (press `Ctrl+C` to stop):
 
 ```powershell
 python -m racing.devtools.record udp --game f1 -o data/capture.rec
+```
+
+For shared-memory games, check the blocks first, then record (block sizes default to the game's struct sizes):
+
+```powershell
+python -m racing.devtools.record probe --game ac
+python -m racing.devtools.record shm --game ac --duration 120 -o data/ac_capture.rec
 ```
 
 Inspect or replay a `.rec` file:
@@ -167,7 +180,7 @@ voice:
 ## Project Structure
 
 - `src/racing/common/` — Canonical telemetry models, config loader, event catalog, and SQLite schema/migrations.
-- `src/racing/sampler/` — `UdpBuffer` / `ReplayBuffer`, `FieldMapDecoder` + F1 25/26 specs (`F1AutoDecoder`), `ContextTracker`, event rules (`FlagRule`, `FuelRule`), and SQLite sinks (`CurrentStateSink`, `SampleSink`, `LapSink`, `EventSink`).
+- `src/racing/sampler/` — `UdpBuffer` / `ShmBuffer` / `ReplayBuffer`, `FieldMapDecoder` + F1 25/26 specs (`F1AutoDecoder`) and the AC shared-memory spec (`AcSpec`), `ContextTracker`, event rules (`FlagRule`, `FuelRule`), and SQLite sinks (`CurrentStateSink`, `SampleSink`, `LapSink`, `EventSink`).
 - `src/racing/app/` — Phase 2 harness package (`harness/`) and CLI (`main.py`), plus Phase 3 voice agent (`agent/engineer.py`, `agent/policy.py`, `agent/scheduler.py`, `agent/prompt.py`, `agent/audio/` for global PTT, capture, playback, and fixed callouts, and `agent/voice/` including `realtime/` Gemini Live & OpenAI Realtime backends).
 - `src/racing/devtools/` — CLI tools for recording (`record.py`), replaying (`replay.py`), inspecting (`inspect_db.py`), and incremental race DB simulation (`simulate_db.py`).
 - `tests/` — Unit and integration tests (`test_phase0.py`, `test_phase1.py`, `test_phase2.py`, `test_phase3_v0.py`, `test_phase3_v1.py`, `test_phase3_v2.py`, `test_phase3_v3.py`, `test_phase3_v4.py`).

@@ -6,8 +6,12 @@ import time
 from typing import Any, Callable
 
 from racing.app.harness.repositories.base import RaceRepository
-from racing.app.harness.services.capabilities import latest_telemetry_timestamp, telemetry_health
-from racing.common.canonical import ToolResult
+from racing.app.harness.services.capabilities import (
+    enrich_capabilities,
+    latest_telemetry_timestamp,
+    telemetry_health,
+)
+from racing.common.canonical import Provenance, ToolResult
 from racing.common.laps import build_lap_entry, format_lap_time_ms
 
 
@@ -41,6 +45,12 @@ class LapService:
         health = telemetry_health(self._repo, now, self._stale_threshold_s, latest_ts)
 
         all_laps = self._repo.laps(n=None, session_id=session.id)
+        validity_known = (
+            enrich_capabilities(session.capabilities).get(
+                "own_car.current_lap_invalid", Provenance.NATIVE
+            )
+            != Provenance.UNAVAILABLE
+        )
 
         best_valid_ms: int | None = None
         best_lap_number: int | None = None
@@ -81,6 +91,7 @@ class LapService:
                     best_valid_lap_time_ms=best_valid_ms,
                     prev_lap_time_ms=prev_lap_time_ms,
                     is_personal_best=is_pb,
+                    validity_known=validity_known,
                 )
             )
             prev_lap_time_ms = (
@@ -96,7 +107,7 @@ class LapService:
             {
                 "session_id": session.id,
                 "completed_laps": len(all_laps),
-                "valid_laps": valid_laps,
+                "valid_laps": valid_laps if validity_known else None,
                 "best_lap_number": best_lap_number,
                 "best_lap_time_ms": best_valid_ms,
                 "best_lap_time": format_lap_time_ms(best_valid_ms),

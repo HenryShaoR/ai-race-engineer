@@ -39,6 +39,7 @@ def build_lap_entry(
     prev_lap_time_ms: int | None,
     is_personal_best: bool,
     is_session_fastest: bool | None = None,
+    validity_known: bool = True,
 ) -> dict[str, Any]:
     """Build the canonical lap summary dict shared by get_lap_times and lap_completed."""
     norm_lap_ms = _norm_positive_ms(lap_time_ms)
@@ -70,7 +71,8 @@ def build_lap_entry(
         "lap_number": int(lap_number),
         "lap_time_ms": norm_lap_ms,
         "lap_time": format_lap_time_ms(norm_lap_ms),
-        "is_valid": bool(is_valid),
+        # None when the game cannot report lap validity (never claim a lap was valid).
+        "is_valid": bool(is_valid) if validity_known else None,
         "compound": compound,
         "position_start": int(position_start) if position_start is not None else None,
         "position_end": int(position_end) if position_end is not None else None,

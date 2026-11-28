@@ -9,7 +9,7 @@ import time
 from racing.common.config import load_app_config
 from racing.common.db import apply_migrations, connect_db
 from racing.common.logging import configure_logging
-from racing.sampler.buffers.replay import ReplayBuffer
+from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
 
@@ -36,6 +36,15 @@ def main(argv: list[str] | None = None) -> int:
     db_path = cfg.db.path
 
     registry = default_registry()
+    if args.replay is not None:
+        recorded_game = RecordingReader(args.replay).read_header().game_id
+        if recorded_game != game_id and recorded_game in registry.list_games():
+            logger.info(
+                "Replay was recorded with game_id=%s; using it instead of config game_id=%s",
+                recorded_game,
+                game_id,
+            )
+            game_id = recorded_game
     profile = registry.get(game_id)
     decoder = profile.build_decoder()
 
@@ -66,11 +75,14 @@ def main(argv: list[str] | None = None) -> int:
             conn.close()
         return 0
 
+    if profile.transport == "shm":
+        transport_desc = "shared memory (game must run on this PC; waiting until it starts)"
+    else:
+        transport_desc = f"udp={cfg.sampler.udp_host}:{cfg.sampler.udp_port}"
     logger.info(
-        "Starting live sampler (game_id=%s, udp=%s:%d, tick_hz=%.1f, db=%s, duration=%s, log_level=%s)",
+        "Starting live sampler (game_id=%s, %s, tick_hz=%.1f, db=%s, duration=%s, log_level=%s)",
         game_id,
-        cfg.sampler.udp_host,
-        cfg.sampler.udp_port,
+        transport_desc,
         cfg.sampler.tick_hz,
         db_path,
         f"{args.duration:.1f}s" if args.duration > 0 else "unlimited",

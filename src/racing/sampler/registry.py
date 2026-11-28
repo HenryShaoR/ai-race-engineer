@@ -7,8 +7,10 @@ from typing import Callable
 
 from racing.common.config import SamplerConfig
 from racing.sampler.buffers.base import TelemetryBuffer
+from racing.sampler.buffers.shm import ShmBuffer
 from racing.sampler.buffers.udp import UdpBuffer
 from racing.sampler.decoders.base import GameDecoder
+from racing.sampler.decoders.maps.ac import AC_SPEC, AcSpec
 from racing.sampler.decoders.maps.f1 import (
     F1AutoDecoder,
     F1_25_SPEC,
@@ -24,6 +26,7 @@ class GameProfile:
     game_id: str
     build_decoder: Callable[[], GameDecoder]
     build_live_buffer: Callable[[SamplerConfig], TelemetryBuffer]
+    transport: str = "udp"
 
 
 class GameRegistry:
@@ -64,4 +67,16 @@ def default_registry() -> GameRegistry:
                 ),
             )
         )
+    for spec in (AC_SPEC,):
+        registry.register(shm_profile(spec))
     return registry
+
+
+def shm_profile(spec: AcSpec) -> GameProfile:
+    """Build a shared-memory GameProfile for an AC-family spec."""
+    return GameProfile(
+        game_id=spec.game_id,
+        build_decoder=spec.build_decoder,
+        build_live_buffer=lambda cfg: ShmBuffer(spec.block_specs(), stall_s=cfg.shm_stall_s),
+        transport="shm",
+    )

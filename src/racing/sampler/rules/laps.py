@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from racing.common.canonical import CanonicalFrame
+from racing.common.canonical import CanonicalFrame, Provenance
 from racing.common.event_types import EVENT_CATALOG
 from racing.common.laps import build_lap_entry
 from racing.sampler.context import FrameContext
@@ -158,6 +158,8 @@ class LapRule(EventRule):
             best_valid_lap_time_ms=best_valid_ms,
             prev_lap_time_ms=prev_lap_time_ms,
             is_personal_best=is_personal_best,
+            validity_known=frame.provenance.get("own_car.current_lap_invalid", Provenance.NATIVE)
+            != Provenance.UNAVAILABLE,
             is_session_fastest=is_session_fastest,
         )
         if ctx.is_final_lap:
