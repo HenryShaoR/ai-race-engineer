@@ -4,7 +4,7 @@
 
 A local Windows application that ingests live telemetry from racing sims, keeps a normalised record of the race, and lets a voice-enabled LLM act as a race engineer. The driver talks to it mid-race via push-to-talk, and it proactively reports events such as yellow flags, safety cars and the chequered flag.
 
-**Target games for the first prototype**: F1 25/26, Assetto Corsa, Assetto Corsa Competizione (ACC), Assetto Corsa EVO, Le Mans Ultimate (LMU). More games later.
+**Target games for the first prototype**: F1 25/26, Assetto Corsa, Assetto Corsa Competizione (ACC), Assetto Corsa EVO, Le Mans Ultimate (LMU), rFactor 2 and Automobilista 2 (AMS2). More games later.
 
 **In scope**: a push-to-talk voice agent behind a `VoiceBackend` interface (realtime session first, turn-based pipeline as an extension) using function calling against a local tool layer.
 
@@ -186,7 +186,13 @@ The per-game mapping (offsets, units, scales) is the one thing that cannot be sh
 With shared memory the game writes field by field with no lock, so a reader can occasionally see a half-updated block. Individual aligned values do not tear on x86, but fields can disagree with each other (a new lap number with an old lap time). UDP does not have this problem, since each datagram is complete. Its issues are lost or reordered packets.
 
 1. **Copy, then parse**: bulk-copy the block into a local buffer (for example `ctypes.Structure.from_buffer_copy`) and read from the copy.
-2. **Use the game's markers**. As far as I know, the rFactor 2 style interface that LMU's shared memory is based on writes version counters at the start and end of each block, so matching counters after the copy means a consistent snapshot (retry otherwise). AC and ACC have a packet ID counter, useful for skipping duplicates and a before/after check. Confirm against each game's struct definitions, especially EVO.
+2. **Use the game's markers** (checked against live probes in Phase 5):
+   - **rFactor 2 plugin**: each block starts with `mVersionUpdateBegin` / `mVersionUpdateEnd`. Accept a copy only when they match and are unchanged after it; about 0.3% of telemetry copies fail.
+   - **LMU's built-in `LMU_Data`**: has no counter. The game guards writes with a separate lock mapping (`LMU_SharedMemoryLockData`, {waiters, busy}). Read `busy` before and after the copy without taking the lock, and compare contents to detect new data. The lock was busy on 0.3-0.7% of reads.
+   - **AMS2**: `mSequenceNumber` is a seqlock, odd while writing.
+   - **AC and ACC**: a packet ID counter, useful for skipping duplicates and a before/after check.
+
+   EVO is still to be confirmed.
 3. **No atomic snapshot across blocks.** AC and ACC split data into blocks updated at different rates, and F1's UDP packets arrive at different rates. Timestamp each domain, and line up F1 packets with the frame identifier in the packet header, as far as I know. The same applies across transports for games that offer both (ACC's shared memory and UDP broadcast), which run on different clocks.
 4. **Sanity checks**: lap number never decreases within a session, fuel never increases outside the pits, values within physical ranges.
 5. **Debounce in `EventSink`**: require a condition in two or more consecutive valid samples before emitting, so one bad read cannot trigger a callout.
@@ -215,7 +221,9 @@ There is no address to discover. Each game publishes its blocks under fixed, doc
 |---|---|---|
 | Assetto Corsa, ACC | `Local\acpmf_physics`, `Local\acpmf_graphics`, `Local\acpmf_static` | AC, ACC and AC Rally share these names, so the struct layout you apply decides the game. ACC also offers a UDP broadcasting API that must be enabled in the game's configuration |
 | AC EVO | `Local\acevo_pmf_physics`, `..._graphics`, `..._static` | Recent libraries use these. One compatibility project lists the old acpmf names for EVO, so `GameRegistry` should try the EVO names first and fall back |
-| LMU | Built-in block (listed as `LMU_Data` by one compatibility list), or the older rFactor 2 plugin blocks (`$rFactor2SMMP_Telemetry$`, `$rFactor2SMMP_Scoring$`, `$rFactor2SMMP_Extended$`) | Recent LMU builds include their own shared-memory API, and turning on "Enable Plugins" in the game settings is reportedly enough. The plugin route is described as legacy. Check which one the installed version provides |
+| LMU | `LMU_Data` (one block of about 325 KB: generic, paths, scoring, telemetry), plus the lock `LMU_SharedMemoryLockData` | Built in. Needs Settings > Gameplay > Enable Plugins and a restart. The structs are rFactor 2's with LMU fields in the expansion bytes. The rF2 plugin blocks remain a fallback (`sampler.lmu.source: rf2_plugin`) |
+| rFactor 2 | `$rFactor2SMMP_Telemetry$`, `$rFactor2SMMP_Scoring$`, `$rFactor2SMMP_Rules$`, `$rFactor2SMMP_Extended$` | Needs the community `rFactor2SharedMemoryMapPlugin64.dll`, installed with `racing-install-rf2-plugin`. Each block has an 8-byte version header |
+| AMS2 | `$pcars2$` (20,700 bytes, Project CARS 2 layout version 14) | Needs Options > System > Shared Memory = "Project CARS 2"; game updates can reset it. The demo works the same as the full game |
 
 Games publish blocks only while running, so opening can fail until the game starts. `GameRegistry` auto-detection simply tries each candidate name, and "not found" means "game not running", not an error. Each block has a version or counter field (for example AC-style `packetId`) that the buffer uses to detect new data and a stalled or restarted game, and to check the interface version against the expected struct layout.
 
@@ -609,7 +617,7 @@ voice:
 3. Capabilities are stored per session. The tool registry and the event catalog both filter on them.
 4. Do not over-abstract up front. Build one game end to end, add a second, then revise the canonical model based on what breaks.
 
-**Transports**: F1 25/26 uses UDP with a documented packet spec. Assetto Corsa, ACC, LMU and AC EVO expose telemetry through Windows shared memory, so the sampler must run on the same machine as those games. ACC additionally offers a UDP broadcasting API (other cars, entry list, discrete events), combined with its shared memory through `CompositeBuffer`. LMU's recent builds include a built-in shared-memory API, with the rFactor 2 plugin route as the older alternative. EVO is early access, so verify its telemetry and block names before committing. Some games need a setting or plugin enabled to expose data, so document per-game setup and detect failure at startup with a clear message.
+**Transports**: F1 25/26 uses UDP with a documented packet spec. Assetto Corsa, ACC, LMU and AC EVO expose telemetry through Windows shared memory, so the sampler must run on the same machine as those games. ACC additionally offers a UDP broadcasting API (other cars, entry list, discrete events), combined with its shared memory through `CompositeBuffer`. LMU has a built-in shared-memory API, with the rFactor 2 plugin route as a fallback. rFactor 2 needs the community shared-memory plugin, and AMS2 needs a game setting. EVO is early access, so verify its telemetry and block names before committing. Some games need a setting or plugin enabled to expose data, so document per-game setup and detect failure at startup with a clear message.
 
 ## 9. Language and tooling
 
@@ -646,8 +654,33 @@ C/C++ helpers are optional and should be added only if profiling shows a need. L
 - Revise the canonical model based on what breaks, and verify tools and events degrade correctly when fields are missing.
 - Profile the polling loop. Add a C/C++ helper only if timing or decode speed is a measured problem.
 
-### Phase 5: Remaining games
-- AC (shares structure with ACC), LMU, and EVO once its telemetry story is confirmed. Per-game replay fixtures and decoder tests.
+### Phase 5: Remaining games (done, except EVO)
+AC was delivered with ACC in Phase 4. Phase 5 added rFactor 2, LMU and AMS2, each checked against the game's own header and live probes. Per-game setup guides are in `docs/setup/`.
+
+- **Step 0, layouts**: `racing-layout-check` extracts struct layouts from installed headers with libclang. It keeps facts only: the headers are copyrighted or GPL and are never committed. It also probes live mappings, recording a timeline of watched fields plus snapshots under `data/layouts/` (gitignored).
+- **Step 1, `ShmBuffer`**: version-block checks (rF2), read-only lock guard (LMU), and re-open for stalled content-compared blocks.
+- **Step 2, rF2 family**:
+  - `Rf2FamilySpec` decodes scoring and telemetry, joined on `mID`. Standings use native gaps.
+  - `LmuSpec` extends it with virtual energy, TC/ABS/motor map, track-limit points and LMU's pit-state numbering.
+  - `racing-install-rf2-plugin` installs and enables the rF2 plugin.
+- **Step 3, AMS2**: `Ams2Spec` over `$pcars2$`, gated on version 14 and game state.
+  - Gaps are estimated from track position.
+  - Penalties name their type: warnings, drive-through, stop-and-go, disqualification.
+- **Step 4, app**:
+  - Game rules and prompts for all three.
+  - `get_fuel_status` reports virtual energy and the limiting resource (LMU), and estimates timed-race laps, including AMS2's extra laps after the clock.
+  - Penalty and track-limit events; each counted cut gets an optional, gentle reminder.
+  - The agent resets its conversation when a new session starts, for example after a restarted race.
+- **Tests**: decoder and integration tests use synthetic data only. Recordings stay local.
+- **Findings that differ from the headers or docs** (all handled in the decoders):
+  - LMU numbers pit states 4 = stopped and 5 = exiting, where rF2 uses 3 and 4.
+  - rF2 tyre temperatures are in Kelvin, and 0 while in the garage.
+  - AMS2 reports tyre pressures in kPa, time remaining and session length in seconds, and brake bias as the rear share.
+  - LMU exposes no penalty type. Only the pending count and track-limit steps are available (4 steps per point; one step for each cut where the advantage was kept).
+- **Still open**:
+  - EVO, once its telemetry settles.
+  - Compression for recordings (rF2/LMU frames are about 0.3 MB).
+  - LMU's REST API (port 6397) for penalty types, weather forecast and the pit menu: Phase 6, as an `HttpBuffer` in a `CompositeBuffer`.
 
 ### Phase 6: Extensions
 - Additional realtime and turn-based providers, more event rules and strategy tools (pit window, undercut analysis, weather outlook), post-session summaries from stored data, the optional wake-up signal.
@@ -661,7 +694,9 @@ race-engineer/
     sampler/
       main.py, sampler.py, context.py, registry.py
       buffers/     base.py, udp.py, shm.py, win32_mapping.py, composite.py, replay.py
-      decoders/    base.py, field_map.py, maps/ (f1.py, acc.py, ac.py, lmu.py, ac_evo.py)
+      decoders/    base.py, field_map.py, standings.py,
+                   maps/ (f1.py, f1_25.py, f1_26.py, ac.py, acc.py, rf2.py, rf2_structs.py, lmu.py,
+                          ams2.py, ams2_structs.py, ac_evo.py later)
       sinks/       base.py, current_state.py, samples.py, laps.py, events.py
       rules/       flags.py, fuel.py, ...
     app/
@@ -678,9 +713,8 @@ race-engineer/
           turn_based.py    TurnBasedBackend (history, pending_context, compaction; extension)
           components/      stt/, llm/, tts/ (turn-based provider adapters; extension)
     native/        optional C/C++ helpers, only if profiling justifies them
-    devtools/      record.py, replay.py, inspect_db.py
-  tests/
-    fixtures/      recorded sessions per game
+    devtools/      record.py, replay.py, inspect_db.py, layout_check.py, install_rf2_plugin.py
+  tests/           synthetic data only; recordings stay local (data/, gitignored)
   docs/
   IMPLEMENTATION_PLAN.md
 ```
@@ -721,7 +755,9 @@ Enforce the boundary rule `app/agent` -> `Harness` interface only (for example w
 | Torn reads from shared memory | Copy-then-parse, game counters where available, sanity checks, event debouncing |
 | Crashes from opening shared memory (truncated pointers, struct larger than the mapping) | Safe-open helper with explicit `argtypes`/`restype`, `VirtualQuery` size check, read-only mapping, `faulthandler` in development |
 | Games offering both shared memory and UDP deliver streams that are out of sync | One primary source per field, one authority per concept, per-domain freshness |
-| Block names or layouts differ from documentation (EVO, LMU versions) | Candidate names in game profiles with fallbacks, interface-version checks, replay fixtures per game version |
+| Block names or layouts differ from documentation (EVO, LMU versions) | Candidate names in game profiles with fallbacks, interface-version checks, layouts extracted from the installed headers (`racing-layout-check`) |
+| Header comments give the wrong units (AMS2 pressures, times and brake bias) | Probe every game live and confirm units against the in-game display before trusting the header |
+| A game does not export what the agent would like to say (LMU penalty types, AMS2 rival gaps) | Prompts tell the agent what the game does not report so it never guesses; add other sources (LMU REST API) later |
 | AC EVO telemetry may change while in early access | Defer EVO until the telemetry story settles |
 | Some games need plugins or settings to expose shared memory | Document per-game setup and detect failure at startup with a clear message |
 | Python polling jitter on Windows | Measure first, then a high-resolution timer or a small C/C++ helper |
