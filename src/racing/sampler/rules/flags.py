@@ -11,6 +11,7 @@ from racing.common.canonical import (
     NativeCode,
     SafetyCarStatus,
 )
+from racing.common.events.catalog import EventType
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 
@@ -54,10 +55,10 @@ def _yellow_location_details(flags: FlagsState) -> dict[str, Any]:
 
 
 _ONCE_PER_LAP: dict[FlagType, str] = {
-    FlagType.BLUE: "blue_flag",
-    FlagType.WHITE: "last_lap",
-    FlagType.BLACK: "black_flag",
-    FlagType.ORANGE: "orange_flag",
+    FlagType.BLUE: EventType.BLUE_FLAG,
+    FlagType.WHITE: EventType.LAST_LAP,
+    FlagType.BLACK: EventType.BLACK_FLAG,
+    FlagType.ORANGE: EventType.ORANGE_FLAG,
 }
 
 
@@ -187,7 +188,7 @@ class FlagRule(EventRule):
             payload = {"flag": curr_flag.value, **_yellow_location_details(flags)}
             out.append(
                 EmittedEvent.from_catalog(
-                    event_type="yellow_flag",
+                    event_type=EventType.YELLOW_FLAG,
                     lap=lap,
                     created_at=ts,
                     dedupe_key=f"flag:{curr_flag.value}:{lap}",
@@ -213,23 +214,23 @@ class FlagRule(EventRule):
             self._formation_seen = False
             out.append(
                 EmittedEvent.from_catalog(
-                    event_type="green_flag",
+                    event_type=EventType.GREEN_FLAG,
                     lap=lap,
                     created_at=ts,
                     dedupe_key=f"flag:green:{lap}",
                     payload=payload,
-                    expire_types=("yellow_flag", "red_flag") if prev_flag == FlagType.RED else ("yellow_flag",),
+                    expire_types=(EventType.YELLOW_FLAG, EventType.RED_FLAG) if prev_flag == FlagType.RED else (EventType.YELLOW_FLAG,),
                 )
             )
         elif curr_flag == FlagType.RED:
             out.append(
                 EmittedEvent.from_catalog(
-                    event_type="red_flag",
+                    event_type=EventType.RED_FLAG,
                     lap=lap,
                     created_at=ts,
                     dedupe_key=f"flag:red:{lap}",
                     payload={"flag": "red"},
-                    expire_types=("yellow_flag",),
+                    expire_types=(EventType.YELLOW_FLAG,),
                 )
             )
         elif curr_flag in _ONCE_PER_LAP:
@@ -237,7 +238,7 @@ class FlagRule(EventRule):
         elif curr_flag == FlagType.CHEQUERED:
             out.append(
                 EmittedEvent.from_catalog(
-                    event_type="race_finished",
+                    event_type=EventType.RACE_FINISHED,
                     lap=lap,
                     created_at=ts,
                     dedupe_key="flag:chequered",
@@ -247,12 +248,12 @@ class FlagRule(EventRule):
 
     def _green_event(self, ts: float, lap: int | None, payload: dict[str, Any]) -> EmittedEvent:
         return EmittedEvent.from_catalog(
-            event_type="green_flag",
+            event_type=EventType.GREEN_FLAG,
             lap=lap,
             created_at=ts,
             dedupe_key=f"flag:green:{lap}",
             payload=payload,
-            expire_types=("yellow_flag",),
+            expire_types=(EventType.YELLOW_FLAG,),
         )
 
     def _announce_once(self, flag: FlagType, ts: float, lap: int | None, out: list[EmittedEvent]) -> None:
@@ -309,7 +310,7 @@ class FlagRule(EventRule):
         if curr_sc in (SafetyCarStatus.VIRTUAL, SafetyCarStatus.FULL):
             out.append(
                 EmittedEvent.from_catalog(
-                    event_type="safety_car",
+                    event_type=EventType.SAFETY_CAR,
                     lap=lap,
                     created_at=ts,
                     dedupe_key=f"sc:{curr_sc.value}:{lap}",
@@ -322,11 +323,11 @@ class FlagRule(EventRule):
         ):
             out.append(
                 EmittedEvent.from_catalog(
-                    event_type="safety_car",
+                    event_type=EventType.SAFETY_CAR,
                     lap=lap,
                     created_at=ts,
                     dedupe_key=f"sc:ending:{lap}",
                     payload={"status": "ending", "previous": prev_sc.value, "active": False},
-                    expire_types=("safety_car",),
+                    expire_types=(EventType.SAFETY_CAR,),
                 )
             )

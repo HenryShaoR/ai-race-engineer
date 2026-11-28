@@ -15,14 +15,14 @@ from racing.sampler.context import FrameContext
 class EmittedEvent:
     """Rule-derived or native event ready to persist in the events table."""
 
-    event_type: str
+    event_type: EventType
     priority: int
     lap: int | None
     created_at: float
     valid_until: float | None = None
     dedupe_key: str | None = None
     payload: dict[str, Any] = field(default_factory=dict)
-    expire_types: tuple[str, ...] = ()
+    expire_types: tuple[EventType, ...] = ()
 
     @classmethod
     def from_catalog(
@@ -33,7 +33,7 @@ class EmittedEvent:
         created_at: float,
         dedupe_key: str | None = None,
         payload: dict[str, Any] | None = None,
-        expire_types: tuple[str, ...] = (),
+        expire_types: tuple[EventType, ...] = (),
     ) -> EmittedEvent:
         """An event with the catalog's priority and default time to live."""
         spec = EVENT_CATALOG[event_type]

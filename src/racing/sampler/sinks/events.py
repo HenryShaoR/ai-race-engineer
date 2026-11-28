@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import Iterable
 
 from racing.common.canonical import CanonicalFrame, NativeCode, NativeEvent, SessionType
-from racing.common.events.catalog import EVENT_CATALOG
+from racing.common.events.catalog import EVENT_CATALOG, EventType
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 from racing.sampler.sinks.base import Sink, WriteBatch
@@ -29,12 +29,12 @@ _SERVED = {NativeCode.DRIVE_THROUGH_SERVED: "drive_through", NativeCode.STOP_GO_
 
 
 def _catalog_event(
-    event_type: str,
+    event_type: EventType,
     native: NativeEvent,
     lap: int | None,
     dedupe_key: str,
     payload: dict,
-    expire_types: tuple[str, ...] = (),
+    expire_types: tuple[EventType, ...] = (),
 ) -> EmittedEvent:
     return EmittedEvent.from_catalog(
         event_type, lap=lap, created_at=native.timestamp_s, dedupe_key=dedupe_key,
@@ -46,22 +46,22 @@ def _map_native_event(native: NativeEvent, lap: int | None) -> EmittedEvent | No
     code = native.code
     payload = {"native_code": code.value, **native.payload}
     if code is NativeCode.CHEQUERED_FLAG:
-        return _catalog_event("race_finished", native, lap, f"native:{code.value}", payload)
+        return _catalog_event(EventType.RACE_FINISHED, native, lap, f"native:{code.value}", payload)
     if code is NativeCode.RED_FLAG:
         return _catalog_event(
-            "red_flag", native, lap, f"native:{code.value}:{lap}", payload, expire_types=("yellow_flag",)
+            EventType.RED_FLAG, native, lap, f"native:{code.value}:{lap}", payload, expire_types=(EventType.YELLOW_FLAG,)
         )
     if code is NativeCode.PENALTY_ISSUED:
         key = f"native:{code.value}:{native.timestamp_s:.3f}:{native.payload.get('penalty_type')}"
-        return _catalog_event("penalty_issued", native, native.payload.get("lap", lap), key, payload)
+        return _catalog_event(EventType.PENALTY_ISSUED, native, native.payload.get("lap", lap), key, payload)
     if code in _SERVED:
         if native.payload.get("is_player") is False:
             return None
         payload = {"native_code": code.value, "penalty": _SERVED[code], **native.payload}
-        return _catalog_event("penalty_served", native, lap, f"native:{code.value}:{native.timestamp_s:.3f}", payload)
+        return _catalog_event(EventType.PENALTY_SERVED, native, lap, f"native:{code.value}:{native.timestamp_s:.3f}", payload)
     if code in _AERO_ENABLED:
         payload = {"enabled": _AERO_ENABLED[code], **payload}
-        return _catalog_event("drs_state_changed", native, lap, f"native:{code.value}:{lap}", payload)
+        return _catalog_event(EventType.DRS_STATE_CHANGED, native, lap, f"native:{code.value}:{lap}", payload)
     return None
 
 
@@ -144,7 +144,7 @@ class EventSink(Sink):
                 self._player_finished = True
             filtered: list[EmittedEvent] = []
             for ev in emitted:
-                if ev.event_type in ("pit_entry", "pit_exit") and already_finished:
+                if ev.event_type in (EventType.PIT_ENTRY, EventType.PIT_EXIT) and already_finished:
                     # After the flag some games teleport the car to the pit box; not a pit stop.
                     continue
                 if ev.event_type != "race_finished":
@@ -176,7 +176,7 @@ class EventSink(Sink):
                     waited = 0.0
                 timeout_elapsed = waited > 240.0
                 if finished_now or timeout_elapsed:
-                    ttl = EVENT_CATALOG["race_finished"].default_ttl_s
+                    ttl = EVENT_CATALOG[EventType.RACE_FINISHED].default_ttl_s
                     valid_until = frame.timestamp_s + ttl if ttl else None
                     released = replace(
                         self._pending_finish,
@@ -197,10 +197,10 @@ class EventSink(Sink):
         if frame.rewind is not None:
             if lap is None:
                 self._pending_lap_backfill = True
-            spec = EVENT_CATALOG["flashback"]
+            spec = EVENT_CATALOG[EventType.FLASHBACK]
             emitted.append(
                 EmittedEvent(
-                    event_type="flashback",
+                    event_type=EventType.FLASHBACK,
                     priority=spec.priority,
                     lap=lap,
                     created_at=frame.timestamp_s,

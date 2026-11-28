@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from racing.common.canonical import CanonicalFrame, DriverStanding
+from racing.common.events.catalog import EventType
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 
@@ -124,7 +125,7 @@ class PositionRule(EventRule):
 
         return [
             EmittedEvent.from_catalog(
-                event_type="position_changed",
+                event_type=EventType.POSITION_CHANGED,
                 lap=lap,
                 created_at=frame.timestamp_s,
                 dedupe_key=f"pos:{previous_pos}->{curr_pos}:{lap}",

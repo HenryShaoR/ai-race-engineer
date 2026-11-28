@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from racing.common.canonical import CanonicalFrame, DriverStanding
+from racing.common.events.catalog import EventType
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 
@@ -188,7 +189,7 @@ class PitRule(EventRule):
 
             emitted.append(
                 EmittedEvent.from_catalog(
-                    event_type="pit_entry",
+                    event_type=EventType.PIT_ENTRY,
                     lap=lap,
                     created_at=frame.timestamp_s,
                     dedupe_key=f"pit_entry:{self._stop_seq}:{lap}",
@@ -259,7 +260,7 @@ class PitRule(EventRule):
 
             emitted.append(
                 EmittedEvent.from_catalog(
-                    event_type="pit_exit",
+                    event_type=EventType.PIT_EXIT,
                     lap=lap,
                     created_at=frame.timestamp_s,
                     dedupe_key=f"pit_exit:{self._stop_seq}:{lap}",
