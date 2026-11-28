@@ -76,26 +76,18 @@ class ShmBuffer(TelemetryBuffer):
         self.reopen_interval_s = float(reopen_interval_s)
         self.max_read_retries = max(1, int(max_read_retries))
 
-        self._open: dict[str, Block] = {}
-        self._guards: dict[str, Block] = {}
-        self._next_guard_attempt: dict[str, float] = {}
-        self._guard_missing_logged: set[str] = set()
-        self._next_open_attempt: dict[str, float] = {}
-        self._slots: dict[str, RawSlot] = {}
-        self._last_key: dict[str, Hashable] = {}
-        self._last_change_mono: dict[str, float] = {}
-        self._missing_logged: set[str] = set()
+        self._channels = {name: _Channel(spec) for name, spec in self.blocks.items()}
         self._seq = 0
         self.torn_reads = 0
 
     # ------------------------------------------------------------------ lifecycle
 
     def open(self) -> None:
-        for channel in self.blocks:
+        for channel in self._channels.values():
             self._try_open(channel, force=True)
 
     def close(self) -> None:
-        for channel in list(self._open):
+        for channel in self._channels.values():
             self._close_block(channel)
 
     def drain_events(self) -> list[RawEvent]:
@@ -103,49 +95,50 @@ class ShmBuffer(TelemetryBuffer):
 
     @property
     def connected_channels(self) -> set[str]:
-        return set(self._open)
+        return {name for name, ch in self._channels.items() if ch.block is not None}
 
     # ------------------------------------------------------------------ snapshot
 
     def snapshot(self) -> RawSnapshot:
         now = self._clock()
-        for channel in self.blocks:
-            self._poll_channel(channel, now)
-        return RawSnapshot(timestamp_s=now, slots=dict(self._slots))
+        for name, channel in self._channels.items():
+            self._poll(name, channel, now)
+        slots = {name: ch.slot for name, ch in self._channels.items() if ch.slot is not None}
+        return RawSnapshot(timestamp_s=now, slots=slots)
 
-    def _poll_channel(self, channel: str, now: float) -> None:
-        spec = self.blocks[channel]
-        block = self._open.get(channel) or self._try_open(channel)
+    def _poll(self, name: str, channel: _Channel, now: float) -> None:
+        spec = channel.spec
+        block = channel.block or self._try_open(channel)
         if block is None:
             return
-
-        data = self._consistent_read(channel, block, spec)
+        data = self._consistent_read(channel, block)
         if data is None:
             return
 
         mono = self._monotonic()
         key = spec.consistency.change_key(data)
-        if channel in self._last_key and self._last_key[channel] == key:
-            stalled = mono - self._last_change_mono.get(channel, mono) >= self.stall_s
+        if channel.has_key and channel.last_key == key:
+            stalled = mono - channel.last_change_mono >= self.stall_s
             if spec.consistency.reopen_on_stall and stalled:
                 logger.info("Block %s unchanged for %.1fs; re-opening", spec.name, self.stall_s)
                 self._close_block(channel)
-                self._last_change_mono[channel] = mono
+                channel.last_change_mono = mono
             return
-        self._last_key[channel] = key
-        self._last_change_mono[channel] = mono
+        channel.last_key, channel.has_key = key, True
+        channel.last_change_mono = mono
         self._seq += 1
-        self._slots[channel] = RawSlot(channel=channel, data=data, timestamp_s=now, seq=self._seq)
+        channel.slot = RawSlot(channel=name, data=data, timestamp_s=now, seq=self._seq)
 
-    def _consistent_read(self, channel: str, block: Block, spec: ShmBlockSpec) -> bytes | None:
-        guard = self._guard_for(channel, spec)
+    def _consistent_read(self, channel: _Channel, block: Block) -> bytes | None:
+        spec = channel.spec
+        guard = self._guard_for(channel)
         try:
             for _ in range(self.max_read_retries):
-                if guard is not None and self._guard_busy(channel, guard, spec):
+                if guard is not None and self._guard_busy(channel, guard):
                     self.torn_reads += 1
                     continue
                 data = block.read(spec.size)
-                if guard is not None and self._guard_busy(channel, guard, spec):
+                if guard is not None and self._guard_busy(channel, guard):
                     self.torn_reads += 1
                     continue
                 if spec.consistency.consistent(data, block.read):
@@ -160,77 +153,92 @@ class ShmBuffer(TelemetryBuffer):
 
     # ------------------------------------------------------------------ write guard
 
-    def _guard_for(self, channel: str, spec: ShmBlockSpec) -> Block | None:
+    def _guard_for(self, channel: _Channel) -> Block | None:
         """Open the block's write-guard mapping lazily; read unguarded while it is missing."""
-        if spec.guard is None:
-            return None
-        guard = self._guards.get(channel)
-        if guard is not None:
-            return guard
+        spec = channel.spec
+        if spec.guard is None or channel.guard is not None:
+            return channel.guard
         mono = self._monotonic()
-        if mono < self._next_guard_attempt.get(channel, 0.0):
+        if mono < channel.next_guard_attempt:
             return None
-        self._next_guard_attempt[channel] = mono + self.reopen_interval_s
+        channel.next_guard_attempt = mono + self.reopen_interval_s
         try:
-            guard = self._opener(spec.guard.name, spec.guard.size)
+            channel.guard = self._opener(spec.guard.name, spec.guard.size)
         except (FileNotFoundError, ValueError) as exc:
-            if channel not in self._guard_missing_logged:
-                self._guard_missing_logged.add(channel)
+            if not channel.guard_missing_logged:
+                channel.guard_missing_logged = True
                 logger.warning("Write guard %s for %s unavailable (%s); reading unguarded",
                                spec.guard.name, spec.name, exc)
             return None
-        self._guard_missing_logged.discard(channel)
-        self._guards[channel] = guard
-        return guard
+        channel.guard_missing_logged = False
+        return channel.guard
 
-    def _guard_busy(self, channel: str, guard: Block, spec: ShmBlockSpec) -> bool:
+    def _guard_busy(self, channel: _Channel, guard: Block) -> bool:
+        guard_spec = channel.spec.guard
+        assert guard_spec is not None
         try:
-            return spec.guard.busy(guard.read(spec.guard.size))
+            return guard_spec.busy(guard.read(guard_spec.size))
         except Exception:
-            logger.debug("Write guard %s read failed; re-opening later", spec.guard.name, exc_info=True)
+            logger.debug("Write guard %s read failed; re-opening later", guard_spec.name, exc_info=True)
             self._close_guard(channel)
             return False
 
-    def _close_guard(self, channel: str) -> None:
-        guard = self._guards.pop(channel, None)
+    def _close_guard(self, channel: _Channel) -> None:
+        guard, channel.guard = channel.guard, None
         if guard is not None:
             try:
                 guard.close()
             except Exception:
-                logger.debug("Error closing guard for %s", channel, exc_info=True)
+                logger.debug("Error closing guard for %s", channel.spec.name, exc_info=True)
 
     # ------------------------------------------------------------------ open/close
 
-    def _try_open(self, channel: str, *, force: bool = False) -> Block | None:
-        spec = self.blocks[channel]
+    def _try_open(self, channel: _Channel, *, force: bool = False) -> Block | None:
+        spec = channel.spec
         mono = self._monotonic()
-        if not force and mono < self._next_open_attempt.get(channel, 0.0):
+        if not force and mono < channel.next_open_attempt:
             return None
-        self._next_open_attempt[channel] = mono + self.reopen_interval_s
+        channel.next_open_attempt = mono + self.reopen_interval_s
         try:
             block = self._opener(spec.name, spec.size)
         except FileNotFoundError:
-            if channel not in self._missing_logged:
-                self._missing_logged.add(channel)
+            if not channel.missing_logged:
+                channel.missing_logged = True
                 logger.info("Shared memory %s not found (%s)", spec.name, spec.missing_hint or "game not running yet?")
             return None
         except ValueError as exc:  # mapping smaller than the struct: wrong game or layout change
             logger.error("Cannot use %s: %s", spec.name, exc)
             return None
-        if channel in self._missing_logged:
-            self._missing_logged.discard(channel)
+        channel.missing_logged = False
         logger.info("Opened shared memory %s (%d bytes mapped)", spec.name, getattr(block, "size", 0))
-        self._open[channel] = block
-        self._last_change_mono[channel] = mono
+        channel.block = block
+        channel.last_change_mono = mono
         return block
 
-    def _close_block(self, channel: str) -> None:
-        block = self._open.pop(channel, None)
+    def _close_block(self, channel: _Channel) -> None:
+        block, channel.block = channel.block, None
         if block is not None:
             try:
                 block.close()
             except Exception:
-                logger.debug("Error closing block %s", channel, exc_info=True)
-        if self.blocks[channel].consistency.forget_on_reopen:
-            self._last_key.pop(channel, None)
+                logger.debug("Error closing block %s", channel.spec.name, exc_info=True)
+        if channel.spec.consistency.forget_on_reopen:
+            channel.last_key, channel.has_key = None, False
         self._close_guard(channel)  # a restarted game recreates its lock mapping too
+
+
+@dataclass
+class _Channel:
+    """One block's open mapping, write guard, last copy and retry bookkeeping."""
+
+    spec: ShmBlockSpec
+    block: Block | None = None
+    guard: Block | None = None
+    slot: RawSlot | None = None
+    last_key: Hashable = None
+    has_key: bool = False
+    last_change_mono: float = 0.0
+    next_open_attempt: float = 0.0
+    next_guard_attempt: float = 0.0
+    missing_logged: bool = False
+    guard_missing_logged: bool = False
