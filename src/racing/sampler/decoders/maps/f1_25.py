@@ -1,9 +1,10 @@
-"""EA Sports F1 25 UDP specification (m_packetFormat=2025, 22 cars) and packet builders."""
+"""EA Sports F1 25 UDP specification (m_packetFormat=2025, 22 cars): packets, field map and overrides."""
 
 from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
+from operator import attrgetter
 from typing import Any, Callable, ClassVar, Mapping
 
 from racing.common.canonical import (
@@ -25,6 +26,14 @@ from racing.sampler.buffers.base import RawEvent, RawSnapshot, TelemetryBuffer
 from racing.sampler.decoders.components.game_clock import GameClock, SlotTiming
 from racing.sampler.decoders.field_map import VIEW_KEY, FieldMapDecoder, FieldSpec
 from racing.sampler.decoders.maps.f1_penalties import describe_penalty
+from racing.sampler.decoders.maps.f1_records import (
+    CAR_DAMAGE,
+    CAR_STATUS_25,
+    CAR_TELEMETRY_25,
+    F1_WHEELS,
+    LAP_DATA,
+    CarRecord,
+)
 from racing.sampler.decoders.overrides import FrameOverride
 from racing.sampler.game_spec import GameSpec
 
@@ -45,7 +54,6 @@ _SESSION_CORE_STRUCT = struct.Struct("<BbbBHBbBHHBBBBBB")  # 19 bytes
 _MARSHAL_ZONE_STRUCT = struct.Struct("<fb")  # 5 bytes
 _WEATHER_SAMPLE_STRUCT = struct.Struct("<BBBbbbbB")  # 8 bytes
 _SESSION_POST_WEATHER_STRUCT = struct.Struct("<BBIII14BI33B12Bff")  # 85 bytes -> total 753 bytes
-_LAP_DATA_STRUCT = struct.Struct("<IIHBHBHBHBfffBBBBBBBBBBBBBBBHHBfB")  # 57 bytes
 
 _SESSION_HEADER_OFFSET = F1_HEADER_STRUCT.size
 _MARSHAL_OFFSET = _SESSION_HEADER_OFFSET + _SESSION_CORE_STRUCT.size
@@ -188,10 +196,19 @@ class F1Packets:
         slot = raw.slots.get(channel)
         return self.parse(channel, slot.data) if slot is not None else None
 
-    def player(self, raw: RawSnapshot, channel: str) -> tuple[Any, ...] | None:
+    def player(self, raw: RawSnapshot, channel: str) -> Any | None:
         """The player's car entry of a per-car packet."""
         parsed = self.get(raw, channel)
         return self.spec._player_car(parsed) if parsed is not None else None
+
+
+SESSION = "f1.session"
+LAP_DATA_CH = "f1.lap_data"
+TELEMETRY = "f1.car_telemetry"
+STATUS = "f1.car_status"
+DAMAGE = "f1.car_damage"
+
+FieldReader = Callable[[bytes, Mapping[str, Any]], Any]
 
 
 def _cached_parse(channel: str, payload: bytes, cache: Mapping[str, Any]) -> Any:
@@ -213,13 +230,10 @@ class F125Spec(GameSpec):
 
     # ParticipantData: 57 bytes (name len = 32, 4 * LiveryColour = 12 bytes)
     participant_struct: struct.Struct = struct.Struct("<BBBBBBB32sBBHBB12s")
-    # CarTelemetryData: 60 bytes (uint16 m_engineTemperature at index 22)
-    car_telemetry_struct: struct.Struct = struct.Struct("<HfffBbHBBH4H4B4BH4f4B")
-    # CarStatusData: 55 bytes
-    car_status_struct: struct.Struct = struct.Struct("<BBBBBfffHHBBHBBBbfffBfffB")
-    # CarDamageData: 46 bytes (includes m_tyreBlisters[4] before FL/FR wing damage at indices 16/17)
-    car_damage_struct: struct.Struct = struct.Struct("<4f4B4B4B18B")
-    lap_data_struct: struct.Struct = _LAP_DATA_STRUCT
+    car_telemetry: CarRecord = CAR_TELEMETRY_25
+    car_status: CarRecord = CAR_STATUS_25
+    car_damage: CarRecord = CAR_DAMAGE
+    lap_data: CarRecord = LAP_DATA
 
     ers_modes: dict[int, str] = {
         0: "none",
@@ -229,8 +243,6 @@ class F125Spec(GameSpec):
     }
     ers_max_store_energy_j: float = 4_000_000.0
     ers_max_deploy_per_lap_j: float = 4_000_000.0
-    ers_deployed_field_index: int = 23
-    ers_harvest_limit_field_index: int | None = None
 
     # F1 event packet codes the decoder reports; others (BUTN, ...) are dropped.
     event_codes: dict[str, NativeCode] = {
@@ -316,23 +328,19 @@ class F125Spec(GameSpec):
             "rain_pct": rain_pct,
         }
 
-    def _parse_car_array(
-        self,
-        payload: bytes,
-        item_struct: struct.Struct,
-    ) -> tuple[F1Header, list[tuple[Any, ...]]]:
+    def _parse_car_array(self, payload: bytes, record: CarRecord) -> tuple[F1Header, list[Any]]:
         hdr = parse_f1_header(payload)
         base = F1_HEADER_STRUCT.size
-        cars: list[tuple[Any, ...]] = []
+        cars: list[Any] = []
         for idx in range(self.max_cars):
-            offset = base + idx * item_struct.size
-            if offset + item_struct.size > len(payload):
+            offset = base + idx * record.size
+            if offset + record.size > len(payload):
                 break
-            cars.append(item_struct.unpack_from(payload, offset))
+            cars.append(record.unpack_from(payload, offset))
         return hdr, cars
 
     def parse_lap_data_packet(self, payload: bytes) -> dict[str, Any]:
-        hdr, cars = self._parse_car_array(payload, self.lap_data_struct)
+        hdr, cars = self._parse_car_array(payload, self.lap_data)
         return {"header": hdr, "cars": cars}
 
     def parse_participants_packet(self, payload: bytes) -> dict[str, Any]:
@@ -350,19 +358,19 @@ class F125Spec(GameSpec):
         return {"header": hdr, "num_active": num_active, "names": names}
 
     def parse_car_telemetry_packet(self, payload: bytes) -> dict[str, Any]:
-        hdr, cars = self._parse_car_array(payload, self.car_telemetry_struct)
+        hdr, cars = self._parse_car_array(payload, self.car_telemetry)
         return {"header": hdr, "cars": cars}
 
     def parse_car_status_packet(self, payload: bytes) -> dict[str, Any]:
-        hdr, cars = self._parse_car_array(payload, self.car_status_struct)
+        hdr, cars = self._parse_car_array(payload, self.car_status)
         return {"header": hdr, "cars": cars}
 
     def parse_car_damage_packet(self, payload: bytes) -> dict[str, Any]:
-        hdr, cars = self._parse_car_array(payload, self.car_damage_struct)
+        hdr, cars = self._parse_car_array(payload, self.car_damage)
         return {"header": hdr, "cars": cars}
 
     @staticmethod
-    def _player_car(parsed: dict[str, Any]) -> tuple[Any, ...] | None:
+    def _player_car(parsed: dict[str, Any]) -> Any | None:
         idx = parsed["header"].player_car_index
         cars = parsed["cars"]
         if 0 <= idx < len(cars):
@@ -440,286 +448,153 @@ class F125Spec(GameSpec):
         }
 
     def build_field_map(self) -> dict[str, FieldSpec]:
-        """Build the field map bound to this specification's struct parsers."""
+        """Build the field map bound to this specification's records."""
 
-        def session_field(key: str) -> Callable[[bytes, Mapping[str, Any]], Any]:
+        def player(channel: str, read: Callable[[Any], Any]) -> Callable[[bytes, Mapping[str, Any]], Any]:
             def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                parsed = _cached_parse("f1.session", payload, cache)
-                if key == "session_uid":
-                    return str(parsed["header"].session_uid)
-                return parsed[key]
+                car = self._player_car(_cached_parse(channel, payload, cache))
+                return read(car) if car is not None else None
 
             return extract
 
-        def lap_field(
-            index: int,
-            transform: Callable[[Any], Any] | None = None,
-        ) -> Callable[[bytes, Mapping[str, Any]], Any]:
-            def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                parsed = _cached_parse("f1.lap_data", payload, cache)
-                car = self._player_car(parsed)
-                if car is None:
-                    return None
-                val = car[index]
-                return transform(val) if transform is not None else val
+        def session(key: str) -> Callable[[bytes, Mapping[str, Any]], Any]:
+            return lambda payload, cache: _cached_parse(SESSION, payload, cache)[key]
 
-            return extract
+        def lap(read: Callable[[Any], Any]) -> FieldReader:
+            return player(LAP_DATA_CH, read)
 
-        def lap_sector_ms(ms_idx: int, min_idx: int) -> Callable[[bytes, Mapping[str, Any]], Any]:
-            def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                parsed = _cached_parse("f1.lap_data", payload, cache)
-                car = self._player_car(parsed)
-                if car is None:
-                    return None
-                total = _combine_ms(car[ms_idx], car[min_idx])
+        def tel(name: str) -> FieldReader:
+            return player(TELEMETRY, attrgetter(name))
+
+        def status(read: Callable[[Any], Any] | str) -> FieldReader:
+            return player(STATUS, attrgetter(read) if isinstance(read, str) else read)
+
+        def damage(name: str) -> FieldReader:
+            return player(DAMAGE, attrgetter(name))
+
+        def sector_ms(n: int) -> FieldReader:
+            def read(car: Any) -> int | None:
+                total = _combine_ms(getattr(car, f"sector{n}_ms_part"), getattr(car, f"sector{n}_minutes_part"))
                 return total if total > 0 else None
 
-            return extract
-
-        def telemetry_field(index: int) -> Callable[[bytes, Mapping[str, Any]], Any]:
-            def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                parsed = _cached_parse("f1.car_telemetry", payload, cache)
-                car = self._player_car(parsed)
-                return car[index] if car is not None else None
-
-            return extract
-
-        def status_field(
-            index: int,
-            transform: Callable[[Any], Any] | None = None,
-        ) -> Callable[[bytes, Mapping[str, Any]], Any]:
-            def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                parsed = _cached_parse("f1.car_status", payload, cache)
-                car = self._player_car(parsed)
-                if car is None:
-                    return None
-                val = car[index]
-                return transform(val) if transform is not None else val
-
-            return extract
-
-        def damage_field(index: int) -> Callable[[bytes, Mapping[str, Any]], Any]:
-            def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                parsed = _cached_parse("f1.car_damage", payload, cache)
-                car = self._player_car(parsed)
-                return car[index] if car is not None else None
-
-            return extract
+            return lap(read)
 
         game_id = self.game_id
         ers_modes = self.ers_modes
         max_store_j = self.ers_max_store_energy_j
         max_deploy_j = self.ers_max_deploy_per_lap_j
+        drs = tel("drs")
+        ers_j = dict(transform=float, min_val=0.0, max_val=20_000_000.0)
 
-        field_map = {
+        field_map: dict[str, FieldSpec] = {
             # session
-            "session.game_id": FieldSpec("f1.session", lambda _p, _c: game_id),
-            "session.session_uid": FieldSpec("f1.session", session_field("session_uid")),
-            "session.session_type": FieldSpec("f1.session", session_field("session_type")),
-            "session.track_name": FieldSpec("f1.session", session_field("track_name")),
-            "session.total_laps": FieldSpec(
-                "f1.session", session_field("total_laps"), min_val=0, max_val=200
+            "session.game_id": FieldSpec(SESSION, lambda _p, _c: game_id),
+            "session.session_uid": FieldSpec(
+                SESSION, lambda p, c: str(_cached_parse(SESSION, p, c)["header"].session_uid)
             ),
-            "session.session_time_left_s": FieldSpec(
-                "f1.session", session_field("session_time_left_s"), min_val=0.0
-            ),
-            "session.track_length_m": FieldSpec(
-                "f1.session", session_field("track_length_m"), min_val=0.0, max_val=30000.0
-            ),
+            "session.session_type": FieldSpec(SESSION, session("session_type")),
+            "session.track_name": FieldSpec(SESSION, session("track_name")),
+            "session.total_laps": FieldSpec(SESSION, session("total_laps"), min_val=0, max_val=200),
+            "session.session_time_left_s": FieldSpec(SESSION, session("session_time_left_s"), min_val=0.0),
+            "session.track_length_m": FieldSpec(SESSION, session("track_length_m"), min_val=0.0, max_val=30000.0),
             # weather
-            "weather.air_temp_c": FieldSpec(
-                "f1.session", session_field("air_temp_c"), min_val=-40.0, max_val=80.0
-            ),
-            "weather.track_temp_c": FieldSpec(
-                "f1.session", session_field("track_temp_c"), min_val=-40.0, max_val=90.0
-            ),
-            "weather.weather_condition": FieldSpec("f1.session", session_field("weather_condition")),
-            "weather.rain_pct": FieldSpec(
-                "f1.session", session_field("rain_pct"), min_val=0.0, max_val=100.0
-            ),
+            "weather.air_temp_c": FieldSpec(SESSION, session("air_temp_c"), min_val=-40.0, max_val=80.0),
+            "weather.track_temp_c": FieldSpec(SESSION, session("track_temp_c"), min_val=-40.0, max_val=90.0),
+            "weather.weather_condition": FieldSpec(SESSION, session("weather_condition")),
+            "weather.rain_pct": FieldSpec(SESSION, session("rain_pct"), min_val=0.0, max_val=100.0),
             # flags
-            "flags.safety_car": FieldSpec("f1.session", session_field("safety_car")),
-            # own_car from lap_data
+            "flags.safety_car": FieldSpec(SESSION, session("safety_car")),
+            # own car: lap data
             "own_car.last_lap_time_ms": FieldSpec(
-                "f1.lap_data", lap_field(0, lambda v: int(v) or None), min_val=0
+                LAP_DATA_CH, lap(lambda c: int(c.last_lap_time_ms) or None), min_val=0
             ),
-            "own_car.current_lap_time_ms": FieldSpec("f1.lap_data", lap_field(1), min_val=0),
-            "own_car.sector1_time_ms": FieldSpec("f1.lap_data", lap_sector_ms(2, 3), min_val=0),
-            "own_car.sector2_time_ms": FieldSpec("f1.lap_data", lap_sector_ms(4, 5), min_val=0),
+            "own_car.current_lap_time_ms": FieldSpec(LAP_DATA_CH, lap(attrgetter("current_lap_time_ms")), min_val=0),
+            "own_car.sector1_time_ms": FieldSpec(LAP_DATA_CH, sector_ms(1), min_val=0),
+            "own_car.sector2_time_ms": FieldSpec(LAP_DATA_CH, sector_ms(2), min_val=0),
             "own_car.lap_distance_m": FieldSpec(
-                "f1.lap_data", lap_field(10), min_val=-500.0, max_val=30000.0
+                LAP_DATA_CH, lap(attrgetter("lap_distance")), min_val=-500.0, max_val=30000.0
             ),
             "own_car.position": FieldSpec(
-                "f1.lap_data", lap_field(13), min_val=1, max_val=self.max_cars
+                LAP_DATA_CH, lap(attrgetter("car_position")), min_val=1, max_val=self.max_cars
             ),
-            "own_car.current_lap": FieldSpec(
-                "f1.lap_data", lap_field(14), min_val=1, max_val=200
-            ),
-            "own_car.in_pits": FieldSpec("f1.lap_data", lap_field(15, lambda v: int(v) > 0)),
-            "own_car.sector": FieldSpec(
-                "f1.lap_data", lap_field(17, lambda v: int(v) + 1), min_val=1, max_val=3
-            ),
-            "own_car.current_lap_invalid": FieldSpec(
-                "f1.lap_data", lap_field(18, lambda v: int(v) > 0)
-            ),
-            # own_car from car_telemetry
-            "own_car.speed_kph": FieldSpec(
-                "f1.car_telemetry", telemetry_field(0), transform=float, min_val=0.0, max_val=450.0
-            ),
-            "own_car.gear": FieldSpec("f1.car_telemetry", telemetry_field(5), min_val=-1, max_val=8),
-            "own_car.rpm": FieldSpec("f1.car_telemetry", telemetry_field(6), min_val=0, max_val=20000),
-            "own_car.drs_active": FieldSpec(
-                "f1.car_telemetry", lambda p, c: bool(telemetry_field(7)(p, c))
-            ),
-            # tyres from car_telemetry (order: RL=0, RR=1, FL=2, FR=3)
-            "tyres.rl.surface_temp_c": FieldSpec(
-                "f1.car_telemetry", telemetry_field(14), transform=float, min_val=-20.0, max_val=220.0
-            ),
-            "tyres.rr.surface_temp_c": FieldSpec(
-                "f1.car_telemetry", telemetry_field(15), transform=float, min_val=-20.0, max_val=220.0
-            ),
-            "tyres.fl.surface_temp_c": FieldSpec(
-                "f1.car_telemetry", telemetry_field(16), transform=float, min_val=-20.0, max_val=220.0
-            ),
-            "tyres.fr.surface_temp_c": FieldSpec(
-                "f1.car_telemetry", telemetry_field(17), transform=float, min_val=-20.0, max_val=220.0
-            ),
-            "tyres.rl.inner_temp_c": FieldSpec(
-                "f1.car_telemetry", telemetry_field(18), transform=float, min_val=-20.0, max_val=220.0
-            ),
-            "tyres.rr.inner_temp_c": FieldSpec(
-                "f1.car_telemetry", telemetry_field(19), transform=float, min_val=-20.0, max_val=220.0
-            ),
-            "tyres.fl.inner_temp_c": FieldSpec(
-                "f1.car_telemetry", telemetry_field(20), transform=float, min_val=-20.0, max_val=220.0
-            ),
-            "tyres.fr.inner_temp_c": FieldSpec(
-                "f1.car_telemetry", telemetry_field(21), transform=float, min_val=-20.0, max_val=220.0
-            ),
-            "tyres.rl.pressure_psi": FieldSpec(
-                "f1.car_telemetry", telemetry_field(23), transform=float, min_val=10.0, max_val=40.0
-            ),
-            "tyres.rr.pressure_psi": FieldSpec(
-                "f1.car_telemetry", telemetry_field(24), transform=float, min_val=10.0, max_val=40.0
-            ),
-            "tyres.fl.pressure_psi": FieldSpec(
-                "f1.car_telemetry", telemetry_field(25), transform=float, min_val=10.0, max_val=40.0
-            ),
-            "tyres.fr.pressure_psi": FieldSpec(
-                "f1.car_telemetry", telemetry_field(26), transform=float, min_val=10.0, max_val=40.0
-            ),
-            # brakes from car_telemetry (order: RL=10, RR=11, FL=12, FR=13)
-            "tyres.rl.brake_temp_c": FieldSpec(
-                "f1.car_telemetry", telemetry_field(10), transform=float, min_val=-20.0, max_val=1500.0
-            ),
-            "tyres.rr.brake_temp_c": FieldSpec(
-                "f1.car_telemetry", telemetry_field(11), transform=float, min_val=-20.0, max_val=1500.0
-            ),
-            "tyres.fl.brake_temp_c": FieldSpec(
-                "f1.car_telemetry", telemetry_field(12), transform=float, min_val=-20.0, max_val=1500.0
-            ),
-            "tyres.fr.brake_temp_c": FieldSpec(
-                "f1.car_telemetry", telemetry_field(13), transform=float, min_val=-20.0, max_val=1500.0
-            ),
-            # driver aids & settings from car_status
-            "own_car.tc_level": FieldSpec("f1.car_status", status_field(0), min_val=0, max_val=2),
-            "own_car.abs_level": FieldSpec("f1.car_status", status_field(1), min_val=0, max_val=1),
+            "own_car.current_lap": FieldSpec(LAP_DATA_CH, lap(attrgetter("current_lap_num")), min_val=1, max_val=200),
+            "own_car.in_pits": FieldSpec(LAP_DATA_CH, lap(lambda c: int(c.pit_status) > 0)),
+            "own_car.sector": FieldSpec(LAP_DATA_CH, lap(lambda c: int(c.sector) + 1), min_val=1, max_val=3),
+            "own_car.current_lap_invalid": FieldSpec(LAP_DATA_CH, lap(lambda c: int(c.current_lap_invalid) > 0)),
+            # own car: telemetry
+            "own_car.speed_kph": FieldSpec(TELEMETRY, tel("speed"), transform=float, min_val=0.0, max_val=450.0),
+            "own_car.gear": FieldSpec(TELEMETRY, tel("gear"), min_val=-1, max_val=8),
+            "own_car.rpm": FieldSpec(TELEMETRY, tel("engine_rpm"), min_val=0, max_val=20000),
+            "own_car.drs_active": FieldSpec(TELEMETRY, lambda p, c: bool(drs(p, c))),
+            # driver aids and settings: car status
+            "own_car.tc_level": FieldSpec(STATUS, status("traction_control"), min_val=0, max_val=2),
+            "own_car.abs_level": FieldSpec(STATUS, status("anti_lock_brakes"), min_val=0, max_val=1),
             "own_car.engine_map": FieldSpec(
-                "f1.car_status",
-                status_field(2, lambda v: _FUEL_MIX_NAMES.get(int(v), f"mix_{v}")),
+                STATUS, status(lambda c: _FUEL_MIX_NAMES.get(int(c.fuel_mix), f"mix_{c.fuel_mix}"))
             ),
             "own_car.brake_bias_pct": FieldSpec(
-                "f1.car_status", status_field(3), transform=float, min_val=30.0, max_val=80.0
+                STATUS, status("front_brake_bias"), transform=float, min_val=30.0, max_val=80.0
             ),
-            # fuel & car status
-            "own_car.pit_limiter": FieldSpec(
-                "f1.car_status", status_field(4, lambda v: bool(v))
-            ),
+            "own_car.pit_limiter": FieldSpec(STATUS, status(lambda c: bool(c.pit_limiter_status))),
+            "own_car.drs_allowed": FieldSpec(STATUS, status(lambda c: bool(c.drs_allowed))),
+            # fuel and tyres: car status
             "fuel.fuel_in_tank_kg": FieldSpec(
-                "f1.car_status", status_field(5), transform=float, min_val=0.0, max_val=200.0
+                STATUS, status("fuel_in_tank"), transform=float, min_val=0.0, max_val=200.0
             ),
             "fuel.fuel_capacity_kg": FieldSpec(
-                "f1.car_status", status_field(6), transform=float, min_val=0.0, max_val=200.0
-            ),
-            "own_car.drs_allowed": FieldSpec(
-                "f1.car_status", status_field(11, lambda v: bool(v))
+                STATUS, status("fuel_capacity"), transform=float, min_val=0.0, max_val=200.0
             ),
             "tyres.compound": FieldSpec(
-                "f1.car_status",
-                status_field(13, lambda v: _ACTUAL_COMPOUNDS.get(int(v), f"C_{v}")),
+                STATUS,
+                status(lambda c: _ACTUAL_COMPOUNDS.get(int(c.actual_tyre_compound), f"C_{c.actual_tyre_compound}")),
             ),
             "tyres.visual_compound": FieldSpec(
-                "f1.car_status",
-                status_field(14, lambda v: _VISUAL_COMPOUNDS.get(int(v), f"vis_{v}")),
+                STATUS,
+                status(lambda c: _VISUAL_COMPOUNDS.get(int(c.visual_tyre_compound), f"vis_{c.visual_tyre_compound}")),
             ),
-            "tyres.age_laps": FieldSpec(
-                "f1.car_status", status_field(15), min_val=0, max_val=200
-            ),
+            "tyres.age_laps": FieldSpec(STATUS, status("tyres_age_laps"), min_val=0, max_val=200),
+            # ERS: car status
             "own_car.ers_deploy_mode": FieldSpec(
-                "f1.car_status", status_field(20, lambda v: ers_modes.get(int(v), "none"))
+                STATUS, status(lambda c: ers_modes.get(int(c.ers_deploy_mode), "none"))
             ),
             "own_car.ers_store_energy_j": FieldSpec(
-                "f1.car_status",
-                status_field(19),
-                transform=float,
-                min_val=0.0,
-                max_val=10_000_000.0,
+                STATUS, status("ers_store_energy"), transform=float, min_val=0.0, max_val=10_000_000.0
             ),
-            "own_car.ers_max_store_energy_j": FieldSpec(
-                "f1.car_status", lambda _p, _c: max_store_j
-            ),
-            "own_car.ers_harvested_mguk_j": FieldSpec(
-                "f1.car_status",
-                status_field(21),
-                transform=float,
-                min_val=0.0,
-                max_val=20_000_000.0,
-            ),
-            "own_car.ers_harvested_mguh_j": FieldSpec(
-                "f1.car_status",
-                status_field(22),
-                transform=float,
-                min_val=0.0,
-                max_val=20_000_000.0,
-            ),
-            "own_car.ers_deployed_this_lap_j": FieldSpec(
-                "f1.car_status",
-                status_field(self.ers_deployed_field_index),
-                transform=float,
-                min_val=0.0,
-                max_val=20_000_000.0,
-            ),
-            "own_car.ers_max_deploy_per_lap_j": FieldSpec(
-                "f1.car_status", lambda _p, _c: max_deploy_j
-            ),
-            # car_damage (tyre wear 0..3, blisters 12..15, FL wing=16, FR wing=17)
-            "tyres.rl.wear_pct": FieldSpec(
-                "f1.car_damage", damage_field(0), transform=float, min_val=0.0, max_val=100.0
-            ),
-            "tyres.rr.wear_pct": FieldSpec(
-                "f1.car_damage", damage_field(1), transform=float, min_val=0.0, max_val=100.0
-            ),
-            "tyres.fl.wear_pct": FieldSpec(
-                "f1.car_damage", damage_field(2), transform=float, min_val=0.0, max_val=100.0
-            ),
-            "tyres.fr.wear_pct": FieldSpec(
-                "f1.car_damage", damage_field(3), transform=float, min_val=0.0, max_val=100.0
-            ),
+            "own_car.ers_max_store_energy_j": FieldSpec(STATUS, lambda _p, _c: max_store_j),
+            "own_car.ers_harvested_mguk_j": FieldSpec(STATUS, status("ers_harvested_this_lap_mguk"), **ers_j),
+            "own_car.ers_harvested_mguh_j": FieldSpec(STATUS, status("ers_harvested_this_lap_mguh"), **ers_j),
+            "own_car.ers_deployed_this_lap_j": FieldSpec(STATUS, status("ers_deployed_this_lap"), **ers_j),
+            "own_car.ers_max_deploy_per_lap_j": FieldSpec(STATUS, lambda _p, _c: max_deploy_j),
+            # car damage
             "own_car.wing_damage_fl_pct": FieldSpec(
-                "f1.car_damage", damage_field(16), transform=float, min_val=0.0, max_val=100.0
+                DAMAGE, damage("front_left_wing_damage"), transform=float, min_val=0.0, max_val=100.0
             ),
             "own_car.wing_damage_fr_pct": FieldSpec(
-                "f1.car_damage", damage_field(17), transform=float, min_val=0.0, max_val=100.0
+                DAMAGE, damage("front_right_wing_damage"), transform=float, min_val=0.0, max_val=100.0
             ),
         }
-        if self.ers_harvest_limit_field_index is not None:
+        if "ers_harvest_limit_per_lap" in self.car_status.type._fields:
             field_map["own_car.ers_harvest_limit_per_lap_j"] = FieldSpec(
-                "f1.car_status",
-                status_field(self.ers_harvest_limit_field_index),
-                transform=float,
-                min_val=0.0,
-                max_val=20_000_000.0,
+                STATUS, status("ers_harvest_limit_per_lap"), **ers_j
             )
+        for w in F1_WHEELS:
+            field_map |= {
+                f"tyres.{w}.surface_temp_c": FieldSpec(
+                    TELEMETRY, tel(f"surface_temp_{w}"), transform=float, min_val=-20.0, max_val=220.0
+                ),
+                f"tyres.{w}.inner_temp_c": FieldSpec(
+                    TELEMETRY, tel(f"inner_temp_{w}"), transform=float, min_val=-20.0, max_val=220.0
+                ),
+                f"tyres.{w}.pressure_psi": FieldSpec(
+                    TELEMETRY, tel(f"pressure_{w}"), transform=float, min_val=10.0, max_val=40.0
+                ),
+                f"tyres.{w}.brake_temp_c": FieldSpec(
+                    TELEMETRY, tel(f"brake_temp_{w}"), transform=float, min_val=-20.0, max_val=1500.0
+                ),
+                f"tyres.{w}.wear_pct": FieldSpec(
+                    DAMAGE, damage(f"tyre_wear_{w}"), transform=float, min_val=0.0, max_val=100.0
+                ),
+            }
         return field_map
 
     def overrides(self) -> list[FrameOverride[F1Packets]]:
@@ -797,7 +672,7 @@ class FlagsOverride(FrameOverride[F1Packets]):
             flags.marshal_zones = [MarshalZone(start_frac=round(float(start), 4), flag=flag) for start, flag in zones]
 
         car = view.player(raw, "f1.car_status")
-        fia_flag = _ZONE_FLAGS.get(int(car[16]), FlagType.NONE) if car is not None else FlagType.NONE
+        fia_flag = _ZONE_FLAGS.get(int(car.vehicle_fia_flags), FlagType.NONE) if car is not None else FlagType.NONE
         if formation_lap and fia_flag == FlagType.YELLOW:
             # F1 shows the player a yellow for the whole formation lap (no overtaking).
             # Hazard yellows still come through the marshal zones.
@@ -829,31 +704,31 @@ class StandingsOverride(FrameOverride[F1Packets]):
         names: dict[int, str] = participants["names"] if participants is not None else {}
         status = view.get(raw, "f1.car_status")
         compounds = {
-            idx: _VISUAL_COMPOUNDS.get(int(car[14]), f"compound_{car[14]}")
+            idx: _VISUAL_COMPOUNDS.get(int(car.visual_tyre_compound), f"compound_{car.visual_tyre_compound}")
             for idx, car in enumerate(status["cars"])
         } if status is not None else {}
 
         entries: list[DriverStanding] = []
         for idx, car in enumerate(lap_parsed["cars"]):
-            pos = int(car[13])
-            result_status = int(car[26])
+            pos = int(car.car_position)
+            result_status = int(car.result_status)
             if pos <= 0 or result_status in (0, 1):
                 continue
-            raw_sec = int(car[17])
+            raw_sec = int(car.sector)
             entries.append(
                 DriverStanding(
                     car_index=idx,
                     driver_name=names.get(idx) or f"Car {idx}",
                     position=pos,
-                    current_lap=int(car[14]),
-                    lap_distance_m=float(car[10]),
-                    last_lap_ms=int(car[0]) or None,
+                    current_lap=int(car.current_lap_num),
+                    lap_distance_m=float(car.lap_distance),
+                    last_lap_ms=int(car.last_lap_time_ms) or None,
                     best_lap_ms=None,
-                    gap_to_leader_s=_combine_ms(car[8], car[9]) / 1000.0 if pos > 1 else 0.0,
-                    gap_to_car_ahead_s=_combine_ms(car[6], car[7]) / 1000.0 if pos > 1 else 0.0,
-                    in_pits=int(car[15]) > 0,
+                    gap_to_leader_s=_combine_ms(car.delta_to_race_leader_ms_part, car.delta_to_race_leader_minutes_part) / 1000.0 if pos > 1 else 0.0,
+                    gap_to_car_ahead_s=_combine_ms(car.delta_to_car_in_front_ms_part, car.delta_to_car_in_front_minutes_part) / 1000.0 if pos > 1 else 0.0,
+                    in_pits=int(car.pit_status) > 0,
                     tyre_compound=compounds.get(idx),
-                    pit_stops=int(car[16]),
+                    pit_stops=int(car.num_pit_stops),
                     sector=(raw_sec + 1) if 0 <= raw_sec <= 2 else None,
                 )
             )
@@ -872,7 +747,7 @@ class FuelOverride(FrameOverride[F1Packets]):
         car = view.player(raw, "f1.car_status")
         if car is None:
             return
-        raw_mfd = float(car[7])
+        raw_mfd = float(car.fuel_remaining_laps)
         if not (-20.0 <= raw_mfd <= 200.0):
             return
         sess = frame.session
@@ -883,7 +758,7 @@ class FuelOverride(FrameOverride[F1Packets]):
         if sess.session_type == SessionType.RACE and sess.total_laps is not None and sess.total_laps > 0:
             fuel.fuel_margin_laps = raw_mfd
             lap_car = view.player(raw, "f1.lap_data")
-            player_finished = lap_car is not None and int(lap_car[26]) >= 3
+            player_finished = lap_car is not None and int(lap_car.result_status) >= 3
             curr_lap = frame.own_car.current_lap if frame.own_car is not None else None
             if curr_lap is not None:
                 fraction = lap_fraction(frame.own_car.lap_distance_m, sess.track_length_m)

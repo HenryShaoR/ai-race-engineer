@@ -171,7 +171,7 @@ class F1PacketWriter:
             ahead_ms = int(float(d.get("gap_ahead_s", 0.0)) * 1000)
             leader_ms = int(float(d.get("gap_leader_s", 0.0)) * 1000)
             body.extend(
-                self.spec.lap_data_struct.pack(
+                self.spec.lap_data.pack(
                     int(d.get("last_lap_ms", 0)),
                     int(d.get("current_lap_ms", 0)),
                     s1_total % 60_000,
@@ -257,7 +257,7 @@ class F1PacketWriter:
             inner = d.get("inner_temps", (95, 95, 97, 97))
             press = d.get("pressures", (22.0, 22.0, 23.0, 23.0))
             body.extend(
-                self.spec.car_telemetry_struct.pack(
+                self.spec.car_telemetry.pack(
                     int(d.get("speed_kph", 0)),
                     0.8,
                     0.0,
@@ -336,7 +336,7 @@ class F1PacketWriter:
         )
         body = bytearray()
         for idx in range(self.spec.max_cars):
-            body.extend(self.spec.car_status_struct.pack(*self._car_status_pack_args(cars.get(idx, {}))))
+            body.extend(self.spec.car_status.pack(*self._car_status_pack_args(cars.get(idx, {}))))
         return header + bytes(body)
 
     def pack_car_damage_packet(
@@ -359,7 +359,7 @@ class F1PacketWriter:
             d = cars.get(idx, {})
             wear = d.get("tyres_wear", (5.0, 5.0, 6.0, 6.0))
             body.extend(
-                self.spec.car_damage_struct.pack(
+                self.spec.car_damage.pack(
                     float(wear[0]),
                     float(wear[1]),
                     float(wear[2]),
@@ -480,7 +480,7 @@ class F126PacketWriter(F1PacketWriter):
         for idx in range(self.spec.max_cars):
             d = cars.get(idx, {})
             body.extend(
-                self.spec.car_telemetry2_struct.pack(
+                self.spec.car_telemetry2.pack(
                     int(d.get("active_aero_mode", 0)),
                     int(bool(d.get("active_aero_available", False))),
                     int(d.get("active_aero_activation_distance", 0)),

@@ -8,6 +8,7 @@ from typing import Any, Callable
 from racing.common.canonical import CanonicalFrame, NativeCode, OwnCarState
 from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.decoders.maps.f1_25 import F1Packets, F125Spec
+from racing.sampler.decoders.maps.f1_records import CAR_STATUS_26, CAR_TELEMETRY_2, CAR_TELEMETRY_26, CarRecord
 from racing.sampler.decoders.overrides import FrameOverride
 
 PACKET_CAR_TELEMETRY_2 = 16
@@ -17,7 +18,6 @@ MAX_DRS_ZONES = 4
 
 _ACTIVE_AERO_ZONE_STRUCT = struct.Struct("<ff")  # 8 bytes
 _DRS_ZONE_STRUCT = struct.Struct("<ff")  # 8 bytes
-_CAR_TELEMETRY_2_STRUCT = struct.Struct("<BBHBBHBB")  # 10 bytes per car
 
 
 class F126Spec(F125Spec):
@@ -30,11 +30,9 @@ class F126Spec(F125Spec):
 
     # ParticipantData: 60 bytes (driverId, networkId, teamId widened from uint8 to uint16)
     participant_struct: struct.Struct = struct.Struct("<BHHHBBB32sBBHBB12s")
-    # CarTelemetryData: 59 bytes (m_engineTemperature narrowed from uint16 to uint8)
-    car_telemetry_struct: struct.Struct = struct.Struct("<HfffBbHBBH4H4B4BB4f4B")
-    # CarStatusData: 59 bytes (adds float m_ersHarvestLimitPerLap)
-    car_status_struct: struct.Struct = struct.Struct("<BBBBBfffHHBBHBBBbfffBffffB")
-    car_telemetry2_struct: struct.Struct = _CAR_TELEMETRY_2_STRUCT
+    car_telemetry: CarRecord = CAR_TELEMETRY_26
+    car_status: CarRecord = CAR_STATUS_26
+    car_telemetry2: CarRecord = CAR_TELEMETRY_2
 
     ers_modes: dict[int, str] = {
         0: "none",
@@ -42,8 +40,6 @@ class F126Spec(F125Spec):
         2: "hotlap",
         3: "boost",
     }
-    ers_deployed_field_index: int = 24
-    ers_harvest_limit_field_index: int | None = 23
 
     event_codes: dict[str, NativeCode] = {
         **F125Spec.event_codes,
@@ -59,7 +55,7 @@ class F126Spec(F125Spec):
     }
 
     def parse_car_telemetry2_packet(self, payload: bytes) -> dict[str, Any]:
-        hdr, cars = self._parse_car_array(payload, self.car_telemetry2_struct)
+        hdr, cars = self._parse_car_array(payload, self.car_telemetry2)
         return {"header": hdr, "cars": cars}
 
     def _decode_event_details(self, code: str, details: bytes) -> dict[str, Any]:
@@ -99,8 +95,9 @@ class Telemetry2Override(FrameOverride[F1Packets]):
         car = view.player(raw, "f1.car_telemetry_2")
         if car is None:
             return
-        aero_mode, aero_available, _aero_distance = int(car[0]), bool(car[1]), int(car[2])
-        overtake_available, overtake_active, regs_2026 = bool(car[3]), bool(car[4]), bool(car[6])
+        aero_mode, aero_available = int(car.active_aero_mode), bool(car.active_aero_available)
+        overtake_available, overtake_active = bool(car.overtake_available), bool(car.overtake_active)
+        regs_2026 = bool(car.regulations_2026)
         if frame.session is not None:
             frame.session.ruleset = "f1_26" if regs_2026 else "f1_25"
         own = frame.own_car or OwnCarState()
