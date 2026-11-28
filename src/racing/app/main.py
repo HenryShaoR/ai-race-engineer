@@ -21,7 +21,7 @@ from racing.common.canonical import EventRecord
 from racing.common.config import load_app_config
 from racing.common.db import apply_migrations, connect_db
 from racing.common.logging import configure_logging
-from racing.sampler.buffers.replay import ReplayBuffer
+from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
 
@@ -175,9 +175,11 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.replay is not None:
-            game_id = cfg.sampler.game_id
-            profile = default_registry().get(game_id)
-            decoder = profile.build_decoder()
+            registry = default_registry()
+            header = RecordingReader(args.replay).read_header()
+            game_id = header.game_id if header.game_id in registry.list_games() else cfg.sampler.game_id
+            profile = registry.get(game_id)
+            decoder = profile.decoder(composite=header.transport == "composite")
             buf = ReplayBuffer(args.replay, speed=0.0)
             sampler = Sampler(
                 buffer=buf,

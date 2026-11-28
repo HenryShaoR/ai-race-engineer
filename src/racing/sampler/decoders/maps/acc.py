@@ -3,8 +3,8 @@
 Verified against ACC 1.7 (sm 1.9). Differences from AC seen in the recordings:
 - tyreWear, tyreTempI/M/O and static.trackSPlineLength are always 0 -> wear, surface temperature,
   track length and lap distance are unavailable.
-- graphics.isValidLap stays 1 even when the lap time is deleted -> lap validity unavailable
-  (comes later from the UDP broadcast API).
+- graphics.isValidLap stays 1 even when the lap time is deleted -> lap validity comes from the
+  UDP broadcasting API when it is enabled (``AccSpec(broadcast=True)``), else unavailable.
 - physics.brakeBias needs a per-car offset to match the in-car display (720S GT3 Evo: raw 0.75
   shown as 58 %). Offsets live in acc_brake_bias.yaml next to this file (editable); cars not listed there
   report no brake bias rather than a wrong one.
@@ -19,11 +19,14 @@ Verified against ACC 1.7 (sm 1.9). Differences from AC seen in the recordings:
   observed with penalties enabled). A new non-zero value becomes a PENA native event, which
   the event sink turns into penalty_issued.
 - Extra data: TC/ABS/engine map levels, brake pad life, rain intensity, track grip, sessionIndex.
+
+With ``broadcast=True`` the decoder also reads the ``udp.*`` channels of AccBroadcastBuffer
+(see acc_standings.py): other cars, gaps, own lap validity, track length and lap distance.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import logging
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -41,6 +44,7 @@ from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.decoders.field_map import FieldSpec
 from racing.sampler.decoders.maps.ac import AC_FLAGS, AC_SESSION_TYPES, CORNERS, AcSpec, _DecoderState
 from racing.sampler.decoders.maps.ac_structs import ACC_STRUCTS, parse_block, wstr
+from racing.sampler.decoders.maps.acc_standings import BROADCAST_NATIVE_FIELDS, build_broadcast_override
 
 logger = logging.getLogger("racing.sampler.acc")
 
@@ -175,6 +179,10 @@ class AccSpec(AcSpec):
     session_types: Mapping[int, SessionType] = field(default_factory=lambda: dict(ACC_SESSION_TYPES))
     flags: Mapping[int, FlagType] = field(default_factory=lambda: dict(ACC_FLAGS))
     brake_bias_file: Path | None = None  # None -> acc_brake_bias.yaml next to this module
+    broadcast: bool = False  # also decode the UDP broadcasting channels (udp.*)
+
+    def with_broadcast(self, enabled: bool = True) -> AccSpec:
+        return replace(self, broadcast=enabled)
 
     def build_field_map(self) -> dict[str, FieldSpec]:
         m = {k: v for k, v in super().build_field_map().items() if k not in ACC_REMOVED_FIELDS}
@@ -207,7 +215,8 @@ class AccSpec(AcSpec):
 
     def native_override_fields(self) -> tuple[str, ...]:
         base = tuple(f for f in super().native_override_fields() if f != "own_car.lap_distance_m")
-        return (*base, "flags.sector_flags", "flags.safety_car", "own_car.brake_bias_pct")
+        fields = (*base, "flags.sector_flags", "flags.safety_car", "own_car.brake_bias_pct")
+        return (*fields, *BROADCAST_NATIVE_FIELDS) if self.broadcast else fields
 
     def override_channels(self) -> dict[str, tuple[str, ...]]:
         channels = super().override_channels()
@@ -242,7 +251,16 @@ class AccSpec(AcSpec):
             frame.own_car = frame.own_car or OwnCarState()
             frame.own_car.brake_bias_pct = round(raw_bias * 100.0 + offset, 1)
 
-        return [*super().build_overrides(state), brake_bias]
+        overrides = [*super().build_overrides(state), brake_bias]
+        if self.broadcast:
+            g_struct = self.structs["graphics"]
+
+            def player_car(raw: RawSnapshot) -> int | None:
+                slot = raw.slots.get("graphics")
+                return int(parse_block(g_struct, slot.data).playerCarID) if slot is not None else None
+
+            overrides.append(build_broadcast_override(player_car))
+        return overrides
 
     def lap_distance_m(self, graphics: Any, static: Any | None) -> float | None:
         return None

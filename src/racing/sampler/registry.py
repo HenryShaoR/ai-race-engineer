@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 from typing import Callable
 
 from racing.common.config import SamplerConfig
+from racing.sampler.buffers.acc_broadcast import AccBroadcastBuffer, resolve_client_settings
 from racing.sampler.buffers.base import TelemetryBuffer
+from racing.sampler.buffers.composite import CompositeBuffer
 from racing.sampler.buffers.shm import ShmBuffer
 from racing.sampler.buffers.udp import UdpBuffer
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.maps.ac import AC_SPEC, AcSpec
-from racing.sampler.decoders.maps.acc import ACC_SPEC
+from racing.sampler.decoders.maps.acc import ACC_SPEC, AccSpec
 from racing.sampler.decoders.maps.f1 import (
     F1AutoDecoder,
     F1_25_SPEC,
@@ -28,6 +31,15 @@ class GameProfile:
     build_decoder: Callable[[], GameDecoder]
     build_live_buffer: Callable[[SamplerConfig], TelemetryBuffer]
     transport: str = "udp"
+    # Optional second transport (ACC: UDP broadcasting next to shared memory).
+    build_composite_decoder: Callable[[], GameDecoder] | None = None
+    composite_enabled: Callable[[SamplerConfig], bool] = lambda _cfg: False
+
+    def decoder(self, *, composite: bool = False) -> GameDecoder:
+        """Build the decoder; ``composite`` selects the variant that also reads the second transport."""
+        if composite and self.build_composite_decoder is not None:
+            return self.build_composite_decoder()
+        return self.build_decoder()
 
 
 class GameRegistry:
@@ -68,8 +80,8 @@ def default_registry() -> GameRegistry:
                 ),
             )
         )
-    for spec in (AC_SPEC, ACC_SPEC):
-        registry.register(shm_profile(spec))
+    registry.register(shm_profile(AC_SPEC))
+    registry.register(acc_profile(ACC_SPEC))
     return registry
 
 
@@ -80,4 +92,44 @@ def shm_profile(spec: AcSpec) -> GameProfile:
         build_decoder=spec.build_decoder,
         build_live_buffer=lambda cfg: ShmBuffer(spec.block_specs(), stall_s=cfg.shm_stall_s),
         transport="shm",
+    )
+
+
+logger = logging.getLogger("racing.sampler.registry")
+
+
+def build_acc_broadcast_buffer(cfg: SamplerConfig) -> AccBroadcastBuffer:
+    """ACC broadcasting client from config, with ``auto`` values read from broadcasting.json."""
+    bc = cfg.acc_broadcast
+    port, password, command_password, warnings = resolve_client_settings(
+        port=bc.port, password=bc.password, command_password=bc.command_password
+    )
+    for warning in warnings:
+        logger.warning(warning)
+    return AccBroadcastBuffer(
+        host=bc.host,
+        port=port,
+        connection_password=password,
+        command_password=command_password,
+        update_interval_ms=bc.update_ms,
+    )
+
+
+def acc_profile(spec: AccSpec) -> GameProfile:
+    """ACC: shared memory, plus the UDP broadcasting API when enabled (CompositeBuffer)."""
+    base = shm_profile(spec)
+
+    def live_buffer(cfg: SamplerConfig) -> TelemetryBuffer:
+        shm = base.build_live_buffer(cfg)
+        if not cfg.acc_broadcast.enabled:
+            return shm
+        return CompositeBuffer([shm, build_acc_broadcast_buffer(cfg)], required=[True, False])
+
+    return GameProfile(
+        game_id=spec.game_id,
+        build_decoder=spec.build_decoder,
+        build_live_buffer=live_buffer,
+        transport="shm",
+        build_composite_decoder=spec.with_broadcast().build_decoder,
+        composite_enabled=lambda cfg: cfg.acc_broadcast.enabled,
     )

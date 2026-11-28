@@ -169,7 +169,8 @@ class AcDecoder(FieldMapDecoder):
             p > 0.0 for p in parse_block(self._physics_struct, physics.data).wheelsPressure
         )
         keep = {"static"} | ({"graphics"} if live else set()) | ({"physics"} if live and physics_ready else set())
-        slots = {ch: s for ch, s in raw.slots.items() if ch in keep}
+        # Other transports' channels (ACC broadcasting: udp.*) are not affected by shm status.
+        slots = {ch: s for ch, s in raw.slots.items() if ch in keep or ch.startswith("udp.")}
         if "graphics" in slots:
             slots["graphics"] = self._consistent_graphics(slots["graphics"], raw.timestamp_s)
         if slots != raw.slots:

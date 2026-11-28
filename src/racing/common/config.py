@@ -71,6 +71,18 @@ class DatabaseConfig:
 
 
 @dataclass
+class AccBroadcastConfig:
+    """ACC broadcasting API (UDP) client settings. ``None`` port/password = read broadcasting.json."""
+
+    enabled: bool = True
+    host: str = "127.0.0.1"
+    port: int | None = None
+    password: str | None = None
+    command_password: str | None = None
+    update_ms: int = 250
+
+
+@dataclass
 class SamplerConfig:
     """Sampler loop and transport configuration."""
 
@@ -79,6 +91,7 @@ class SamplerConfig:
     udp_host: str = "127.0.0.1"
     udp_port: int = 20777
     shm_stall_s: float = 2.0
+    acc_broadcast: AccBroadcastConfig = field(default_factory=AccBroadcastConfig)
 
 
 @dataclass
@@ -282,6 +295,34 @@ def _optional_float(value: Any) -> float | None:
     return float(value)
 
 
+def _auto_or(value: Any, convert: Any) -> Any:
+    """``None`` or ``"auto"`` means read from the game's own settings file."""
+    if value is None or (isinstance(value, str) and value.strip().lower() == "auto"):
+        return None
+    return convert(value)
+
+
+def _parse_acc_broadcast(raw: Any) -> AccBroadcastConfig:
+    if raw is None:
+        return AccBroadcastConfig()
+    if not isinstance(raw, dict):
+        raise ValueError("sampler.acc_broadcast must be a mapping")
+    update_ms = int(raw.get("update_ms", 250))
+    if update_ms <= 0:
+        raise ValueError("sampler.acc_broadcast.update_ms must be > 0")
+    port = _auto_or(raw.get("port"), int)
+    if port is not None and not 0 < port < 65536:
+        raise ValueError("sampler.acc_broadcast.port must be 1-65535 or auto")
+    return AccBroadcastConfig(
+        enabled=bool(raw.get("enabled", True)),
+        host=str(raw.get("host", "127.0.0.1")),
+        port=port,
+        password=_auto_or(raw.get("password"), str),
+        command_password=_auto_or(raw.get("command_password"), str),
+        update_ms=update_ms,
+    )
+
+
 def _parse_stt_config(raw: Any, *, field_name: str) -> TurnBasedSTTConfig:
     if not isinstance(raw, dict):
         raise ValueError(f"{field_name} must be a mapping or null")
@@ -349,6 +390,7 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     udp_port = int(sampler_data.get("udp_port", 20777))
     shm_data = sampler_data.get("shm", {}) if isinstance(sampler_data.get("shm"), dict) else {}
     shm_stall_s = float(shm_data.get("stall_s", 2.0))
+    acc_broadcast = _parse_acc_broadcast(sampler_data.get("acc_broadcast"))
     log_level = str(data.get("log_level", "INFO")).upper()
 
     voice_strategy = str(voice_data.get("strategy", "realtime")).strip().lower()
@@ -563,6 +605,7 @@ def load_config(path: Path | str | None = None) -> AppConfig:
             udp_host=udp_host,
             udp_port=udp_port,
             shm_stall_s=shm_stall_s,
+            acc_broadcast=acc_broadcast,
         ),
         voice=VoiceConfig(
             strategy=voice_strategy,

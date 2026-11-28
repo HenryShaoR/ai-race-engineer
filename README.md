@@ -34,7 +34,13 @@ AC publishes telemetry through Windows shared memory (`Local\acpmf_physics`, `_g
 
 #### Assetto Corsa Competizione (`game_id: acc`)
 
-ACC uses the same shared-memory block names and setup as AC (no in-game setting needed). Penalties issued by race control (drive-through, stop-and-go, disqualification) are announced. Over shared memory ACC does not report other cars, lap validity (`isValidLap` stays 1 even on track-limits laps), tyre wear, surface temperatures or track length, so those are unavailable. It adds brake bias (per-car offsets in `src/racing/sampler/decoders/maps/acc_brake_bias.yaml`, editable; unlisted cars report none), TC/ABS/engine map, brake pad life, rain intensity, track grip and race-control flags (including per-sector yellows). The UDP broadcasting API (leaderboard, gaps, lap validity) is planned for a later phase.
+ACC uses the same shared-memory block names and setup as AC (no in-game setting needed for shared memory). Penalties issued by race control (drive-through, stop-and-go, disqualification) are announced. Over shared memory ACC does not report other cars, lap validity (`isValidLap` stays 1 even on track-limits laps), tyre wear, surface temperatures or track length, so those are unavailable. It adds brake bias (per-car offsets in `src/racing/sampler/decoders/maps/acc_brake_bias.yaml`, editable; unlisted cars report none), TC/ABS/engine map, brake pad life, rain intensity, track grip and race-control flags (including per-sector yellows). Other cars come from ACC's UDP broadcasting API, which the sampler uses alongside shared memory:
+
+1. In `Documents\Assetto Corsa Competizione\Config\broadcasting.json` set `"updListenerPort": 9000` (0 means disabled) and keep `connectionPassword` (default `asd`). Restart ACC after changing it.
+2. Leave `sampler.acc_broadcast.port` / `password` at `auto` to read them from that file, or set them explicitly.
+3. Check it while ACC is running: `python -m racing.devtools.record probe --game acc` should show `"registered": true`.
+
+With broadcasting the leaderboard, gaps (from race progress; best-lap deltas outside races), driver names, cars in the pits, own lap validity, track length and lap distance become available. Without it, ACC falls back to shared memory only and those tools are unavailable.
 
 ### 2. Record & Replay Raw Telemetry
 
@@ -49,6 +55,12 @@ For shared-memory games, check the blocks first, then record (block sizes defaul
 ```powershell
 python -m racing.devtools.record probe --game ac
 python -m racing.devtools.record shm --game ac --duration 120 -o data/ac_capture.rec
+```
+
+For ACC, `record acc` captures shared memory and the broadcasting API into one file (until `Ctrl+C`; `--no-broadcast` for shared memory only):
+
+```powershell
+python -m racing.devtools.record acc -o data/acc_race.rec
 ```
 
 Inspect or replay a `.rec` file:

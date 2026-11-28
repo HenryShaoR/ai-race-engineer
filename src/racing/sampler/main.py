@@ -36,8 +36,11 @@ def main(argv: list[str] | None = None) -> int:
     db_path = cfg.db.path
 
     registry = default_registry()
+    composite = False
     if args.replay is not None:
-        recorded_game = RecordingReader(args.replay).read_header().game_id
+        header = RecordingReader(args.replay).read_header()
+        recorded_game = header.game_id
+        composite = header.transport == "composite"
         if recorded_game != game_id and recorded_game in registry.list_games():
             logger.info(
                 "Replay was recorded with game_id=%s; using it instead of config game_id=%s",
@@ -46,7 +49,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             game_id = recorded_game
     profile = registry.get(game_id)
-    decoder = profile.build_decoder()
+    if args.replay is None:
+        composite = profile.composite_enabled(cfg.sampler)
+    decoder = profile.decoder(composite=composite)
 
     conn = connect_db(db_path, busy_timeout_ms=cfg.db.busy_timeout_ms)
     apply_migrations(conn)
@@ -77,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if profile.transport == "shm":
         transport_desc = "shared memory (game must run on this PC; waiting until it starts)"
+        if composite:
+            transport_desc += " + UDP broadcasting"
     else:
         transport_desc = f"udp={cfg.sampler.udp_host}:{cfg.sampler.udp_port}"
     logger.info(

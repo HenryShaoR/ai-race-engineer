@@ -38,6 +38,14 @@ _NO_OTHER_CARS = (
     "lap validity, so never guess rivals' positions or gaps — say the data is not available."
 )
 
+# ACC has other cars only when the UDP broadcasting API is enabled; the leaderboard and gap
+# tools are offered exactly when that data exists.
+_ACC_OTHER_CARS = (
+    " Other cars and lap validity come from ACC's broadcasting API: use the leaderboard and gap "
+    "tools when they are offered. If they are not offered (broadcasting disabled), there is no "
+    "data about rivals, so never guess their positions or gaps — say the data is not available."
+)
+
 GAMES: dict[str, GameRules] = {
     "f1_26": GameRules(
         game_id="f1_26",
@@ -97,7 +105,7 @@ GAMES: dict[str, GameRules] = {
             "compounds, drive-through and stop-and-go penalties, mandatory pit stops. Refuelling is "
             "allowed during pit stops. Tyre wear is not available (use tyre temperatures, pressures "
             "and brake pad life in mm instead); local yellows are reported per sector."
-            + _NO_OTHER_CARS
+            + _ACC_OTHER_CARS
         ),
     ),
 }

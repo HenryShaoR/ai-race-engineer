@@ -23,6 +23,17 @@ sampler:
   shm:
     # Re-open a shared-memory block whose update counter has not changed for this long (s)
     stall_s: 2.0
+  # ACC only: the broadcasting API (UDP) adds other cars (leaderboard, gaps) and lap validity.
+  # Enable it in Documents/Assetto Corsa Competizione/Config/broadcasting.json (updListenerPort > 0).
+  acc_broadcast:
+    enabled: true
+    host: 127.0.0.1
+    # auto = read updListenerPort / connectionPassword / commandPassword from broadcasting.json
+    port: auto
+    password: auto
+    command_password: auto
+    # How often ACC sends realtime updates (ms)
+    update_ms: 250
 
 voice:
   # Voice agent architecture: realtime | turn_based

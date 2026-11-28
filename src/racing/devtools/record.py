@@ -10,10 +10,12 @@ from pathlib import Path
 import socket
 import struct
 import sys
+import threading
 import time
 from typing import Callable, Iterable
 
 from racing.common.logging import configure_logging
+from racing.sampler.buffers.acc_broadcast import AccBroadcastBuffer
 from racing.sampler.buffers.replay import RecordingWriter
 from racing.sampler.buffers.win32_mapping import PersistentBlockReader
 from racing.sampler.decoders.maps.f1 import (
@@ -216,8 +218,13 @@ def record_shm(
     block_sizes: dict[str, int] | None = None,
     reader: BlockReader | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
+    broadcast: AccBroadcastBuffer | None = None,
 ) -> int:
-    """Poll named shared-memory blocks and record changed snapshots to a fixture file."""
+    """Poll named shared-memory blocks and record changed snapshots to a fixture file.
+
+    With ``broadcast`` (ACC), every broadcasting datagram is recorded into the same file as
+    well, and the header transport is ``composite``. ``duration_s <= 0`` records until Ctrl+C.
+    """
     if isinstance(block_names, dict):
         channels = dict(block_names)  # channel -> OS name
     else:
@@ -225,58 +232,169 @@ def record_shm(
     read_block = reader or _win32_shm_reader(block_sizes or {})
     period = 1.0 / hz if hz > 0 else 0.0
     start = time.monotonic()
-    deadline = start + duration_s
+    deadline = start + duration_s if duration_s > 0 else float("inf")
     last_payloads: dict[str, bytes] = {}
     seq = 0
+    udp_datagrams = 0
+    lock = threading.Lock()  # the broadcast hook writes from its own thread
 
     missing_logged: set[str] = set()
+    transport = "composite" if broadcast is not None else "shm"
     try:
-      with RecordingWriter(output_path, game_id=game_id, transport="shm") as writer:
-       try:
-        while True:
-            tick_start = time.monotonic()
-            if tick_start >= deadline:
-                break
-            rel_ts = tick_start - start
-            for channel, os_name in channels.items():
-                payload = read_block(os_name)
-                if payload is None:
-                    if channel not in missing_logged:
-                        missing_logged.add(channel)
-                        logger.warning("Block %s not available yet (game not running?)", os_name)
-                    continue
-                if channel in missing_logged:
-                    missing_logged.discard(channel)
-                limit = (block_sizes or {}).get(channel)
-                if channel not in last_payloads:
-                    logger.info("Block %s (%s) first read: %d bytes", channel, os_name, len(payload))
-                    if limit is not None and any(payload[limit:]):
+        with RecordingWriter(output_path, game_id=game_id, transport=transport) as writer:
+
+            def on_datagram(channel: str, is_event: bool, data: bytes, _ts: float) -> None:
+                nonlocal seq, udp_datagrams
+                with lock:
+                    seq += 1
+                    udp_datagrams += 1
+                    rel = time.monotonic() - start
+                    if is_event:
+                        writer.write_event(channel, data, rel, seq)
+                    else:
+                        writer.write_slot(channel, data, rel, seq)
+                    if udp_datagrams == 1:
+                        logger.info("First ACC broadcasting datagram recorded (%s)", channel)
+                    if seq % 500 == 0:
+                        writer.flush()
+
+            if broadcast is not None:
+                broadcast.on_datagram = on_datagram
+                broadcast.open()
+            try:
+                while True:
+                    tick_start = time.monotonic()
+                    if tick_start >= deadline:
+                        break
+                    rel_ts = tick_start - start
+                    for channel, os_name in channels.items():
+                        payload = read_block(os_name)
+                        if payload is None:
+                            if channel not in missing_logged:
+                                missing_logged.add(channel)
+                                logger.warning("Block %s not available yet (game not running?)", os_name)
+                            continue
+                        if channel in missing_logged:
+                            missing_logged.discard(channel)
+                        limit = (block_sizes or {}).get(channel)
+                        if channel not in last_payloads:
+                            logger.info("Block %s (%s) first read: %d bytes", channel, os_name, len(payload))
+                            if limit is not None and any(payload[limit:]):
+                                logger.warning(
+                                    "Block %s has non-zero data beyond %d bytes; raise --max-bytes",
+                                    channel,
+                                    limit,
+                                )
+                        if limit is not None:
+                            payload = payload[:limit]
+                        if last_payloads.get(channel) == payload:
+                            continue
+                        last_payloads[channel] = payload
+                        with lock:
+                            seq += 1
+                            writer.write_slot(channel, payload, rel_ts, seq)
+                            if seq % 500 == 0:
+                                writer.flush()
+                    if period > 0:
+                        elapsed = time.monotonic() - tick_start
+                        remaining = deadline - time.monotonic()
+                        sleep_time = min(max(0.0, period - elapsed), max(0.0, remaining))
+                        if sleep_time > 0:
+                            sleep_fn(sleep_time)
+            except KeyboardInterrupt:
+                logger.info("Capture interrupted by user after %d records", seq)
+            finally:
+                if broadcast is not None:
+                    broadcast.close()
+                    broadcast.on_datagram = None
+                    if udp_datagrams == 0:
                         logger.warning(
-                            "Block %s has non-zero data beyond %d bytes; raise --max-bytes", channel, limit
+                            "No ACC broadcasting data was recorded. Check updListenerPort in "
+                            "broadcasting.json, and restart ACC after changing it."
                         )
-                if limit is not None:
-                    payload = payload[:limit]
-                if last_payloads.get(channel) == payload:
-                    continue
-                last_payloads[channel] = payload
-                seq += 1
-                writer.write_slot(channel, payload, rel_ts, seq)
-                if seq % 500 == 0:
-                    writer.flush()
-            if period > 0:
-                elapsed = time.monotonic() - tick_start
-                remaining = deadline - time.monotonic()
-                sleep_time = min(max(0.0, period - elapsed), max(0.0, remaining))
-                if sleep_time > 0:
-                    sleep_fn(sleep_time)
-       except KeyboardInterrupt:
-        logger.info("Capture interrupted by user after %d records", seq)
+                    else:
+                        logger.info("Recorded %d broadcasting datagrams", udp_datagrams)
     finally:
         closer = getattr(read_block, "close", None)
         if closer is not None and reader is None:
             closer()
 
     return seq
+
+
+def probe_broadcast(buffer: AccBroadcastBuffer, *, wait_s: float = 5.0) -> dict[str, object]:
+    """Register with ACC's broadcasting API and summarise what it sends within ``wait_s``."""
+    from racing.sampler.decoders.maps.acc_broadcast import (
+        BroadcastParseError,
+        CarUpdate,
+        EntryList,
+        RealtimeUpdate,
+        TrackData,
+        parse_message,
+    )
+
+    seen: dict[str, object] = {}
+    cars: set[int] = set()
+
+    def on_datagram(_channel: str, _is_event: bool, data: bytes, _ts: float) -> None:
+        try:
+            msg = parse_message(data)
+        except BroadcastParseError:
+            return
+        if isinstance(msg, TrackData):
+            seen["track"] = {"name": msg.track_name, "meters": msg.track_meters}
+        elif isinstance(msg, EntryList):
+            seen["entry_list_cars"] = len(msg.car_indices)
+        elif isinstance(msg, RealtimeUpdate):
+            seen["session"] = {
+                "index": msg.session_index,
+                "type": msg.session_type,
+                "phase": msg.phase,
+                "focused_car_index": msg.focused_car_index,
+            }
+        elif isinstance(msg, CarUpdate):
+            cars.add(msg.car_index)
+
+    buffer.on_datagram = on_datagram
+    buffer.open()
+    try:
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline:
+            time.sleep(0.1)
+            if buffer.registered and "track" in seen and "session" in seen and cars:
+                time.sleep(0.5)  # let the remaining car updates of this round arrive
+                break
+    finally:
+        buffer.close()
+        buffer.on_datagram = None
+    reg = buffer.registration
+    return {
+        "address": f"{buffer.address[0]}:{buffer.address[1]}",
+        "answered": reg is not None,
+        "registered": bool(reg and reg.success),
+        "readonly": reg.readonly if reg else None,
+        "error": (reg.error or None) if reg else None,
+        **seen,
+        "cars_updating": len(cars),
+    }
+
+
+def _broadcast_buffer_from_config() -> AccBroadcastBuffer:
+    from racing.common.config import load_app_config
+    from racing.sampler.registry import build_acc_broadcast_buffer
+
+    return build_acc_broadcast_buffer(load_app_config().sampler)
+
+
+def _acc_player_car_id() -> int | None:
+    from racing.sampler.decoders.maps.ac_structs import ACC_STRUCTS, parse_block
+
+    reader = PersistentBlockReader()
+    try:
+        data = reader(SHM_GAME_BLOCKS["acc"]["graphics"])
+    finally:
+        reader.close()
+    return int(parse_block(ACC_STRUCTS["graphics"], data).playerCarID) if data else None
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -315,8 +433,23 @@ def _build_parser() -> argparse.ArgumentParser:
     shm_parser.add_argument("--duration", type=float, default=10.0, help="Capture duration in seconds")
     shm_parser.add_argument("-o", "--output", required=True, type=Path, help="Output .rec file")
 
+    acc_parser = subparsers.add_parser(
+        "acc", help="Record ACC shared memory plus the UDP broadcasting API into one file"
+    )
+    acc_parser.add_argument("--hz", type=float, default=60.0, help="Shared-memory polling frequency in Hz")
+    acc_parser.add_argument(
+        "--duration", type=float, default=0.0, help="Capture duration in seconds (0 = run until Ctrl+C)"
+    )
+    acc_parser.add_argument(
+        "--no-broadcast", action="store_true", help="Shared memory only (same as 'shm --game acc')"
+    )
+    acc_parser.add_argument("-o", "--output", required=True, type=Path, help="Output .rec file")
+
     probe_parser = subparsers.add_parser("probe", help="Print size/version info for the game's shm blocks")
     probe_parser.add_argument("--game", default="acc", help="Game identifier: ac or acc")
+    probe_parser.add_argument(
+        "--no-broadcast", action="store_true", help="ACC: skip the UDP broadcasting check"
+    )
 
     return parser
 
@@ -370,9 +503,33 @@ def main(argv: list[str] | None = None) -> int:
     elif args.transport == "probe":
         import json
 
-        report = probe_shm(_resolve_blocks(args.game, None))
+        shm_report = probe_shm(_resolve_blocks(args.game, None))
+        ok = all(v.get("found") for v in shm_report.values())
+        report: dict[str, object] = dict(shm_report)
+        if args.game == "acc" and not args.no_broadcast:
+            broadcast = probe_broadcast(_broadcast_buffer_from_config())
+            if shm_report.get("graphics", {}).get("found"):
+                broadcast["shm_player_car_id"] = _acc_player_car_id()
+            report["broadcast"] = broadcast
+            ok = ok and bool(broadcast["registered"])
         print(json.dumps(report, indent=2))
-        return 0 if all(v.get("found") for v in report.values()) else 1
+        return 0 if ok else 1
+    elif args.transport == "acc":
+        blocks = _resolve_blocks("acc", None)
+        logger.info(
+            "Recording ACC shared memory%s -> %s (press Ctrl+C to stop)...",
+            "" if args.no_broadcast else " + UDP broadcasting",
+            args.output,
+        )
+        count = record_shm(
+            block_names=blocks,
+            block_sizes=_block_sizes("acc", blocks, None),
+            output_path=args.output,
+            game_id="acc",
+            hz=args.hz,
+            duration_s=args.duration,
+            broadcast=None if args.no_broadcast else _broadcast_buffer_from_config(),
+        )
     else:
         count = record_shm(
             block_names=_resolve_blocks(args.game, args.blocks),
