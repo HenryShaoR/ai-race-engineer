@@ -29,6 +29,7 @@ from racing.app.agent.voice.realtime.transport import (
     TransportFactory,
     WebSocketTransport,
 )
+from racing.app.agent.voice.tool_executor import ToolExecutor
 from racing.app.harness import EventRecord, Harness, ToolResult
 from racing.common.config import RealtimeConfig
 
@@ -266,27 +267,11 @@ class RealtimeBackend(VoiceBackend):
         )
 
     def _execute_tool(self, name: str, args: Mapping[str, Any]) -> tuple[ToolResult, float]:
-        t0 = self._clock()
-        result = self._harness.call(name, args)
-        elapsed_ms = max(0.0, (self._clock() - t0) * 1000.0)
-        logger.info(
-            "Tool call %s(%s) -> available=%s (%.1fms)%s",
-            name,
-            dict(args),
-            result.available,
-            elapsed_ms,
-            "" if result.available else f" reason={result.reason}",
-        )
+        call = ToolExecutor(self._harness, self._clock).call(name, args)
         acc = self._ensure_active_turn()
-        acc.tool_ms += elapsed_ms
-        acc.tool_calls.append(
-            {
-                "name": name,
-                "arguments": dict(args),
-                "result": result.to_dict(),
-            }
-        )
-        return result, elapsed_ms
+        acc.tool_ms += call.elapsed_ms
+        acc.tool_calls.append(call.to_turn_entry())
+        return call.result, call.elapsed_ms
 
     def _handle_barge_in(self, *, mark_cancelled: bool = True) -> None:
         logger.info("Barge-in detected; flushed output audio (mark_cancelled=%s)", mark_cancelled)

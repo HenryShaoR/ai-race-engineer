@@ -18,6 +18,7 @@ from racing.app.agent.voice.base import (
     Turn,
 )
 from racing.app.agent.voice.events import is_silence_only_text, to_llm_json
+from racing.app.agent.voice.tool_executor import ToolExecutor
 from racing.app.agent.voice.turn_based.sentence_chunker import SentenceChunker
 from racing.app.harness import Harness
 
@@ -244,17 +245,10 @@ class VoicePipeline:
                     for tc in round_tool_calls:
                         if _is_cancelled():
                             break
-                        t_tool = self._clock()
-                        res = self._harness.call(tc.name, tc.arguments)
-                        elapsed_ms = max(0.0, (self._clock() - t_tool) * 1000.0)
-                        tool_ms += elapsed_ms
-                        turn.tool_calls.append(
-                            {
-                                "name": tc.name,
-                                "arguments": dict(tc.arguments),
-                                "result": res.to_dict(),
-                            }
-                        )
+                        call = ToolExecutor(self._harness, self._clock).call(tc.name, tc.arguments)
+                        res = call.result
+                        tool_ms += call.elapsed_ms
+                        turn.tool_calls.append(call.to_turn_entry())
                         working_messages.append(
                             {
                                 "role": "tool",
