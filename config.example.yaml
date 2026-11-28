@@ -11,8 +11,9 @@ db:
   busy_timeout_ms: 5000
 
 sampler:
-  # Supported game profile IDs: f1 (auto-detect F1 25/26) | f1_25 | f1_26 | ac | acc
-  # (AC and ACC use Windows shared memory on the same PC; udp_* settings are ignored for them)
+  # Supported game profile IDs: f1 (auto-detect F1 25/26) | f1_25 | f1_26 | ac | acc | rf2 | lmu
+  # (AC, ACC, rF2 and LMU use Windows shared memory on the same PC; udp_* settings are ignored
+  # for them. rF2 needs the shared-memory plugin: see docs/setup/rfactor2.md)
   game_id: f1
   # Telemetry sampling frequency in Hz
   tick_hz: 20.0
@@ -38,6 +39,10 @@ sampler:
   # Install it with `python -m racing.devtools.install_ac_app` and enable it in-game.
   ac_app:
     enabled: true
+  # LMU only: builtin = LMU's own export (Settings > Gameplay > Enable Plugins);
+  # rf2_plugin = the rF2 shared-memory plugin installed in LMU (fallback).
+  lmu:
+    source: builtin
 
 voice:
   # Voice agent architecture: realtime | turn_based

@@ -15,6 +15,8 @@ from racing.sampler.buffers.udp import UdpBuffer
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.maps.ac import AC_SPEC, AcSpec
 from racing.sampler.decoders.maps.acc import ACC_SPEC, AccSpec
+from racing.sampler.decoders.maps.lmu import LmuSpec
+from racing.sampler.decoders.maps.rf2 import RF2_SPEC, Rf2FamilySpec
 from racing.sampler.decoders.maps.f1 import (
     F1AutoDecoder,
     F1_25_SPEC,
@@ -62,7 +64,7 @@ class GameRegistry:
 
 
 def default_registry() -> GameRegistry:
-    """Build the default GameRegistry: F1 over UDP, AC and ACC over shared memory."""
+    """Build the default GameRegistry: F1 over UDP; AC, ACC, rF2 and LMU over shared memory."""
     registry = GameRegistry()
     for game_id, decoder_fn in (
         ("f1", F1AutoDecoder),
@@ -82,6 +84,8 @@ def default_registry() -> GameRegistry:
         )
     registry.register(ac_profile(AC_SPEC))
     registry.register(acc_profile(ACC_SPEC))
+    registry.register(rf2_profile(RF2_SPEC))
+    registry.register(lmu_profile())
     return registry
 
 
@@ -148,4 +152,29 @@ def acc_profile(spec: AccSpec) -> GameProfile:
         transport="shm",
         build_composite_decoder=spec.with_broadcast().build_decoder,
         composite_enabled=lambda cfg: cfg.acc_broadcast.enabled,
+    )
+
+
+def rf2_profile(spec: Rf2FamilySpec) -> GameProfile:
+    """rFactor 2: the shared-memory plugin's telemetry and scoring blocks."""
+    return GameProfile(
+        game_id=spec.game_id,
+        build_decoder=spec.build_decoder,
+        build_live_buffer=lambda cfg: ShmBuffer(spec.block_specs(), stall_s=cfg.shm_stall_s),
+        transport="shm",
+    )
+
+
+def lmu_profile() -> GameProfile:
+    """Le Mans Ultimate: the built-in LMU_Data export, or the rF2 plugin (sampler.lmu.source).
+
+    The decoder reads either source, so recordings replay whichever one they captured.
+    """
+    return GameProfile(
+        game_id="lmu",
+        build_decoder=LmuSpec().build_decoder,
+        build_live_buffer=lambda cfg: ShmBuffer(
+            LmuSpec(source=cfg.lmu.source).block_specs(), stall_s=cfg.shm_stall_s
+        ),
+        transport="shm",
     )

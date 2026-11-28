@@ -521,6 +521,17 @@ def _resolve_blocks(game: str, overrides: list[str] | None) -> dict[str, str]:
     return dict(SHM_GAME_BLOCKS[game])
 
 
+def _rf2_family_sizes(game: str) -> dict[str, int]:
+    """Bytes the rF2/LMU decoders use per channel (the mappings are page-rounded)."""
+    from racing.sampler.decoders.maps.rf2_structs import LMU_BUILTIN_LAYOUT, RF2_PLUGIN_LAYOUT
+
+    if game == "rf2":
+        return {"telemetry": RF2_PLUGIN_LAYOUT.telemetry_size, "scoring": RF2_PLUGIN_LAYOUT.scoring_size}
+    if game == "lmu":
+        return {"data": LMU_BUILTIN_LAYOUT.scoring_size}
+    return {}
+
+
 def _block_sizes(game: str, blocks: dict[str, str], max_bytes: int | None) -> dict[str, int] | None:
     """Per-channel byte limits: explicit --max-bytes, else the game's struct sizes, else whole mapping."""
     if max_bytes is not None:
@@ -531,7 +542,8 @@ def _block_sizes(game: str, blocks: dict[str, str], max_bytes: int | None) -> di
 
     structs = {"ac": {**AC_STRUCTS, AC_APP_CHANNEL: AcAppBlock}, "acc": ACC_STRUCTS}.get(game)
     if structs is None:
-        return None
+        rf2_family = _rf2_family_sizes(game)
+        return {ch: rf2_family[ch] for ch in blocks if ch in rf2_family} or None
     return {ch: ctypes.sizeof(structs[ch]) for ch in blocks if ch in structs}
 
 

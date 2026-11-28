@@ -226,6 +226,9 @@ class FuelState:
     fuel_capacity_kg: float | None = None
     fuel_remaining_laps: float | None = None
     fuel_margin_laps: float | None = None
+    # Le Mans Ultimate: virtual energy remaining, % of the stint allowance (often the binding
+    # limit before fuel for hybrid classes).
+    virtual_energy_pct: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return _serialize_value(self)
@@ -237,6 +240,7 @@ class FuelState:
             fuel_capacity_kg=data.get("fuel_capacity_kg"),
             fuel_remaining_laps=data.get("fuel_remaining_laps"),
             fuel_margin_laps=data.get("fuel_margin_laps"),
+            virtual_energy_pct=data.get("virtual_energy_pct"),
         )
 
 

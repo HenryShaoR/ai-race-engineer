@@ -90,6 +90,15 @@ class AcAppConfig:
 
 
 @dataclass
+class LmuConfig:
+    """Le Mans Ultimate: which shared-memory export to read."""
+
+    # builtin = LMU's own LMU_Data export (Settings > Gameplay > Enable Plugins);
+    # rf2_plugin = TheIronWolf's rF2 plugin installed in LMU (fallback, not yet verified live).
+    source: str = "builtin"
+
+
+@dataclass
 class SamplerConfig:
     """Sampler loop and transport configuration."""
 
@@ -100,6 +109,7 @@ class SamplerConfig:
     shm_stall_s: float = 2.0
     acc_broadcast: AccBroadcastConfig = field(default_factory=AccBroadcastConfig)
     ac_app: AcAppConfig = field(default_factory=AcAppConfig)
+    lmu: LmuConfig = field(default_factory=LmuConfig)
 
 
 @dataclass
@@ -403,6 +413,13 @@ def load_config(path: Path | str | None = None) -> AppConfig:
     if ac_app_data is not None and not isinstance(ac_app_data, dict):
         raise ValueError("sampler.ac_app must be a mapping")
     ac_app = AcAppConfig(enabled=bool((ac_app_data or {}).get("enabled", True)))
+    lmu_data = sampler_data.get("lmu")
+    if lmu_data is not None and not isinstance(lmu_data, dict):
+        raise ValueError("sampler.lmu must be a mapping")
+    lmu_source = str((lmu_data or {}).get("source", "builtin")).strip().lower()
+    if lmu_source not in ("builtin", "rf2_plugin"):
+        raise ValueError("sampler.lmu.source must be builtin or rf2_plugin")
+    lmu = LmuConfig(source=lmu_source)
     log_level = str(data.get("log_level", "INFO")).upper()
 
     voice_strategy = str(voice_data.get("strategy", "realtime")).strip().lower()
@@ -619,6 +636,7 @@ def load_config(path: Path | str | None = None) -> AppConfig:
             shm_stall_s=shm_stall_s,
             acc_broadcast=acc_broadcast,
             ac_app=ac_app,
+            lmu=lmu,
         ),
         voice=VoiceConfig(
             strategy=voice_strategy,
