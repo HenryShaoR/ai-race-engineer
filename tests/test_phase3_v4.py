@@ -691,6 +691,71 @@ class EventPolicyTests(unittest.TestCase):
         assert ev_player is not None
         self.assertIs(ev_player.payload["is_player"], True)
 
+    def test_f1_pena_warning_is_not_reported_as_time_penalty(self) -> None:
+        from racing.app.agent.voice.events import format_proactive_event_prompt
+
+        # Warning (5) for corner cutting gained time (7); time byte = 5 s gained, not a penalty.
+        details = bytes([5, 7, 0, 255, 5, 3, 255])
+        ev = F1_25_SPEC.decode_event(
+            RawEvent(
+                channel="f1.event",
+                data=F1_25_SPEC.pack_event_packet("PENA", details=details, player_car_index=0),
+                timestamp_s=10.0,
+                seq=1,
+            )
+        )
+        assert ev is not None
+        self.assertEqual(ev.payload["penalty"], "warning")
+        self.assertEqual(ev.payload["infringement"], "corner_cutting_gained_time")
+        self.assertEqual(ev.payload["category"], "warning")
+        self.assertNotIn("penalty_seconds", ev.payload)
+        self.assertNotIn("time_s", ev.payload)
+        self.assertNotIn("other_vehicle_index", ev.payload)
+        self.assertNotIn("places_gained", ev.payload)
+        self.assertTrue(ev.payload["summary"].startswith("Warning (no time penalty)"))
+
+        prompt = format_proactive_event_prompt(
+            _event("penalty_issued", payload=dict(ev.payload)), harness=None  # type: ignore[arg-type]
+        )
+        self.assertIn("NO time penalty", prompt)
+        self.assertIn("only a warning", prompt)
+
+    def test_f1_pena_time_penalty_exposes_penalty_seconds(self) -> None:
+        from racing.app.agent.voice.events import format_proactive_event_prompt
+
+        details = bytes([4, 17, 0, 255, 5, 3, 255])  # 5 s time penalty, pit lane speeding
+        ev = F1_25_SPEC.decode_event(
+            RawEvent(
+                channel="f1.event",
+                data=F1_25_SPEC.pack_event_packet("PENA", details=details, player_car_index=0),
+                timestamp_s=10.0,
+                seq=1,
+            )
+        )
+        assert ev is not None
+        self.assertEqual(ev.payload["penalty_seconds"], 5)
+        self.assertEqual(ev.payload["category"], "penalty")
+        self.assertEqual(ev.payload["summary"], "5 second time penalty for pit lane speeding")
+        prompt = format_proactive_event_prompt(
+            _event("penalty_issued", payload=dict(ev.payload)), harness=None  # type: ignore[arg-type]
+        )
+        self.assertIn("This IS a 5 second time penalty", prompt)
+
+        # Lap invalidation is neither a warning nor a penalty.
+        inval = F1_25_SPEC.decode_event(
+            RawEvent(
+                channel="f1.event",
+                data=F1_25_SPEC.pack_event_packet(
+                    "PENA", details=bytes([10, 26, 0, 255, 255, 3, 255]), player_car_index=0
+                ),
+                timestamp_s=11.0,
+                seq=2,
+            )
+        )
+        assert inval is not None
+        self.assertEqual(inval.payload["category"], "lap_invalidated")
+        self.assertNotIn("penalty_seconds", inval.payload)
+
     def test_expired_and_duplicate_events_dropped(self) -> None:
         clock = _FakeClock(100.0)
         policy = EventPolicy(clock=clock, dedupe_window_s=10.0)

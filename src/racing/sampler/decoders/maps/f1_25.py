@@ -20,6 +20,7 @@ from racing.common.canonical import (
 )
 from racing.sampler.buffers.base import RawEvent, RawSnapshot
 from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec, SlotTiming
+from racing.sampler.decoders.maps.f1_penalties import describe_penalty
 
 MAX_MARSHAL_ZONES = 21
 MAX_WEATHER_SAMPLES = 64
@@ -325,15 +326,17 @@ class F125Spec:
             p_type, inf_type, veh_idx, other_idx, time_s, lap_num, places = struct.unpack_from(
                 "<BBBBBBB", details, 0
             )
-            return {
+            decoded = describe_penalty(p_type, inf_type, time_s, places)
+            out: dict[str, Any] = {
+                **decoded,
                 "penalty_type": p_type,
                 "infringement_type": inf_type,
                 "vehicle_index": veh_idx,
-                "other_vehicle_index": other_idx,
-                "time_s": time_s,
                 "lap": lap_num,
-                "places_gained": places,
             }
+            if other_idx != 255:
+                out["other_vehicle_index"] = other_idx
+            return out
         if code == "FTLP" and len(details) >= 5:
             veh_idx, lap_time = struct.unpack_from("<Bf", details, 0)
             return {"vehicle_index": veh_idx, "lap_time_s": round(float(lap_time), 3)}

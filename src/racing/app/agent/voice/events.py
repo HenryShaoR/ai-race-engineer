@@ -187,10 +187,25 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
             f"{summary_line} Event: {ev_json}"
         )
     if event.type == "penalty_issued":
-        return (
-            f"{header} Penalty or warning issued on lap {event.lap}: {ev_json}. "
-            "Inform the driver clearly and concisely."
-        )
+        summary = event.payload.get("summary")
+        category = event.payload.get("category")
+        seconds = event.payload.get("penalty_seconds")
+        lines = [f"{header} Race control decision on lap {event.lap}."]
+        if summary:
+            lines.append(f"Decision: {summary} (category={category}).")
+        if seconds is not None:
+            lines.append(f"This IS a {seconds} second time penalty.")
+        else:
+            lines.append(
+                "There is NO time penalty in this decision: never mention seconds or a time "
+                "penalty unless penalty_seconds is present."
+            )
+        if category == "warning":
+            lines.append("It is only a warning; say so and advise how to avoid further warnings.")
+        elif category == "lap_invalidated":
+            lines.append("Only the lap time is deleted; it is not a penalty.")
+        lines.append(f"Inform the driver clearly and concisely. Event: {ev_json}")
+        return " ".join(lines)
     if event.type == "drs_state_changed":
         native_code = str(event.payload.get("native_code") or "").upper()
         if native_code in {"PMEN", "PMDI"}:
