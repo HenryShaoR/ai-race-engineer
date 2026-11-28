@@ -737,13 +737,13 @@ class EventPolicyTests(unittest.TestCase):
 
     def test_f1_drive_through_served_becomes_penalty_served(self) -> None:
         from racing.app.agent.voice.events import format_proactive_event_prompt
-        from racing.sampler.sinks.events import _map_native_event
+        from racing.sampler.rules.native import map_native_event
 
         ev = F1_25_SPEC.decode_event(
             RawEvent(channel="f1.event", data=F1_25_PACKETS.pack_event_packet("DTSV"), timestamp_s=292.36, seq=1)
         )
         assert ev is not None
-        mapped = _map_native_event(ev, 1)
+        mapped = map_native_event(ev, 1)
         assert mapped is not None
         self.assertEqual((mapped.event_type, mapped.payload["penalty"]), ("penalty_served", "drive_through"))
         self.assertEqual(
@@ -763,7 +763,7 @@ class EventPolicyTests(unittest.TestCase):
             )
         )
         assert ai is not None
-        self.assertIsNone(_map_native_event(ai, 1))  # another car's stop-go
+        self.assertIsNone(map_native_event(ai, 1))  # another car's stop-go
 
     def test_f1_pena_time_penalty_exposes_penalty_seconds(self) -> None:
         from racing.app.agent.voice.events import format_proactive_event_prompt
