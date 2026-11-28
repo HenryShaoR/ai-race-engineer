@@ -16,6 +16,7 @@ ALL_CANONICAL_FIELDS: tuple[str, ...] = (
     "session.total_laps",
     "session.session_time_left_s",
     "session.track_length_m",
+    "session.additional_laps",
     # standings
     "standings.player_car_index",
     "standings.entries",

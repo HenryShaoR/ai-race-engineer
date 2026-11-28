@@ -89,6 +89,8 @@ class SessionState:
     total_laps: int | None = None
     session_time_left_s: float | None = None
     track_length_m: float | None = None
+    # Timed races: laps still raced after the clock reaches zero (AMS2 "+N laps").
+    additional_laps: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return _serialize_value(self)
@@ -103,6 +105,7 @@ class SessionState:
             total_laps=data.get("total_laps"),
             session_time_left_s=data.get("session_time_left_s"),
             track_length_m=data.get("track_length_m"),
+            additional_laps=data.get("additional_laps"),
         )
 
 

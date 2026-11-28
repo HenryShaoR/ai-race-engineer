@@ -246,7 +246,7 @@ class FuelService:
             if lap_s is not None and lap_s > 0.0:
                 race_laps_remaining = _timed_laps_remaining(
                     float(sess_state.session_time_left_s), lap_s, lap_fraction
-                )
+                ) + float(sess_state.additional_laps or 0)
                 race_laps_source = "timed_estimate"
 
         native_rem_cap = session.capabilities.get(

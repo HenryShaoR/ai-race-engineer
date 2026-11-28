@@ -6,9 +6,11 @@ them; offsets come from the layout ``racing-layout-check headers --game ams2`` e
 the community copy of the game's ``SharedMemory.h`` (v14, 20,700 bytes, default alignment).
 The header itself is copyrighted (MWL) and is not part of this repository.
 
-Units (header comments): lap/sector times in seconds (unset -1 or 0), mEventTimeRemaining in
-milliseconds, speeds in m/s, fuel level 0-1 of mFuelCapacity litres, tyre wear 0-1, brake and
-overall tyre temperatures in Celsius, tread/carcass temperatures in Kelvin, pressures in PSI.
+Units (checked live in the demo; the header comments differ where noted): lap/sector times in
+seconds (unset -1 or 0), mEventTimeRemaining and mSessionDuration in seconds (header: ms and
+minutes), speeds in m/s, fuel level 0-1 of mFuelCapacity litres, tyre wear 0-1 (0 = new), brake
+and overall tyre temperatures in Celsius, tread/carcass temperatures in Kelvin, pressures in kPa
+(header: PSI), mBrakeBias the rear share.
 """
 
 from __future__ import annotations
@@ -93,7 +95,7 @@ Ams2SharedMemory = sparse_struct("Ams2SharedMemory", SHARED_MEMORY_SIZE, [
     ("mTyreCompound", 19388, (ctypes.c_char * 40) * 4),
     ("mPitSchedules", 19548, u32 * _N),
     ("mHighestFlagColours", 19804, u32 * _N),
-    ("mSessionDuration", 20576, f32),  # minutes; 0 for a lap race
+    ("mSessionDuration", 20576, f32),  # seconds live (600 for 10 min); 0 for a lap race
     ("mSessionAdditionalLaps", 20580, i32),
     ("mTyreTempLeft", 20584, f32 * 4),
     ("mTyreTempCenter", 20600, f32 * 4),

@@ -132,7 +132,7 @@ def test_units_and_fields() -> None:
 
 
 def test_timed_session_reports_time_left_not_laps() -> None:
-    f = decode(block(mSessionDuration=20.0, mEventTimeRemaining=754_300.0))
+    f = decode(block(mSessionDuration=1200.0, mEventTimeRemaining=754.3))
     assert f.session.session_time_left_s == 754.3 and f.session.total_laps is None
 
 
@@ -149,6 +149,19 @@ def test_other_versions_are_not_decoded(caplog: pytest.LogCaptureFixture) -> Non
 def test_menus_and_replays_are_ignored(game_state: int) -> None:
     f = decode(block(mGameState=game_state))
     assert f.own_car is None
+
+
+def test_quitting_to_the_menus_does_not_start_new_sessions() -> None:
+    # Seen live: paused, then session state flickers 5 -> 0 -> 5 -> 0 while leaving the race.
+    decoder = AMS2_SPEC.build_decoder()
+    uids = set()
+    for i, ss in enumerate([5, 5, 0, 5, 0, 5, 0]):
+        f = decode(block(mGameState=3, mSessionState=ss), decoder, ts=float(i), seq=i + 1)
+        if f.session is not None:
+            uids.add(f.session.session_uid)
+        else:
+            assert ss == 0
+    assert len(uids) == 1
 
 
 @pytest.mark.parametrize(
@@ -265,8 +278,10 @@ def test_capabilities() -> None:
 # ------------------------------------------------------------------------------ end to end
 
 
-def _write_race(path: Path) -> None:
-    """3-lap race, 2 cars, 100 s laps; a drive-through issued on lap 1 and served on lap 2."""
+def _write_race(path: Path, timed: bool = False) -> None:
+    """3-lap race, 2 cars, 100 s laps; a drive-through issued on lap 1 and served on lap 2.
+    ``timed``: a 10-minute race plus one lap instead (times in seconds, as seen live)."""
+    session = dict(mSessionDuration=600.0, mSessionAdditionalLaps=1, mLapsInEvent=0) if timed else dict(mLapsInEvent=3)
     with RecordingWriter(path, game_id="ams2", transport="shm") as w:
         for i in range(300):
             t = float(i)
@@ -276,8 +291,9 @@ def _write_race(path: Path) -> None:
             cars = [dict(mLapsCompleted=laps, mCurrentLapDistance=(t % 100) * 43.0, mRacePosition=2, pit=pit),
                     dict(mLapsCompleted=laps, mCurrentLapDistance=min(4300.0, (t % 100) * 43.0 + 100.0), mRacePosition=1)]
             data = block(cars, mLastLapTime=100.0 if laps else 0.0, mBestLapTime=100.0 if laps else -1.0,
-                         mCurrentTime=t % 100, mPitMode=pit, mPitSchedule=schedule, mLapsInEvent=3,
-                         mHighestFlagColour=6 if 40 <= t < 46 else 1, mFuelLevel=0.5 - t * 0.0005)
+                         mCurrentTime=t % 100, mPitMode=pit, mPitSchedule=schedule,
+                         mHighestFlagColour=6 if 40 <= t < 46 else 1, mFuelLevel=0.5 - t * 0.0005,
+                         mEventTimeRemaining=600.0 - t if timed else -1.0, **session)
             w.write_slot("data", data, t, i + 1)
 
 
@@ -303,5 +319,24 @@ def test_ams2_replay_through_sampler_and_tools(tmp_path: Path) -> None:
             board = h.call("get_leaderboard", {})
             assert board.available, board.reason
             assert h.call("get_fuel_status", {}).available
+    finally:
+        conn.close()
+
+
+def test_ams2_timed_race_counts_the_additional_lap(tmp_path: Path) -> None:
+    rec = tmp_path / "ams2_timed.rec"
+    _write_race(rec, timed=True)
+    conn = connect_db(tmp_path / "t.db")
+    apply_migrations(conn)
+    try:
+        buf = ReplayBuffer(rec, speed=0.0)
+        Sampler(buffer=buf, decoder=default_registry().get("ams2").build_decoder(), conn=conn,
+                clock=lambda: buf.last_timestamp_s).run_replay()
+        with LocalHarness.from_db(conn, clock=lambda: buf.last_timestamp_s, stale_threshold_s=1e9) as h:
+            fuel = h.call("get_fuel_status", {})
+            assert fuel.available, fuel.reason
+            assert fuel.data["race_laps_remaining_source"] == "timed_estimate"
+            # 301 s left at 100 s laps: finish this lap, 3 more started before zero, plus 1 extra.
+            assert fuel.data["race_laps_remaining"] == pytest.approx(4.01, abs=0.02)
     finally:
         conn.close()

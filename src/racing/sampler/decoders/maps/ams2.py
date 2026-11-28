@@ -115,11 +115,11 @@ def track_name(sm: Ams2SharedMemory) -> str | None:
 
 
 def session_time_left_s(sm: Ams2SharedMemory) -> float | None:
-    """mEventTimeRemaining is documented in ms; only meaningful in timed sessions (verify live)."""
+    """mEventTimeRemaining is in seconds live (the header says ms); -1 in a lap race."""
     if float(sm.mSessionDuration) <= 0.0:
         return None
     value = float(sm.mEventTimeRemaining)
-    return round(value / 1000.0, 1) if value >= 0.0 else None
+    return round(value, 1) if value >= 0.0 else None
 
 
 def player_index(sm: Ams2SharedMemory) -> int | None:
@@ -269,7 +269,8 @@ class Ams2Decoder(FieldMapDecoder):
                              "AiRaceEngineer or check the game's Support/SharedMemory header)",
                              int(sm.mVersion), SHARED_MEMORY_VERSION)
             sm = None
-        if sm is not None and int(sm.mGameState) not in LIVE_GAME_STATES:
+        if sm is not None and (int(sm.mGameState) not in LIVE_GAME_STATES or int(sm.mSessionState) == 0):
+            # Session state 0 (invalid) flickers in while paused on the way back to the menus.
             sm = None
         self.sm = sm
         self._parsed_cache[CACHE_KEY] = sm
@@ -326,6 +327,9 @@ class Ams2Spec:
                 CHANNEL, sm_x(lambda s: int(s.mLapsInEvent) if float(s.mSessionDuration) <= 0.0 else None),
                 min_val=1, max_val=1000),
             "session.session_time_left_s": FieldSpec(CHANNEL, sm_x(session_time_left_s), min_val=0.0),
+            "session.additional_laps": FieldSpec(
+                CHANNEL, sm_x(lambda s: int(s.mSessionAdditionalLaps) if float(s.mSessionDuration) > 0.0 else None),
+                min_val=0, max_val=100),
             "session.track_length_m": FieldSpec(
                 CHANNEL, sm_x(lambda s: round(float(s.mTrackLength), 1)), min_val=100.0, max_val=30000.0),
             "own_car.position": FieldSpec(CHANNEL, player_x(lambda p: int(p.mRacePosition)), min_val=1, max_val=64),
