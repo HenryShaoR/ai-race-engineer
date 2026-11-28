@@ -687,39 +687,40 @@ AC was delivered with ACC in Phase 4. Phase 5 added rFactor 2, LMU and AMS2, eac
 
 ## 11. Repository layout
 
+See `docs/architecture.md` for the roles of the main classes and the "Adding a game" checklist.
+
 ```
 race-engineer/
   src/racing/
-    common/        canonical.py, event_types.py, schema.sql, migrations/
+    common/        canonical.py (model + NativeCode + CANONICAL_FIELDS), serde.py, units.py, race_math.py,
+                   events/catalog.py (EventType, EVENT_CATALOG), games.py (GameRules), config.py, db.py,
+                   gemini_schema.py, schema.sql, migrations/
     sampler/
-      main.py, sampler.py, context.py, registry.py
-      buffers/     base.py, udp.py, shm.py, win32_mapping.py, composite.py, replay.py
-      decoders/    base.py, field_map.py, standings.py,
-                   maps/ (f1.py, f1_25.py, f1_26.py, ac.py, acc.py, rf2.py, rf2_structs.py, lmu.py,
-                          ams2.py, ams2_structs.py, ac_evo.py later)
+      main.py, sampler.py (tick loop), session_store.py, context.py, completed_lap.py,
+      game_spec.py (GameSpec, TransportExtension), registry.py (GAME_SPECS)
+      buffers/     base.py (SlotStore), udp.py, shm.py, shm_consistency.py, win32_mapping.py,
+                   composite.py, replay.py, acc_broadcast.py
+      protocols/   acc_broadcast.py, acc_broadcasting_settings.py
+      decoders/    base.py, field_map.py, overrides.py (FrameOverride), standings.py,
+                   components/ (game_clock.py, session_uid.py),
+                   maps/ (f1*.py, ac*.py, acc*.py, rf2*.py, lmu.py, ams2*.py)
       sinks/       base.py, current_state.py, samples.py, laps.py, events.py
-      rules/       flags.py, fuel.py, ...
+      rules/       base.py, debounce.py, flags.py, fuel.py, laps.py, pit.py, position.py,
+                   native.py, flashback.py, race_finish.py, neighbors.py
     app/
       main.py
-      harness/     harness.py, registry.py, event_feed.py
-                   repositories/, services/, tools/, subscriptions/
-      agent/
-        engineer.py, policy.py, prompt.py, scheduler.py
-        audio/     io.py, player.py, ptt.py, keyboard.py, wheel.py
-        voice/
-          base.py          VoiceBackend, Turn, STT, LLMClient, TTS (abstract interfaces)
-          realtime/        openai.py, gemini.py (Phase 3 primary)
-          pipeline.py      VoicePipeline (template method), sentence chunker (extension)
-          turn_based.py    TurnBasedBackend (history, pending_context, compaction; extension)
-          components/      stt/, llm/, tts/ (turn-based provider adapters; extension)
-    native/        optional C/C++ helpers, only if profiling justifies them
-    devtools/      record.py, replay.py, inspect_db.py, layout_check.py, install_rf2_plugin.py
-  tests/           synthetic data only; recordings stay local (data/, gitignored)
-  docs/
+      harness/     harness.py, records.py, registry.py, event_feed.py,
+                   repositories/, services/ (base.py TelemetryService, bundle.py HarnessServices, health.py, ...),
+                   tools/, subscriptions/
+      agent/       engineer.py, policy.py, prompt.py, scheduler.py, audio/, voice/
+    devtools/      record.py, replay.py, golden.py, inspect_db.py, layout_check.py, install_*.py, simulate_db.py
+  tests/           by component (common/, sampler/, app/, devtools/), golden/ snapshots, support/ helpers,
+                   test_architecture.py; synthetic data only, recordings stay local (data/)
+  docs/            architecture.md, setup/
   IMPLEMENTATION_PLAN.md
 ```
 
-Enforce the boundary rule `app/agent` -> `Harness` interface only (for example with an import linter). `common` is the only code shared by both processes.
+`tests/test_architecture.py` enforces the layering (the agent imports only the `Harness` interface, `common` is the only code shared by both processes).
 
 ## 12. Testing
 

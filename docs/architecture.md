@@ -1,0 +1,51 @@
+# Architecture
+
+Two processes share one SQLite database:
+
+```
+sampler: TelemetryBuffer -> GameDecoder -> CanonicalFrame -> ContextTracker -> sinks (and event rules) -> SQLite
+app:     SQLite -> harness (repositories -> services -> tools, event feed) -> agent (policy, scheduler, voice backend)
+```
+
+Only `racing/sampler/decoders/` knows any game's data layout. Everything after the decoder works on the canonical model in `racing/common/canonical.py`. `tests/test_architecture.py` enforces the layering:
+
+- buffers do not import decoders;
+- the sampler and the app do not import each other (except `app/main.py`'s replay command, still an xfail);
+- the agent imports only `racing.app.harness`;
+- game ids are compared only in game modules, the registry, `common/games.py` and devtools.
+
+## Sampler
+
+| Part | Where | Role |
+|---|---|---|
+| `GameSpec` | `sampler/game_spec.py` | One game: builds its decoder and live buffer. `ShmGameSpec` adds `block_specs()`. |
+| `TransportExtension` | `sampler/game_spec.py` | An optional second source: our AC app, ACC's UDP broadcasting. When it is enabled in config, it supplies the combined buffer and the decoder that also reads it. |
+| Registry | `sampler/registry.py` | `GAME_SPECS`, by game id. |
+| Buffers | `sampler/buffers/` | UDP, shared memory (`ShmBuffer` with one `Consistency` strategy per block, plus an optional `WriteGuard`), replay and composite. `SlotStore` holds the latest slot per channel. |
+| `FieldMapDecoder` | `sampler/decoders/field_map.py` | Decodes changed channels through the field map, then runs the overrides. `prepare()` parses the snapshot once into the game's view, and `derive_events()` adds events derived from state changes. |
+| `FrameOverride` | `sampler/decoders/overrides.py` | Logic a field map cannot express. An override declares its trigger `channels` and the fields it `provides`; capabilities and freshness follow from that. |
+| Components | `sampler/decoders/components/` | `GameClock` (F1 flashbacks) and `SessionUidTracker` (session ids for games that have none). |
+| `SessionStore` | `sampler/session_store.py` | Maps frames to `sessions` rows; heartbeat. |
+| `ContextTracker` | `sampler/context.py` | Per-tick facts computed once: lap change, final lap, pit entry and exit, rewind. |
+| Rules | `sampler/rules/` | `EventRule.observe()` resets on a new session, handles a rewind, then evaluates. `NativeEventRule` maps decoder events; `RaceFinishFilter` holds `race_finished` back until the player's finish. |
+| Sinks | `sampler/sinks/` | Persistence only. |
+
+## Adding a game
+
+1. **Structs**: a ctypes module next to the other maps (`decoders/maps/<game>_structs.py`), checked against the game's header with `racing-layout-check`.
+2. **Spec**: a `ShmGameSpec` (or `GameSpec` for UDP) dataclass with `game_id`, `block_specs()` (name, size and the `Consistency` strategy the game supports), `build_field_map()` and `build_decoder()`.
+3. **Decoder**: subclass `FieldMapDecoder`. Override `prepare()` to parse the snapshot once into a view (and to drop data the game marks invalid), and `derive_events()` for penalties or other state-change events. Extractors read the view through `view_field`.
+4. **Overrides**: one small `FrameOverride` per concern (session uid, flags, standings, timing). Use `SessionUidTracker` for the session id, `StandingsTracker` and `SplineGapTracker` for other cars, and `common/units.py` for unit conversions.
+5. **Native codes**: report discrete events as `NativeCode` members. Never invent game-specific codes for the rules.
+6. **Register** the spec in `GAME_SPECS`, and add a `GameRules` entry in `common/games.py` for the app (prompt, refuelling, tyre cliff).
+7. **Tests**: `tests/sampler/decoders/test_game_spec_contract.py` covers the new spec automatically. Add a synthetic recording writer in `tests/support/<game>.py`, decoder tests in `tests/sampler/games/`, and a golden scenario in `tests/golden/test_golden.py`.
+8. **Recording**: `racing-record shm --game <id>` takes its blocks from the spec, and `racing-golden record|check` guards real recordings.
+
+## App
+
+- **Harness**: `HarnessServices` builds every service once. Services extend `TelemetryService`, whose `_read()` is the shared "active session, field supported, data received" guard. `build_default_registry(services)` creates the tools.
+- **Agent**: `RaceEngineerAgent` talks to the `VoiceBackend` interface only: `start`, `driver_turn`, `event_turn`, `set_system_prompt`, `prewarm`, `maybe_resync` and `model_identity`. It talks to `PushToTalk` through `add_listener`. `EventPolicy.decide` runs, in order: expiry and duplicates, `_quiet`, `_throttled`, `_spoken`.
+
+## Config
+
+`common/config.py`: every section is a dataclass. `from_mapping` loads it from YAML through its type hints, rejects unknown keys and calls `validate()`. Settings for one game live under `sampler.games.<id>`.
