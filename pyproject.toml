@@ -41,6 +41,7 @@ racing-inspect-db = "racing.devtools.inspect_db:main"
 racing-simulate-db = "racing.devtools.simulate_db:main"
 racing-layout-check = "racing.devtools.layout_check:main"
 racing-install-rf2-plugin = "racing.devtools.install_rf2_plugin:main"
+racing-golden = "racing.devtools.golden:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

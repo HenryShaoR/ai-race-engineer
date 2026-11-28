@@ -1,0 +1,2447 @@
+{
+ "composite": false,
+ "current_state": [
+  {
+   "domain": "session",
+   "payload": {
+    "additional_laps": null,
+    "game_id": "f1_25",
+    "session_time_left_s": 3600.0,
+    "session_type": "race",
+    "session_uid": "4242",
+    "total_laps": 10,
+    "track_length_m": 5793.0,
+    "track_name": "Monza"
+   },
+   "seq": 10,
+   "session_id": 1,
+   "updated_at": 10.0
+  },
+  {
+   "domain": "standings",
+   "payload": {
+    "entries": [
+     {
+      "best_lap_ms": null,
+      "car_index": 0,
+      "current_lap": 4,
+      "driver_name": "Leclerc",
+      "gap_to_car_ahead_s": 0.0,
+      "gap_to_leader_s": 0.0,
+      "in_pits": false,
+      "lap_distance_m": 2200.0,
+      "last_lap_ms": 82400,
+      "pit_stops": 0,
+      "position": 1,
+      "sector": 1,
+      "tyre_compound": "soft"
+     },
+     {
+      "best_lap_ms": null,
+      "car_index": 1,
+      "current_lap": 4,
+      "driver_name": "Norris",
+      "gap_to_car_ahead_s": 1.6,
+      "gap_to_leader_s": 1.6,
+      "in_pits": false,
+      "lap_distance_m": 2050.0,
+      "last_lap_ms": 88000,
+      "pit_stops": 0,
+      "position": 2,
+      "sector": 2,
+      "tyre_compound": "soft"
+     },
+     {
+      "best_lap_ms": null,
+      "car_index": 2,
+      "current_lap": 4,
+      "driver_name": "Verstappen",
+      "gap_to_car_ahead_s": 1.5,
+      "gap_to_leader_s": 3.1,
+      "in_pits": false,
+      "lap_distance_m": 1900.0,
+      "last_lap_ms": 83100,
+      "pit_stops": 0,
+      "position": 3,
+      "sector": 1,
+      "tyre_compound": "medium"
+     }
+    ],
+    "player_car_index": 1
+   },
+   "seq": 10,
+   "session_id": 1,
+   "updated_at": 10.0
+  },
+  {
+   "domain": "own_car",
+   "payload": {
+    "abs_level": 0,
+    "best_lap_time_ms": null,
+    "brake_bias_pct": 56.0,
+    "current_lap": 4,
+    "current_lap_invalid": false,
+    "current_lap_time_ms": 0,
+    "drs_active": false,
+    "drs_allowed": true,
+    "engine_map": "standard",
+    "ers_deploy_mode": "medium",
+    "ers_deployed_this_lap_j": 0.0,
+    "ers_harvest_limit_per_lap_j": null,
+    "ers_harvested_mguh_j": 0.0,
+    "ers_harvested_mguk_j": 0.0,
+    "ers_max_deploy_per_lap_j": 4000000.0,
+    "ers_max_store_energy_j": 4000000.0,
+    "ers_store_energy_j": 2000000.0,
+    "gear": 7,
+    "in_pits": false,
+    "lap_distance_m": 2050.0,
+    "last_lap_invalid": null,
+    "last_lap_time_ms": 88000,
+    "mandatory_pit_done": null,
+    "overtake_active": null,
+    "overtake_available": null,
+    "pit_limiter": false,
+    "position": 2,
+    "regulations_2026": null,
+    "rpm": 11400,
+    "sector": 2,
+    "sector1_time_ms": 27500,
+    "sector2_time_ms": 30100,
+    "speed_kph": 288.0,
+    "tc_level": 1,
+    "wing_damage_fl_pct": 0.0,
+    "wing_damage_fr_pct": 0.0
+   },
+   "seq": 10,
+   "session_id": 1,
+   "updated_at": 10.0
+  },
+  {
+   "domain": "fuel",
+   "payload": {
+    "fuel_capacity_kg": 110.0,
+    "fuel_in_tank_kg": 8.0,
+    "fuel_margin_laps": -2.55,
+    "fuel_remaining_laps": 4.0961,
+    "virtual_energy_pct": null
+   },
+   "seq": 10,
+   "session_id": 1,
+   "updated_at": 10.0
+  },
+  {
+   "domain": "tyres",
+   "payload": {
+    "age_laps": 4,
+    "compound": "C5",
+    "fl": {
+     "brake_pad_mm": null,
+     "brake_temp_c": 400.0,
+     "inner_temp_c": 101.0,
+     "pressure_psi": 23.0,
+     "surface_temp_c": 96.0,
+     "wear_pct": 19.0
+    },
+    "fr": {
+     "brake_pad_mm": null,
+     "brake_temp_c": 400.0,
+     "inner_temp_c": 102.0,
+     "pressure_psi": 23.0,
+     "surface_temp_c": 97.0,
+     "wear_pct": 17.1
+    },
+    "rl": {
+     "brake_pad_mm": null,
+     "brake_temp_c": 350.0,
+     "inner_temp_c": 97.0,
+     "pressure_psi": 21.5,
+     "surface_temp_c": 92.0,
+     "wear_pct": 16.15
+    },
+    "rr": {
+     "brake_pad_mm": null,
+     "brake_temp_c": 350.0,
+     "inner_temp_c": 98.0,
+     "pressure_psi": 21.5,
+     "surface_temp_c": 93.0,
+     "wear_pct": 15.2
+    },
+    "visual_compound": "soft"
+   },
+   "seq": 10,
+   "session_id": 1,
+   "updated_at": 10.0
+  },
+  {
+   "domain": "weather",
+   "payload": {
+    "air_temp_c": 24.0,
+    "rain_pct": 5.0,
+    "track_grip": null,
+    "track_temp_c": 36.0,
+    "weather_condition": "light_cloud"
+   },
+   "seq": 10,
+   "session_id": 1,
+   "updated_at": 10.0
+  },
+  {
+   "domain": "flags",
+   "payload": {
+    "flag": "none",
+    "marshal_zones": [
+     {
+      "flag": "none",
+      "start_frac": 0.2
+     }
+    ],
+    "safety_car": "none",
+    "sector_flags": [
+     "none",
+     "none",
+     "none"
+    ]
+   },
+   "seq": 10,
+   "session_id": 1,
+   "updated_at": 10.0
+  }
+ ],
+ "events": [
+  {
+   "created_at": 3.0,
+   "dedupe_key": "lap_completed:1",
+   "game_time_s": 0.0,
+   "lap": 1,
+   "payload": {
+    "compound": "soft",
+    "delta_to_best_ms": 0,
+    "delta_to_prev_ms": null,
+    "fuel_used_kg": 2.1,
+    "is_personal_best": true,
+    "is_session_fastest": false,
+    "is_valid": true,
+    "lap_number": 1,
+    "lap_time": "1:22.500",
+    "lap_time_ms": 82500,
+    "position_delta": 0,
+    "position_end": 2,
+    "position_start": 2,
+    "sectors": {
+     "sector1": "27.500",
+     "sector1_ms": 27500,
+     "sector2": "30.100",
+     "sector2_ms": 30100,
+     "sector3": "24.900",
+     "sector3_ms": 24900
+    }
+   },
+   "priority": 3,
+   "session_id": 1,
+   "type": "lap_completed",
+   "valid_until": 33.0
+  },
+  {
+   "created_at": 4.0,
+   "dedupe_key": "flag:yellow:2",
+   "game_time_s": 0.0,
+   "lap": 2,
+   "payload": {
+    "flag": "yellow",
+    "sector": 1,
+    "sectors": [
+     1
+    ],
+    "zones": [
+     {
+      "end_pct": 100.0,
+      "flag": "yellow",
+      "sector": 1,
+      "start_pct": 20.0,
+      "zone_index": 1
+     }
+    ]
+   },
+   "priority": 2,
+   "session_id": 1,
+   "type": "yellow_flag",
+   "valid_until": 9.0
+  },
+  {
+   "created_at": 5.0,
+   "dedupe_key": "lap_completed:2",
+   "game_time_s": 0.0,
+   "lap": 2,
+   "payload": {
+    "compound": "soft",
+    "delta_to_best_ms": 0,
+    "delta_to_prev_ms": -300,
+    "fuel_used_kg": 2.1,
+    "is_personal_best": true,
+    "is_session_fastest": true,
+    "is_valid": true,
+    "lap_number": 2,
+    "lap_time": "1:22.200",
+    "lap_time_ms": 82200,
+    "position_delta": 0,
+    "position_end": 2,
+    "position_start": 2,
+    "sectors": {
+     "sector1": "27.500",
+     "sector1_ms": 27500,
+     "sector2": "30.100",
+     "sector2_ms": 30100,
+     "sector3": "24.600",
+     "sector3_ms": 24600
+    }
+   },
+   "priority": 3,
+   "session_id": 1,
+   "type": "lap_completed",
+   "valid_until": 35.0
+  },
+  {
+   "created_at": 6.0,
+   "dedupe_key": "pit_entry:1:3",
+   "game_time_s": 0.0,
+   "lap": 3,
+   "payload": {
+    "car_ahead": {
+     "driver_name": "Leclerc",
+     "gap_s": 1.6,
+     "position": 1
+    },
+    "car_behind": {
+     "driver_name": "Verstappen",
+     "gap_s": 1.5,
+     "position": 3
+    },
+    "fuel_margin_laps": 4.35,
+    "fuel_remaining_laps": 12.0,
+    "lap": 3,
+    "laps_remaining": 7,
+    "pit_stops": 0,
+    "position": 2,
+    "total_laps": 10,
+    "tyres": {
+     "age_laps": 3,
+     "compound": "soft",
+     "max_wear_pct": 12.5
+    }
+   },
+   "priority": 2,
+   "session_id": 1,
+   "type": "pit_entry",
+   "valid_until": 31.0
+  },
+  {
+   "created_at": 7.0,
+   "dedupe_key": "lap_completed:3",
+   "game_time_s": 0.0,
+   "lap": 3,
+   "payload": {
+    "compound": "soft",
+    "delta_to_best_ms": 7300,
+    "delta_to_prev_ms": 7300,
+    "fuel_used_kg": null,
+    "is_personal_best": false,
+    "is_session_fastest": false,
+    "is_valid": true,
+    "lap_number": 3,
+    "lap_time": "1:29.500",
+    "lap_time_ms": 89500,
+    "position_delta": 0,
+    "position_end": 2,
+    "position_start": 2,
+    "sectors": {
+     "sector1": "27.500",
+     "sector1_ms": 27500,
+     "sector2": "30.100",
+     "sector2_ms": 30100,
+     "sector3": "31.900",
+     "sector3_ms": 31900
+    }
+   },
+   "priority": 3,
+   "session_id": 1,
+   "type": "lap_completed",
+   "valid_until": 37.0
+  },
+  {
+   "created_at": 7.0,
+   "dedupe_key": "pit_exit:1:4",
+   "game_time_s": 0.0,
+   "lap": 4,
+   "payload": {
+    "car_ahead": {
+     "driver_name": "Leclerc",
+     "gap_s": 1.6,
+     "position": 1
+    },
+    "car_behind": {
+     "driver_name": "Verstappen",
+     "gap_s": 1.5,
+     "position": 3
+    },
+    "fuel_margin_laps": 5.25,
+    "fuel_remaining_laps": 11.9,
+    "lap": 4,
+    "laps_remaining": 6,
+    "pit_lane_duration_s": 1.0,
+    "pit_stops": 0,
+    "position": 2,
+    "position_before_pit": 2,
+    "position_delta": 0,
+    "previous_compound": "soft",
+    "total_laps": 10,
+    "tyre_changed": false,
+    "tyres": {
+     "age_laps": 4,
+     "compound": "soft",
+     "max_wear_pct": 14.0
+    }
+   },
+   "priority": 2,
+   "session_id": 1,
+   "type": "pit_exit",
+   "valid_until": 37.0
+  },
+  {
+   "created_at": 9.0,
+   "dedupe_key": "flag:green:4",
+   "game_time_s": 0.0,
+   "lap": 4,
+   "payload": {
+    "cleared": "yellow"
+   },
+   "priority": 2,
+   "session_id": 1,
+   "type": "green_flag",
+   "valid_until": 19.0
+  },
+  {
+   "created_at": 9.0,
+   "dedupe_key": "low_fuel:5.0",
+   "game_time_s": 0.0,
+   "lap": 4,
+   "payload": {
+    "fuel_in_tank_kg": 8.0,
+    "fuel_margin_laps": -2.55,
+    "fuel_remaining_laps": 4.1,
+    "threshold_laps": 5.0
+   },
+   "priority": 2,
+   "session_id": 1,
+   "type": "low_fuel",
+   "valid_until": 54.0
+  },
+  {
+   "created_at": 10.0,
+   "dedupe_key": "lap_completed:4",
+   "game_time_s": 0.0,
+   "lap": 4,
+   "payload": {
+    "compound": "soft",
+    "delta_to_best_ms": 5800,
+    "delta_to_prev_ms": -1500,
+    "fuel_used_kg": 17.9,
+    "is_final_lap": true,
+    "is_personal_best": false,
+    "is_session_fastest": false,
+    "is_valid": true,
+    "lap_number": 4,
+    "lap_time": "1:28.000",
+    "lap_time_ms": 88000,
+    "position_delta": 0,
+    "position_end": 2,
+    "position_start": 2,
+    "sectors": {
+     "sector1": "27.500",
+     "sector1_ms": 27500,
+     "sector2": "30.100",
+     "sector2_ms": 30100,
+     "sector3": "30.400",
+     "sector3_ms": 30400
+    }
+   },
+   "priority": 3,
+   "session_id": 1,
+   "type": "lap_completed",
+   "valid_until": 40.0
+  },
+  {
+   "created_at": 10.0,
+   "dedupe_key": "native:CHQF",
+   "game_time_s": 0.0,
+   "lap": 4,
+   "payload": {
+    "native_code": "CHQF",
+    "player_finished": true
+   },
+   "priority": 1,
+   "session_id": 1,
+   "type": "race_finished",
+   "valid_until": 70.0
+  }
+ ],
+ "game_id": "f1",
+ "laps": [
+  {
+   "completed_game_time_s": 0.0,
+   "compound": "soft",
+   "driver_car_index": 1,
+   "fuel_end_kg": 17.9,
+   "fuel_start_kg": 20.0,
+   "is_valid": 1,
+   "lap_number": 1,
+   "lap_time_ms": 82500,
+   "position_end": 2,
+   "position_start": 2,
+   "recorded_at": 3.0,
+   "sector1_ms": 27500,
+   "sector2_ms": 30100,
+   "sector3_ms": 24900,
+   "session_id": 1
+  },
+  {
+   "completed_game_time_s": 0.0,
+   "compound": "soft",
+   "driver_car_index": 1,
+   "fuel_end_kg": 15.8,
+   "fuel_start_kg": 17.9,
+   "is_valid": 1,
+   "lap_number": 2,
+   "lap_time_ms": 82200,
+   "position_end": 2,
+   "position_start": 2,
+   "recorded_at": 5.0,
+   "sector1_ms": 27500,
+   "sector2_ms": 30100,
+   "sector3_ms": 24600,
+   "session_id": 1
+  },
+  {
+   "completed_game_time_s": 0.0,
+   "compound": "soft",
+   "driver_car_index": 1,
+   "fuel_end_kg": 25.9,
+   "fuel_start_kg": 15.8,
+   "is_valid": 1,
+   "lap_number": 3,
+   "lap_time_ms": 89500,
+   "position_end": 2,
+   "position_start": 2,
+   "recorded_at": 7.0,
+   "sector1_ms": 27500,
+   "sector2_ms": 30100,
+   "sector3_ms": 31900,
+   "session_id": 1
+  },
+  {
+   "completed_game_time_s": 0.0,
+   "compound": "soft",
+   "driver_car_index": 1,
+   "fuel_end_kg": 8.0,
+   "fuel_start_kg": 25.9,
+   "is_valid": 1,
+   "lap_number": 4,
+   "lap_time_ms": 88000,
+   "position_end": 2,
+   "position_start": 2,
+   "recorded_at": 10.0,
+   "sector1_ms": 27500,
+   "sector2_ms": 30100,
+   "sector3_ms": 30400,
+   "session_id": 1
+  }
+ ],
+ "samples": {
+  "count": 10,
+  "first": {
+   "game_time_s": 0.0,
+   "lap_number": 1,
+   "payload": {
+    "flags": {
+     "flag": "none",
+     "marshal_zones": [
+      {
+       "flag": "none",
+       "start_frac": 0.2
+      }
+     ],
+     "safety_car": "none",
+     "sector_flags": [
+      "none",
+      "none",
+      "none"
+     ]
+    },
+    "fuel": {
+     "fuel_capacity_kg": 110.0,
+     "fuel_in_tank_kg": 20.0,
+     "fuel_margin_laps": 0.5,
+     "fuel_remaining_laps": 10.1461,
+     "virtual_energy_pct": null
+    },
+    "own_car": {
+     "abs_level": 0,
+     "best_lap_time_ms": null,
+     "brake_bias_pct": 56.0,
+     "current_lap": 1,
+     "current_lap_invalid": false,
+     "current_lap_time_ms": 0,
+     "drs_active": false,
+     "drs_allowed": true,
+     "engine_map": "standard",
+     "ers_deploy_mode": "medium",
+     "ers_deployed_this_lap_j": 0.0,
+     "ers_harvest_limit_per_lap_j": null,
+     "ers_harvested_mguh_j": 0.0,
+     "ers_harvested_mguk_j": 0.0,
+     "ers_max_deploy_per_lap_j": 4000000.0,
+     "ers_max_store_energy_j": 4000000.0,
+     "ers_store_energy_j": 2000000.0,
+     "gear": 7,
+     "in_pits": false,
+     "lap_distance_m": 2050.0,
+     "last_lap_invalid": null,
+     "last_lap_time_ms": null,
+     "mandatory_pit_done": null,
+     "overtake_active": null,
+     "overtake_available": null,
+     "pit_limiter": false,
+     "position": 2,
+     "regulations_2026": null,
+     "rpm": 11400,
+     "sector": 2,
+     "sector1_time_ms": 27500,
+     "sector2_time_ms": 30100,
+     "speed_kph": 288.0,
+     "tc_level": 1,
+     "wing_damage_fl_pct": 0.0,
+     "wing_damage_fr_pct": 0.0
+    },
+    "tyres": {
+     "age_laps": 1,
+     "compound": "C5",
+     "fl": {
+      "brake_pad_mm": null,
+      "brake_temp_c": 400.0,
+      "inner_temp_c": 101.0,
+      "pressure_psi": 23.0,
+      "surface_temp_c": 96.0,
+      "wear_pct": 4.0
+     },
+     "fr": {
+      "brake_pad_mm": null,
+      "brake_temp_c": 400.0,
+      "inner_temp_c": 102.0,
+      "pressure_psi": 23.0,
+      "surface_temp_c": 97.0,
+      "wear_pct": 3.6
+     },
+     "rl": {
+      "brake_pad_mm": null,
+      "brake_temp_c": 350.0,
+      "inner_temp_c": 97.0,
+      "pressure_psi": 21.5,
+      "surface_temp_c": 92.0,
+      "wear_pct": 3.4
+     },
+     "rr": {
+      "brake_pad_mm": null,
+      "brake_temp_c": 350.0,
+      "inner_temp_c": 98.0,
+      "pressure_psi": 21.5,
+      "surface_temp_c": 93.0,
+      "wear_pct": 3.2
+     },
+     "visual_compound": "soft"
+    },
+    "weather": {
+     "air_temp_c": 24.0,
+     "rain_pct": 5.0,
+     "track_grip": null,
+     "track_temp_c": 36.0,
+     "weather_condition": "light_cloud"
+    }
+   },
+   "recorded_at": 1.0,
+   "sector": 2,
+   "session_id": 1
+  },
+  "last": {
+   "game_time_s": 0.0,
+   "lap_number": 4,
+   "payload": {
+    "flags": {
+     "flag": "none",
+     "marshal_zones": [
+      {
+       "flag": "none",
+       "start_frac": 0.2
+      }
+     ],
+     "safety_car": "none",
+     "sector_flags": [
+      "none",
+      "none",
+      "none"
+     ]
+    },
+    "fuel": {
+     "fuel_capacity_kg": 110.0,
+     "fuel_in_tank_kg": 8.0,
+     "fuel_margin_laps": -2.55,
+     "fuel_remaining_laps": 4.0961,
+     "virtual_energy_pct": null
+    },
+    "own_car": {
+     "abs_level": 0,
+     "best_lap_time_ms": null,
+     "brake_bias_pct": 56.0,
+     "current_lap": 4,
+     "current_lap_invalid": false,
+     "current_lap_time_ms": 0,
+     "drs_active": false,
+     "drs_allowed": true,
+     "engine_map": "standard",
+     "ers_deploy_mode": "medium",
+     "ers_deployed_this_lap_j": 0.0,
+     "ers_harvest_limit_per_lap_j": null,
+     "ers_harvested_mguh_j": 0.0,
+     "ers_harvested_mguk_j": 0.0,
+     "ers_max_deploy_per_lap_j": 4000000.0,
+     "ers_max_store_energy_j": 4000000.0,
+     "ers_store_energy_j": 2000000.0,
+     "gear": 7,
+     "in_pits": false,
+     "lap_distance_m": 2050.0,
+     "last_lap_invalid": null,
+     "last_lap_time_ms": 88000,
+     "mandatory_pit_done": null,
+     "overtake_active": null,
+     "overtake_available": null,
+     "pit_limiter": false,
+     "position": 2,
+     "regulations_2026": null,
+     "rpm": 11400,
+     "sector": 2,
+     "sector1_time_ms": 27500,
+     "sector2_time_ms": 30100,
+     "speed_kph": 288.0,
+     "tc_level": 1,
+     "wing_damage_fl_pct": 0.0,
+     "wing_damage_fr_pct": 0.0
+    },
+    "tyres": {
+     "age_laps": 4,
+     "compound": "C5",
+     "fl": {
+      "brake_pad_mm": null,
+      "brake_temp_c": 400.0,
+      "inner_temp_c": 101.0,
+      "pressure_psi": 23.0,
+      "surface_temp_c": 96.0,
+      "wear_pct": 19.0
+     },
+     "fr": {
+      "brake_pad_mm": null,
+      "brake_temp_c": 400.0,
+      "inner_temp_c": 102.0,
+      "pressure_psi": 23.0,
+      "surface_temp_c": 97.0,
+      "wear_pct": 17.1
+     },
+     "rl": {
+      "brake_pad_mm": null,
+      "brake_temp_c": 350.0,
+      "inner_temp_c": 97.0,
+      "pressure_psi": 21.5,
+      "surface_temp_c": 92.0,
+      "wear_pct": 16.15
+     },
+     "rr": {
+      "brake_pad_mm": null,
+      "brake_temp_c": 350.0,
+      "inner_temp_c": 98.0,
+      "pressure_psi": 21.5,
+      "surface_temp_c": 93.0,
+      "wear_pct": 15.2
+     },
+     "visual_compound": "soft"
+    },
+    "weather": {
+     "air_temp_c": 24.0,
+     "rain_pct": 5.0,
+     "track_grip": null,
+     "track_temp_c": 36.0,
+     "weather_condition": "light_cloud"
+    }
+   },
+   "recorded_at": 10.0,
+   "sector": 2,
+   "session_id": 1
+  },
+  "sha256": "27a25e00b1ad4060f15b92204687d26dc6161b91fa4bfa2a25b6be924d9547c4"
+ },
+ "sessions": [
+  {
+   "capabilities": {
+    "flags.flag": "native",
+    "flags.marshal_zones": "native",
+    "flags.safety_car": "native",
+    "flags.sector_flags": "native",
+    "fuel.fuel_capacity_kg": "native",
+    "fuel.fuel_in_tank_kg": "native",
+    "fuel.fuel_margin_laps": "native",
+    "fuel.fuel_remaining_laps": "native",
+    "fuel.virtual_energy_pct": "unavailable",
+    "own_car.abs_level": "native",
+    "own_car.best_lap_time_ms": "unavailable",
+    "own_car.brake_bias_pct": "native",
+    "own_car.current_lap": "native",
+    "own_car.current_lap_invalid": "native",
+    "own_car.current_lap_time_ms": "native",
+    "own_car.drs_active": "native",
+    "own_car.drs_allowed": "native",
+    "own_car.engine_map": "native",
+    "own_car.ers_deploy_mode": "native",
+    "own_car.ers_deployed_this_lap_j": "native",
+    "own_car.ers_harvested_mguh_j": "native",
+    "own_car.ers_harvested_mguk_j": "native",
+    "own_car.ers_max_deploy_per_lap_j": "native",
+    "own_car.ers_max_store_energy_j": "native",
+    "own_car.ers_store_energy_j": "native",
+    "own_car.gear": "native",
+    "own_car.in_pits": "native",
+    "own_car.lap_distance_m": "native",
+    "own_car.last_lap_invalid": "unavailable",
+    "own_car.last_lap_time_ms": "native",
+    "own_car.mandatory_pit_done": "unavailable",
+    "own_car.pit_limiter": "native",
+    "own_car.position": "native",
+    "own_car.rpm": "native",
+    "own_car.sector": "native",
+    "own_car.sector1_time_ms": "native",
+    "own_car.sector2_time_ms": "native",
+    "own_car.speed_kph": "native",
+    "own_car.tc_level": "native",
+    "own_car.wing_damage_fl_pct": "native",
+    "own_car.wing_damage_fr_pct": "native",
+    "session.additional_laps": "unavailable",
+    "session.game_id": "native",
+    "session.session_time_left_s": "native",
+    "session.session_type": "native",
+    "session.session_uid": "native",
+    "session.total_laps": "native",
+    "session.track_length_m": "native",
+    "session.track_name": "native",
+    "standings.entries": "native",
+    "standings.player_car_index": "native",
+    "tyres.age_laps": "native",
+    "tyres.compound": "native",
+    "tyres.fl.brake_pad_mm": "unavailable",
+    "tyres.fl.brake_temp_c": "native",
+    "tyres.fl.inner_temp_c": "native",
+    "tyres.fl.pressure_psi": "native",
+    "tyres.fl.surface_temp_c": "native",
+    "tyres.fl.wear_pct": "native",
+    "tyres.fr.brake_pad_mm": "unavailable",
+    "tyres.fr.brake_temp_c": "native",
+    "tyres.fr.inner_temp_c": "native",
+    "tyres.fr.pressure_psi": "native",
+    "tyres.fr.surface_temp_c": "native",
+    "tyres.fr.wear_pct": "native",
+    "tyres.rl.brake_pad_mm": "unavailable",
+    "tyres.rl.brake_temp_c": "native",
+    "tyres.rl.inner_temp_c": "native",
+    "tyres.rl.pressure_psi": "native",
+    "tyres.rl.surface_temp_c": "native",
+    "tyres.rl.wear_pct": "native",
+    "tyres.rr.brake_pad_mm": "unavailable",
+    "tyres.rr.brake_temp_c": "native",
+    "tyres.rr.inner_temp_c": "native",
+    "tyres.rr.pressure_psi": "native",
+    "tyres.rr.surface_temp_c": "native",
+    "tyres.rr.wear_pct": "native",
+    "tyres.visual_compound": "native",
+    "weather.air_temp_c": "native",
+    "weather.rain_pct": "native",
+    "weather.track_grip": "unavailable",
+    "weather.track_temp_c": "native",
+    "weather.weather_condition": "native"
+   },
+   "ended_at": null,
+   "game_id": "f1_25",
+   "session_type": "race",
+   "session_uid": "4242",
+   "started_at": 1.0,
+   "track": "Monza"
+  }
+ ],
+ "tools": {
+  "get_capabilities": {
+   "available": true,
+   "data": {
+    "available_tools": [
+     "get_race_summary",
+     "get_tyre_status",
+     "get_fuel_status",
+     "get_ers_status",
+     "get_leaderboard",
+     "get_gap_to",
+     "get_track_map",
+     "get_lap_times",
+     "get_capabilities",
+     "get_recent_events",
+     "get_event_types",
+     "subscribe",
+     "unsubscribe",
+     "mute_for"
+    ],
+    "counts": {
+     "derived": 0,
+     "native": 73,
+     "unavailable": 10
+    },
+    "fields": {
+     "derived": {},
+     "native": {
+      "flags": [
+       "flags.flag",
+       "flags.marshal_zones",
+       "flags.safety_car",
+       "flags.sector_flags"
+      ],
+      "fuel": [
+       "fuel.fuel_capacity_kg",
+       "fuel.fuel_in_tank_kg",
+       "fuel.fuel_margin_laps",
+       "fuel.fuel_remaining_laps"
+      ],
+      "own_car": [
+       "own_car.abs_level",
+       "own_car.brake_bias_pct",
+       "own_car.current_lap",
+       "own_car.current_lap_invalid",
+       "own_car.current_lap_time_ms",
+       "own_car.drs_active",
+       "own_car.drs_allowed",
+       "own_car.engine_map",
+       "own_car.ers_deploy_mode",
+       "own_car.ers_deployed_this_lap_j",
+       "own_car.ers_harvested_mguh_j",
+       "own_car.ers_harvested_mguk_j",
+       "own_car.ers_max_deploy_per_lap_j",
+       "own_car.ers_max_store_energy_j",
+       "own_car.ers_store_energy_j",
+       "own_car.gear",
+       "own_car.in_pits",
+       "own_car.lap_distance_m",
+       "own_car.last_lap_time_ms",
+       "own_car.pit_limiter",
+       "own_car.position",
+       "own_car.rpm",
+       "own_car.sector",
+       "own_car.sector1_time_ms",
+       "own_car.sector2_time_ms",
+       "own_car.speed_kph",
+       "own_car.tc_level",
+       "own_car.wing_damage_fl_pct",
+       "own_car.wing_damage_fr_pct"
+      ],
+      "session": [
+       "session.game_id",
+       "session.session_time_left_s",
+       "session.session_type",
+       "session.session_uid",
+       "session.total_laps",
+       "session.track_length_m",
+       "session.track_name"
+      ],
+      "standings": [
+       "standings.entries",
+       "standings.player_car_index"
+      ],
+      "tyres": [
+       "tyres.age_laps",
+       "tyres.compound",
+       "tyres.fl.brake_temp_c",
+       "tyres.fl.inner_temp_c",
+       "tyres.fl.pressure_psi",
+       "tyres.fl.surface_temp_c",
+       "tyres.fl.wear_pct",
+       "tyres.fr.brake_temp_c",
+       "tyres.fr.inner_temp_c",
+       "tyres.fr.pressure_psi",
+       "tyres.fr.surface_temp_c",
+       "tyres.fr.wear_pct",
+       "tyres.rl.brake_temp_c",
+       "tyres.rl.inner_temp_c",
+       "tyres.rl.pressure_psi",
+       "tyres.rl.surface_temp_c",
+       "tyres.rl.wear_pct",
+       "tyres.rr.brake_temp_c",
+       "tyres.rr.inner_temp_c",
+       "tyres.rr.pressure_psi",
+       "tyres.rr.surface_temp_c",
+       "tyres.rr.wear_pct",
+       "tyres.visual_compound"
+      ],
+      "weather": [
+       "weather.air_temp_c",
+       "weather.rain_pct",
+       "weather.track_temp_c",
+       "weather.weather_condition"
+      ]
+     },
+     "unavailable": {
+      "fuel": [
+       "fuel.virtual_energy_pct"
+      ],
+      "own_car": [
+       "own_car.best_lap_time_ms",
+       "own_car.last_lap_invalid",
+       "own_car.mandatory_pit_done"
+      ],
+      "session": [
+       "session.additional_laps"
+      ],
+      "tyres": [
+       "tyres.fl.brake_pad_mm",
+       "tyres.fr.brake_pad_mm",
+       "tyres.rl.brake_pad_mm",
+       "tyres.rr.brake_pad_mm"
+      ],
+      "weather": [
+       "weather.track_grip"
+      ]
+     }
+    },
+    "game_id": "f1_25",
+    "session_id": 1,
+    "session_type": "race",
+    "supported_event_types": [
+     "red_flag",
+     "race_finished",
+     "telemetry_lost",
+     "yellow_flag",
+     "green_flag",
+     "blue_flag",
+     "last_lap",
+     "black_flag",
+     "orange_flag",
+     "safety_car",
+     "low_fuel",
+     "tyre_wear_warning",
+     "car_damage",
+     "weather_change",
+     "penalty_issued",
+     "penalty_served",
+     "drs_state_changed",
+     "flashback",
+     "lap_completed",
+     "position_changed",
+     "pit_entry",
+     "pit_exit"
+    ],
+    "telemetry": {
+     "data_age_s": 0.0,
+     "heartbeat_age_s": 0.0,
+     "heartbeat_status": "running",
+     "telemetry_stale": false
+    },
+    "track_name": "Monza"
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_ers_status": {
+   "available": true,
+   "data": {
+    "deploy_mode": "medium",
+    "deploy_remaining_this_lap_mj": 4.0,
+    "deploy_remaining_this_lap_pct": 100.0,
+    "deployed_this_lap_mj": 0.0,
+    "harvested_mguh_mj": 0.0,
+    "harvested_mguk_mj": 0.0,
+    "harvested_total_mj": 0.0,
+    "lap": 4,
+    "max_deploy_per_lap_mj": 4.0,
+    "max_store_energy_mj": 4.0,
+    "session_id": 1,
+    "store_energy_mj": 2.0,
+    "store_pct": 50.0,
+    "telemetry": {
+     "data_age_s": 0.0,
+     "heartbeat_age_s": 0.0,
+     "heartbeat_status": "running",
+     "telemetry_stale": false
+    }
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_event_types": {
+   "available": true,
+   "data": {
+    "count": 22,
+    "event_types": [
+     {
+      "critical": true,
+      "currently_muted": false,
+      "description": "Session halted under red flag.",
+      "event_type": "red_flag",
+      "mandatory": true,
+      "mutable": false,
+      "muted_until_lap": null,
+      "priority": 1,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": true,
+      "currently_muted": false,
+      "description": "Chequered flag shown and session completed.",
+      "event_type": "race_finished",
+      "mandatory": true,
+      "mutable": false,
+      "muted_until_lap": null,
+      "priority": 1,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": true,
+      "currently_muted": false,
+      "description": "Sampler heartbeat went stale or telemetry stream stopped.",
+      "event_type": "telemetry_lost",
+      "mandatory": true,
+      "mutable": false,
+      "muted_until_lap": null,
+      "priority": 1,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": true,
+      "currently_muted": false,
+      "description": "Track or sector yellow flag hazard.",
+      "event_type": "yellow_flag",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 2,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": false,
+      "currently_muted": false,
+      "description": "Track returned to green flag conditions.",
+      "event_type": "green_flag",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 2,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": false,
+      "currently_muted": false,
+      "description": "Blue flag shown to the player: faster car approaching to lap you, let it by.",
+      "event_type": "blue_flag",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 2,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": false,
+      "currently_muted": false,
+      "description": "White flag: the player has started the final lap.",
+      "event_type": "last_lap",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 2,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": true,
+      "currently_muted": false,
+      "description": "Black flag: player disqualified or called to the pits.",
+      "event_type": "black_flag",
+      "mandatory": true,
+      "mutable": false,
+      "muted_until_lap": null,
+      "priority": 1,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": true,
+      "currently_muted": false,
+      "description": "Black-and-orange (meatball) flag: mechanical problem, pit to repair.",
+      "event_type": "orange_flag",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 1,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": true,
+      "currently_muted": false,
+      "description": "Safety car or virtual safety car deployed or ending.",
+      "event_type": "safety_car",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 2,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": true,
+      "currently_muted": false,
+      "description": "Remaining fuel crossed a preset low-lap threshold.",
+      "event_type": "low_fuel",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 2,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": false,
+      "currently_muted": false,
+      "description": "Tyre wear crossed a critical threshold or rapid drop detected.",
+      "event_type": "tyre_wear_warning",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 3,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": true,
+      "currently_muted": false,
+      "description": "New aerodynamic or mechanical damage detected on player car.",
+      "event_type": "car_damage",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 2,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": false,
+      "currently_muted": false,
+      "description": "Significant change in rain or track conditions.",
+      "event_type": "weather_change",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 3,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": false,
+      "currently_muted": false,
+      "description": "Time or track-limits penalty issued to player car.",
+      "event_type": "penalty_issued",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 2,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": false,
+      "currently_muted": false,
+      "description": "Player served a drive-through or stop-and-go penalty.",
+      "event_type": "penalty_served",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 2,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": false,
+      "currently_muted": false,
+      "description": "DRS enabled or disabled by race control.",
+      "event_type": "drs_state_changed",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 3,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": false,
+      "currently_muted": false,
+      "description": "Simulation timeline rewound via flashback.",
+      "event_type": "flashback",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 3,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": false,
+      "currently_muted": false,
+      "description": "Player completed a lap with lap time, optional sectors, and position change.",
+      "event_type": "lap_completed",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 3,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": false,
+      "currently_muted": false,
+      "description": "Player race or qualifying leaderboard position changed.",
+      "event_type": "position_changed",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 3,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": false,
+      "currently_muted": false,
+      "description": "Player entered the pit lane.",
+      "event_type": "pit_entry",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 2,
+      "subscribed": true,
+      "supported": true
+     },
+     {
+      "critical": false,
+      "currently_muted": false,
+      "description": "Player exited the pit lane with updated tyres, position, and strategy context.",
+      "event_type": "pit_exit",
+      "mandatory": false,
+      "mutable": true,
+      "muted_until_lap": null,
+      "priority": 2,
+      "subscribed": true,
+      "supported": true
+     }
+    ]
+   },
+   "data_age": null,
+   "reason": null
+  },
+  "get_fuel_status": {
+   "available": true,
+   "data": {
+    "burn_per_lap_kg": 10.0,
+    "burn_per_lap_provenance": "derived",
+    "burn_sample_laps": 2,
+    "burn_source": "completed_laps",
+    "derived_remaining_laps": 0.8,
+    "fuel_capacity_kg": 110.0,
+    "fuel_in_tank_kg": 8.0,
+    "fuel_needed_to_finish_kg": 25.5,
+    "fuel_remaining_laps": 4.1,
+    "fuel_saving_needed": true,
+    "lap": 4,
+    "margin_laps": -2.55,
+    "margin_laps_provenance": "native",
+    "pit_needed_for_fuel": false,
+    "race_laps_remaining": 6.65,
+    "race_laps_remaining_source": "lap_count",
+    "refueling_allowed": false,
+    "remaining_laps_provenance": "native",
+    "remaining_laps_reason": null,
+    "session_id": 1,
+    "telemetry": {
+     "data_age_s": 0.0,
+     "heartbeat_age_s": 0.0,
+     "heartbeat_status": "running",
+     "telemetry_stale": false
+    },
+    "units": {
+     "burn_rate": "kg/lap",
+     "mass": "kg",
+     "range": "laps"
+    }
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_gap_to({\"target\": \"ahead\"})": {
+   "available": true,
+   "data": {
+    "direction": "ahead",
+    "gap_provenance": "native",
+    "gap_s": 1.6,
+    "laps_delta": 0,
+    "pace_delta_last_lap_s": 5.6,
+    "pace_trend": "slower",
+    "player": {
+     "car_index": 1,
+     "current_lap": 4,
+     "driver_name": "Norris",
+     "last_lap_ms": 88000,
+     "position": 2,
+     "tyre_compound": "soft"
+    },
+    "session_id": 1,
+    "target": {
+     "car_index": 0,
+     "current_lap": 4,
+     "driver_name": "Leclerc",
+     "in_pits": false,
+     "last_lap_ms": 82400,
+     "position": 1,
+     "tyre_compound": "soft"
+    },
+    "telemetry": {
+     "data_age_s": 0.0,
+     "heartbeat_age_s": 0.0,
+     "heartbeat_status": "running",
+     "telemetry_stale": false
+    },
+    "units": {
+     "gap": "s",
+     "pace_delta": "s"
+    }
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_gap_to({\"target\": \"behind\"})": {
+   "available": true,
+   "data": {
+    "direction": "behind",
+    "gap_provenance": "native",
+    "gap_s": 1.5,
+    "laps_delta": 0,
+    "pace_delta_last_lap_s": 4.9,
+    "pace_trend": "slower",
+    "player": {
+     "car_index": 1,
+     "current_lap": 4,
+     "driver_name": "Norris",
+     "last_lap_ms": 88000,
+     "position": 2,
+     "tyre_compound": "soft"
+    },
+    "session_id": 1,
+    "target": {
+     "car_index": 2,
+     "current_lap": 4,
+     "driver_name": "Verstappen",
+     "in_pits": false,
+     "last_lap_ms": 83100,
+     "position": 3,
+     "tyre_compound": "medium"
+    },
+    "telemetry": {
+     "data_age_s": 0.0,
+     "heartbeat_age_s": 0.0,
+     "heartbeat_status": "running",
+     "telemetry_stale": false
+    },
+    "units": {
+     "gap": "s",
+     "pace_delta": "s"
+    }
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_gap_to({\"target\": \"leader\"})": {
+   "available": true,
+   "data": {
+    "direction": "ahead",
+    "gap_provenance": "native",
+    "gap_s": 1.6,
+    "laps_delta": 0,
+    "pace_delta_last_lap_s": 5.6,
+    "pace_trend": "slower",
+    "player": {
+     "car_index": 1,
+     "current_lap": 4,
+     "driver_name": "Norris",
+     "last_lap_ms": 88000,
+     "position": 2,
+     "tyre_compound": "soft"
+    },
+    "session_id": 1,
+    "target": {
+     "car_index": 0,
+     "current_lap": 4,
+     "driver_name": "Leclerc",
+     "in_pits": false,
+     "last_lap_ms": 82400,
+     "position": 1,
+     "tyre_compound": "soft"
+    },
+    "telemetry": {
+     "data_age_s": 0.0,
+     "heartbeat_age_s": 0.0,
+     "heartbeat_status": "running",
+     "telemetry_stale": false
+    },
+    "units": {
+     "gap": "s",
+     "pace_delta": "s"
+    }
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_lap_times": {
+   "available": true,
+   "data": {
+    "best_lap_number": 2,
+    "best_lap_time": "1:22.200",
+    "best_lap_time_ms": 82200,
+    "completed_laps": 4,
+    "laps": [
+     {
+      "compound": "soft",
+      "delta_to_best_ms": 300,
+      "delta_to_prev_ms": null,
+      "fuel_used_kg": 2.1,
+      "is_personal_best": false,
+      "is_valid": true,
+      "lap_number": 1,
+      "lap_time": "1:22.500",
+      "lap_time_ms": 82500,
+      "position_delta": 0,
+      "position_end": 2,
+      "position_start": 2,
+      "sectors": {
+       "sector1": "27.500",
+       "sector1_ms": 27500,
+       "sector2": "30.100",
+       "sector2_ms": 30100,
+       "sector3": "24.900",
+       "sector3_ms": 24900
+      }
+     },
+     {
+      "compound": "soft",
+      "delta_to_best_ms": 0,
+      "delta_to_prev_ms": -300,
+      "fuel_used_kg": 2.1,
+      "is_personal_best": true,
+      "is_valid": true,
+      "lap_number": 2,
+      "lap_time": "1:22.200",
+      "lap_time_ms": 82200,
+      "position_delta": 0,
+      "position_end": 2,
+      "position_start": 2,
+      "sectors": {
+       "sector1": "27.500",
+       "sector1_ms": 27500,
+       "sector2": "30.100",
+       "sector2_ms": 30100,
+       "sector3": "24.600",
+       "sector3_ms": 24600
+      }
+     },
+     {
+      "compound": "soft",
+      "delta_to_best_ms": 7300,
+      "delta_to_prev_ms": 7300,
+      "fuel_used_kg": null,
+      "is_personal_best": false,
+      "is_valid": true,
+      "lap_number": 3,
+      "lap_time": "1:29.500",
+      "lap_time_ms": 89500,
+      "position_delta": 0,
+      "position_end": 2,
+      "position_start": 2,
+      "sectors": {
+       "sector1": "27.500",
+       "sector1_ms": 27500,
+       "sector2": "30.100",
+       "sector2_ms": 30100,
+       "sector3": "31.900",
+       "sector3_ms": 31900
+      }
+     },
+     {
+      "compound": "soft",
+      "delta_to_best_ms": 5800,
+      "delta_to_prev_ms": -1500,
+      "fuel_used_kg": 17.9,
+      "is_personal_best": false,
+      "is_valid": true,
+      "lap_number": 4,
+      "lap_time": "1:28.000",
+      "lap_time_ms": 88000,
+      "position_delta": 0,
+      "position_end": 2,
+      "position_start": 2,
+      "sectors": {
+       "sector1": "27.500",
+       "sector1_ms": 27500,
+       "sector2": "30.100",
+       "sector2_ms": 30100,
+       "sector3": "30.400",
+       "sector3_ms": 30400
+      }
+     }
+    ],
+    "session_id": 1,
+    "telemetry": {
+     "data_age_s": 0.0,
+     "heartbeat_age_s": 0.0,
+     "heartbeat_status": "running",
+     "telemetry_stale": false
+    },
+    "valid_laps": 4
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_leaderboard": {
+   "available": true,
+   "data": {
+    "entries": [
+     {
+      "best_lap_ms": null,
+      "car_index": 0,
+      "current_lap": 4,
+      "driver_name": "Leclerc",
+      "gap_to_car_ahead_provenance": "native",
+      "gap_to_car_ahead_s": 0.0,
+      "gap_to_leader_provenance": "native",
+      "gap_to_leader_s": 0.0,
+      "in_pits": false,
+      "is_player": false,
+      "last_lap_ms": 82400,
+      "pit_stops": 0,
+      "position": 1,
+      "tyre_compound": "soft"
+     },
+     {
+      "best_lap_ms": null,
+      "car_index": 1,
+      "current_lap": 4,
+      "driver_name": "Norris",
+      "gap_to_car_ahead_provenance": "native",
+      "gap_to_car_ahead_s": 1.6,
+      "gap_to_leader_provenance": "native",
+      "gap_to_leader_s": 1.6,
+      "in_pits": false,
+      "is_player": true,
+      "last_lap_ms": 88000,
+      "pit_stops": 0,
+      "position": 2,
+      "tyre_compound": "soft"
+     },
+     {
+      "best_lap_ms": null,
+      "car_index": 2,
+      "current_lap": 4,
+      "driver_name": "Verstappen",
+      "gap_to_car_ahead_provenance": "native",
+      "gap_to_car_ahead_s": 1.5,
+      "gap_to_leader_provenance": "native",
+      "gap_to_leader_s": 3.1,
+      "in_pits": false,
+      "is_player": false,
+      "last_lap_ms": 83100,
+      "pit_stops": 0,
+      "position": 3,
+      "tyre_compound": "medium"
+     }
+    ],
+    "player_position": 2,
+    "session_id": 1,
+    "telemetry": {
+     "data_age_s": 0.0,
+     "heartbeat_age_s": 0.0,
+     "heartbeat_status": "running",
+     "telemetry_stale": false
+    },
+    "total_cars": 3,
+    "units": {
+     "gap": "s",
+     "lap_time": "ms"
+    }
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_race_summary": {
+   "available": true,
+   "data": {
+    "car_settings": {
+     "abs_level": 0,
+     "brake_bias_pct": 56.0,
+     "engine_map": "standard",
+     "tc_level": 1
+    },
+    "conditions": {
+     "air_temp_c": 24.0,
+     "flag": "none",
+     "rain_pct": 5.0,
+     "safety_car": "none",
+     "track_grip": null,
+     "track_temp_c": 36.0,
+     "weather_condition": "light_cloud"
+    },
+    "ers": {
+     "available": true,
+     "deploy_mode": "medium",
+     "store_pct": 50.0
+    },
+    "fuel": {
+     "available": true,
+     "burn_per_lap_kg": 10.0,
+     "fuel_in_tank_kg": 8.0,
+     "fuel_remaining_laps": 4.1,
+     "fuel_saving_needed": true,
+     "margin_laps": -2.55,
+     "pit_needed_for_fuel": false,
+     "refueling_allowed": false,
+     "remaining_laps_provenance": "native"
+    },
+    "position_and_gaps": {
+     "available": true,
+     "car_ahead": {
+      "car_index": 0,
+      "current_lap": 4,
+      "driver_name": "Leclerc",
+      "in_pits": false,
+      "last_lap_ms": 82400,
+      "position": 1,
+      "tyre_compound": "soft"
+     },
+     "car_behind": {
+      "car_index": 2,
+      "current_lap": 4,
+      "driver_name": "Verstappen",
+      "in_pits": false,
+      "last_lap_ms": 83100,
+      "position": 3,
+      "tyre_compound": "medium"
+     },
+     "gap_ahead_s": 1.6,
+     "gap_behind_s": 1.5,
+     "gap_to_leader_s": 1.6,
+     "position": 2
+    },
+    "recent_events": [
+     {
+      "age_s": 3.0,
+      "created_at": 7.0,
+      "critical": false,
+      "expired": false,
+      "id": 6,
+      "lap": 4,
+      "payload": {
+       "car_ahead": {
+        "driver_name": "Leclerc",
+        "gap_s": 1.6,
+        "position": 1
+       },
+       "car_behind": {
+        "driver_name": "Verstappen",
+        "gap_s": 1.5,
+        "position": 3
+       },
+       "fuel_margin_laps": 5.25,
+       "fuel_remaining_laps": 11.9,
+       "lap": 4,
+       "laps_remaining": 6,
+       "pit_lane_duration_s": 1.0,
+       "pit_stops": 0,
+       "position": 2,
+       "position_before_pit": 2,
+       "position_delta": 0,
+       "previous_compound": "soft",
+       "total_laps": 10,
+       "tyre_changed": false,
+       "tyres": {
+        "age_laps": 4,
+        "compound": "soft",
+        "max_wear_pct": 14.0
+       }
+      },
+      "priority": 2,
+      "type": "pit_exit"
+     },
+     {
+      "age_s": 1.0,
+      "created_at": 9.0,
+      "critical": false,
+      "expired": false,
+      "id": 7,
+      "lap": 4,
+      "payload": {
+       "cleared": "yellow"
+      },
+      "priority": 2,
+      "type": "green_flag"
+     },
+     {
+      "age_s": 1.0,
+      "created_at": 9.0,
+      "critical": true,
+      "expired": false,
+      "id": 8,
+      "lap": 4,
+      "payload": {
+       "fuel_in_tank_kg": 8.0,
+       "fuel_margin_laps": -2.55,
+       "fuel_remaining_laps": 4.1,
+       "threshold_laps": 5.0
+      },
+      "priority": 2,
+      "type": "low_fuel"
+     },
+     {
+      "age_s": 0.0,
+      "created_at": 10.0,
+      "critical": false,
+      "expired": false,
+      "id": 9,
+      "lap": 4,
+      "payload": {
+       "compound": "soft",
+       "delta_to_best_ms": 5800,
+       "delta_to_prev_ms": -1500,
+       "fuel_used_kg": 17.9,
+       "is_final_lap": true,
+       "is_personal_best": false,
+       "is_session_fastest": false,
+       "is_valid": true,
+       "lap_number": 4,
+       "lap_time": "1:28.000",
+       "lap_time_ms": 88000,
+       "position_delta": 0,
+       "position_end": 2,
+       "position_start": 2,
+       "sectors": {
+        "sector1": "27.500",
+        "sector1_ms": 27500,
+        "sector2": "30.100",
+        "sector2_ms": 30100,
+        "sector3": "30.400",
+        "sector3_ms": 30400
+       }
+      },
+      "priority": 3,
+      "type": "lap_completed"
+     },
+     {
+      "age_s": 0.0,
+      "created_at": 10.0,
+      "critical": true,
+      "expired": false,
+      "id": 10,
+      "lap": 4,
+      "payload": {
+       "native_code": "CHQF",
+       "player_finished": true
+      },
+      "priority": 1,
+      "type": "race_finished"
+     }
+    ],
+    "session": {
+     "best_lap_time_ms": null,
+     "current_lap": 4,
+     "game_id": "f1_25",
+     "last_lap_time_ms": 88000,
+     "session_id": 1,
+     "session_time_left_s": 3600.0,
+     "session_type": "race",
+     "total_laps": 10,
+     "track": "Monza"
+    },
+    "strategy": {
+     "estimated_tyre_laps_to_cliff": 11.2,
+     "fuel_saving_needed": true,
+     "in_pits": false,
+     "mandatory_pit_done": null,
+     "pit_needed_for_fuel": false,
+     "pit_stops": 0,
+     "refueling_allowed": false,
+     "wing_damage_fl_pct": 0.0,
+     "wing_damage_fr_pct": 0.0
+    },
+    "subscriptions": {
+     "muted": {},
+     "subscribed": [
+      "black_flag",
+      "blue_flag",
+      "car_damage",
+      "drs_state_changed",
+      "flashback",
+      "green_flag",
+      "lap_completed",
+      "last_lap",
+      "low_fuel",
+      "orange_flag",
+      "penalty_issued",
+      "penalty_served",
+      "pit_entry",
+      "pit_exit",
+      "position_changed",
+      "race_finished",
+      "red_flag",
+      "safety_car",
+      "telemetry_lost",
+      "tyre_wear_warning",
+      "weather_change",
+      "yellow_flag"
+     ]
+    },
+    "telemetry": {
+     "data_age_s": 0.0,
+     "heartbeat_age_s": 0.0,
+     "heartbeat_status": "running",
+     "telemetry_stale": false
+    },
+    "tyres": {
+     "age_laps": 4,
+     "available": true,
+     "compound": "soft",
+     "wear_summary": {
+      "available": true,
+      "estimated_laps_to_cliff": 11.2,
+      "max_wear_corner": "fl",
+      "max_wear_pct": 19.0,
+      "trend": "high_deg",
+      "wear_cliff_pct": 75.0,
+      "wear_rate_pct_per_lap": 5.0
+     }
+    }
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_recent_events": {
+   "available": true,
+   "data": {
+    "count": 10,
+    "events": [
+     {
+      "age_s": 7.0,
+      "created_at": 3.0,
+      "critical": false,
+      "expired": false,
+      "id": 1,
+      "lap": 1,
+      "payload": {
+       "compound": "soft",
+       "delta_to_best_ms": 0,
+       "delta_to_prev_ms": null,
+       "fuel_used_kg": 2.1,
+       "is_personal_best": true,
+       "is_session_fastest": false,
+       "is_valid": true,
+       "lap_number": 1,
+       "lap_time": "1:22.500",
+       "lap_time_ms": 82500,
+       "position_delta": 0,
+       "position_end": 2,
+       "position_start": 2,
+       "sectors": {
+        "sector1": "27.500",
+        "sector1_ms": 27500,
+        "sector2": "30.100",
+        "sector2_ms": 30100,
+        "sector3": "24.900",
+        "sector3_ms": 24900
+       }
+      },
+      "priority": 3,
+      "type": "lap_completed"
+     },
+     {
+      "age_s": 6.0,
+      "created_at": 4.0,
+      "critical": true,
+      "expired": true,
+      "id": 2,
+      "lap": 2,
+      "payload": {
+       "flag": "yellow",
+       "sector": 1,
+       "sectors": [
+        1
+       ],
+       "zones": [
+        {
+         "end_pct": 100.0,
+         "flag": "yellow",
+         "sector": 1,
+         "start_pct": 20.0,
+         "zone_index": 1
+        }
+       ]
+      },
+      "priority": 2,
+      "type": "yellow_flag"
+     },
+     {
+      "age_s": 5.0,
+      "created_at": 5.0,
+      "critical": false,
+      "expired": false,
+      "id": 3,
+      "lap": 2,
+      "payload": {
+       "compound": "soft",
+       "delta_to_best_ms": 0,
+       "delta_to_prev_ms": -300,
+       "fuel_used_kg": 2.1,
+       "is_personal_best": true,
+       "is_session_fastest": true,
+       "is_valid": true,
+       "lap_number": 2,
+       "lap_time": "1:22.200",
+       "lap_time_ms": 82200,
+       "position_delta": 0,
+       "position_end": 2,
+       "position_start": 2,
+       "sectors": {
+        "sector1": "27.500",
+        "sector1_ms": 27500,
+        "sector2": "30.100",
+        "sector2_ms": 30100,
+        "sector3": "24.600",
+        "sector3_ms": 24600
+       }
+      },
+      "priority": 3,
+      "type": "lap_completed"
+     },
+     {
+      "age_s": 4.0,
+      "created_at": 6.0,
+      "critical": false,
+      "expired": false,
+      "id": 4,
+      "lap": 3,
+      "payload": {
+       "car_ahead": {
+        "driver_name": "Leclerc",
+        "gap_s": 1.6,
+        "position": 1
+       },
+       "car_behind": {
+        "driver_name": "Verstappen",
+        "gap_s": 1.5,
+        "position": 3
+       },
+       "fuel_margin_laps": 4.35,
+       "fuel_remaining_laps": 12.0,
+       "lap": 3,
+       "laps_remaining": 7,
+       "pit_stops": 0,
+       "position": 2,
+       "total_laps": 10,
+       "tyres": {
+        "age_laps": 3,
+        "compound": "soft",
+        "max_wear_pct": 12.5
+       }
+      },
+      "priority": 2,
+      "type": "pit_entry"
+     },
+     {
+      "age_s": 3.0,
+      "created_at": 7.0,
+      "critical": false,
+      "expired": false,
+      "id": 5,
+      "lap": 3,
+      "payload": {
+       "compound": "soft",
+       "delta_to_best_ms": 7300,
+       "delta_to_prev_ms": 7300,
+       "fuel_used_kg": null,
+       "is_personal_best": false,
+       "is_session_fastest": false,
+       "is_valid": true,
+       "lap_number": 3,
+       "lap_time": "1:29.500",
+       "lap_time_ms": 89500,
+       "position_delta": 0,
+       "position_end": 2,
+       "position_start": 2,
+       "sectors": {
+        "sector1": "27.500",
+        "sector1_ms": 27500,
+        "sector2": "30.100",
+        "sector2_ms": 30100,
+        "sector3": "31.900",
+        "sector3_ms": 31900
+       }
+      },
+      "priority": 3,
+      "type": "lap_completed"
+     },
+     {
+      "age_s": 3.0,
+      "created_at": 7.0,
+      "critical": false,
+      "expired": false,
+      "id": 6,
+      "lap": 4,
+      "payload": {
+       "car_ahead": {
+        "driver_name": "Leclerc",
+        "gap_s": 1.6,
+        "position": 1
+       },
+       "car_behind": {
+        "driver_name": "Verstappen",
+        "gap_s": 1.5,
+        "position": 3
+       },
+       "fuel_margin_laps": 5.25,
+       "fuel_remaining_laps": 11.9,
+       "lap": 4,
+       "laps_remaining": 6,
+       "pit_lane_duration_s": 1.0,
+       "pit_stops": 0,
+       "position": 2,
+       "position_before_pit": 2,
+       "position_delta": 0,
+       "previous_compound": "soft",
+       "total_laps": 10,
+       "tyre_changed": false,
+       "tyres": {
+        "age_laps": 4,
+        "compound": "soft",
+        "max_wear_pct": 14.0
+       }
+      },
+      "priority": 2,
+      "type": "pit_exit"
+     },
+     {
+      "age_s": 1.0,
+      "created_at": 9.0,
+      "critical": false,
+      "expired": false,
+      "id": 7,
+      "lap": 4,
+      "payload": {
+       "cleared": "yellow"
+      },
+      "priority": 2,
+      "type": "green_flag"
+     },
+     {
+      "age_s": 1.0,
+      "created_at": 9.0,
+      "critical": true,
+      "expired": false,
+      "id": 8,
+      "lap": 4,
+      "payload": {
+       "fuel_in_tank_kg": 8.0,
+       "fuel_margin_laps": -2.55,
+       "fuel_remaining_laps": 4.1,
+       "threshold_laps": 5.0
+      },
+      "priority": 2,
+      "type": "low_fuel"
+     },
+     {
+      "age_s": 0.0,
+      "created_at": 10.0,
+      "critical": false,
+      "expired": false,
+      "id": 9,
+      "lap": 4,
+      "payload": {
+       "compound": "soft",
+       "delta_to_best_ms": 5800,
+       "delta_to_prev_ms": -1500,
+       "fuel_used_kg": 17.9,
+       "is_final_lap": true,
+       "is_personal_best": false,
+       "is_session_fastest": false,
+       "is_valid": true,
+       "lap_number": 4,
+       "lap_time": "1:28.000",
+       "lap_time_ms": 88000,
+       "position_delta": 0,
+       "position_end": 2,
+       "position_start": 2,
+       "sectors": {
+        "sector1": "27.500",
+        "sector1_ms": 27500,
+        "sector2": "30.100",
+        "sector2_ms": 30100,
+        "sector3": "30.400",
+        "sector3_ms": 30400
+       }
+      },
+      "priority": 3,
+      "type": "lap_completed"
+     },
+     {
+      "age_s": 0.0,
+      "created_at": 10.0,
+      "critical": true,
+      "expired": false,
+      "id": 10,
+      "lap": 4,
+      "payload": {
+       "native_code": "CHQF",
+       "player_finished": true
+      },
+      "priority": 1,
+      "type": "race_finished"
+     }
+    ],
+    "session_id": 1,
+    "telemetry": {
+     "data_age_s": 0.0,
+     "heartbeat_age_s": 0.0,
+     "heartbeat_status": "running",
+     "telemetry_stale": false
+    }
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_track_map": {
+   "available": true,
+   "data": {
+    "active_hazards": [],
+    "cars": [
+     {
+      "current_lap": 4,
+      "driver_name": "Verstappen",
+      "in_pits": false,
+      "is_player": false,
+      "lap_distance_m": 1900.0,
+      "lap_pct": 32.8,
+      "position": 3,
+      "relation": "racing_behind",
+      "sector": 1,
+      "signed_distance_m": -150.0
+     },
+     {
+      "current_lap": 4,
+      "driver_name": "Norris",
+      "in_pits": false,
+      "is_player": true,
+      "lap_distance_m": 2050.0,
+      "lap_pct": 35.4,
+      "position": 2,
+      "relation": "self",
+      "sector": 2,
+      "signed_distance_m": 0.0
+     },
+     {
+      "current_lap": 4,
+      "driver_name": "Leclerc",
+      "in_pits": false,
+      "is_player": false,
+      "lap_distance_m": 2200.0,
+      "lap_pct": 38.0,
+      "position": 1,
+      "relation": "racing_ahead",
+      "sector": 1,
+      "signed_distance_m": 150.0
+     }
+    ],
+    "physical_ahead": {
+     "current_lap": 4,
+     "distance_m": 150.0,
+     "driver_name": "Leclerc",
+     "estimated_gap_s": 2.13,
+     "is_lapped_car": false,
+     "is_lapping_player": false,
+     "lap_pct": 38.0,
+     "position": 1,
+     "relation": "racing_ahead",
+     "sector": 1,
+     "tyre_compound": "soft"
+    },
+    "physical_behind": {
+     "current_lap": 4,
+     "distance_m": 150.0,
+     "driver_name": "Verstappen",
+     "estimated_gap_s": 2.13,
+     "is_lapped_car": false,
+     "is_lapping_player": false,
+     "lap_pct": 32.8,
+     "position": 3,
+     "relation": "racing_behind",
+     "sector": 1,
+     "tyre_compound": "medium"
+    },
+    "player": {
+     "car_index": 1,
+     "current_lap": 4,
+     "driver_name": "Norris",
+     "in_pits": false,
+     "lap_distance_m": 2050.0,
+     "lap_pct": 35.4,
+     "position": 2,
+     "sector": 2,
+     "speed_kph": 288.0
+    },
+    "session_id": 1,
+    "telemetry": {
+     "data_age_s": 0.0,
+     "heartbeat_age_s": 0.0,
+     "heartbeat_status": "running",
+     "telemetry_stale": false
+    },
+    "track_flags": {
+     "flag": "none",
+     "safety_car": "none",
+     "sector_flags": [
+      "none",
+      "none",
+      "none"
+     ]
+    },
+    "track_length_m": 5793.0,
+    "track_name": "Monza"
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_tyre_status": {
+   "available": true,
+   "data": {
+    "actual_compound": "C5",
+    "age_laps": 4,
+    "compound": "soft",
+    "corners": {
+     "fl": {
+      "brake_pad_mm": {
+       "available": false,
+       "provenance": "unavailable",
+       "reason": "Game does not expose brake pad thickness"
+      },
+      "brake_temp_c": 400.0,
+      "inner_temp_c": 101.0,
+      "pressure_psi": 23.0,
+      "surface_temp_c": 96.0,
+      "wear_pct": 19.0
+     },
+     "fr": {
+      "brake_pad_mm": {
+       "available": false,
+       "provenance": "unavailable",
+       "reason": "Game does not expose brake pad thickness"
+      },
+      "brake_temp_c": 400.0,
+      "inner_temp_c": 102.0,
+      "pressure_psi": 23.0,
+      "surface_temp_c": 97.0,
+      "wear_pct": 17.1
+     },
+     "rl": {
+      "brake_pad_mm": {
+       "available": false,
+       "provenance": "unavailable",
+       "reason": "Game does not expose brake pad thickness"
+      },
+      "brake_temp_c": 350.0,
+      "inner_temp_c": 97.0,
+      "pressure_psi": 21.5,
+      "surface_temp_c": 92.0,
+      "wear_pct": 16.15
+     },
+     "rr": {
+      "brake_pad_mm": {
+       "available": false,
+       "provenance": "unavailable",
+       "reason": "Game does not expose brake pad thickness"
+      },
+      "brake_temp_c": 350.0,
+      "inner_temp_c": 98.0,
+      "pressure_psi": 21.5,
+      "surface_temp_c": 93.0,
+      "wear_pct": 15.2
+     }
+    },
+    "lap": 4,
+    "session_id": 1,
+    "telemetry": {
+     "data_age_s": 0.0,
+     "heartbeat_age_s": 0.0,
+     "heartbeat_status": "running",
+     "telemetry_stale": false
+    },
+    "units": {
+     "brake_pad": "mm",
+     "brake_temp": "C",
+     "pressure": "psi",
+     "temp": "C",
+     "wear": "%",
+     "wear_rate": "%/lap"
+    },
+    "visual_compound": "soft",
+    "wear_summary": {
+     "available": true,
+     "estimated_laps_to_cliff": 11.2,
+     "max_wear_corner": "fl",
+     "max_wear_pct": 19.0,
+     "trend": "high_deg",
+     "wear_cliff_pct": 75.0,
+     "wear_rate_pct_per_lap": 5.0
+    }
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "list_tools": [
+   "get_capabilities",
+   "get_ers_status",
+   "get_event_types",
+   "get_fuel_status",
+   "get_gap_to",
+   "get_lap_times",
+   "get_leaderboard",
+   "get_race_summary",
+   "get_recent_events",
+   "get_track_map",
+   "get_tyre_status",
+   "mute_for",
+   "subscribe",
+   "unsubscribe"
+  ]
+ }
+}
