@@ -68,6 +68,6 @@ The `$rFactor2SMMP_Telemetry$` and `$rFactor2SMMP_Scoring$` blocks should be lis
 
 ## Le Mans Ultimate
 
-LMU runs on the rF2 engine but has its own built-in export, so it does **not** need this plugin. Turn on **Settings > Gameplay > Enable Plugins** and restart LMU.
+LMU runs on the rF2 engine but has its own built-in export, so it does **not** need this plugin. Turn on **Settings > Gameplay > Enable Plugins** and restart LMU. See [le-mans-ultimate.md](le-mans-ultimate.md).
 
 The plugin can still be installed as a fallback with `racing-install-rf2-plugin --game lmu --dll <zip>`. It goes into `Le Mans Ultimate\Plugins\`.

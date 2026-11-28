@@ -37,7 +37,10 @@ LMU_DATA_CHANNEL = "data"
 LMU_BLOCK_NAME = "LMU_Data"
 LMU_LOCK_NAME = "LMU_SharedMemoryLockData"
 LMU_SOURCES = ("builtin", "rf2_plugin")
-LMU_MISSING_HINT = "LMU_Data not found: enable Settings > Gameplay > Enable Plugins in LMU and restart it"
+LMU_MISSING_HINT = (
+    "LMU_Data not found: enable Settings > Gameplay > Enable Plugins in LMU and restart it "
+    "(docs/setup/le-mans-ultimate.md)"
+)
 LMU_PLUGIN_MISSING_HINT = (
     "rF2 Shared Memory Map Plugin not loaded in LMU: install it with "
     "racing-install-rf2-plugin --game lmu, or use sampler.lmu.source: builtin"
