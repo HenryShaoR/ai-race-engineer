@@ -59,7 +59,9 @@ AC_FLAGS: dict[int, FlagType] = {
     1: FlagType.BLUE,
     2: FlagType.YELLOW,
     3: FlagType.BLACK,
-    4: FlagType.WHITE,
+    # 4 (white) is ignored: depending on the Content Manager setting it means either last lap
+    # or slow car ahead, so it cannot be announced reliably.
+    4: FlagType.NONE,
     5: FlagType.CHEQUERED,
     6: FlagType.PENALTY,
 }

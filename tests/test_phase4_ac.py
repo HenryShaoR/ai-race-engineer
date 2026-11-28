@@ -222,7 +222,7 @@ class AcDecoderTests(unittest.TestCase):
             1: FlagType.BLUE,
             2: FlagType.YELLOW,
             3: FlagType.BLACK,
-            4: FlagType.WHITE,
+            4: FlagType.NONE,  # ignored: meaning depends on the Content Manager setting
             5: FlagType.CHEQUERED,
             6: FlagType.PENALTY,
             0: FlagType.NONE,

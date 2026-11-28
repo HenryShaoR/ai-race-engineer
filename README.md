@@ -30,7 +30,7 @@ Replays use the `game_id` stored in the recording, so `config.yaml` does not nee
 
 #### Assetto Corsa (`game_id: ac`)
 
-AC publishes telemetry through Windows shared memory (`Local\acpmf_physics`, `_graphics`, `_static`), so the sampler must run on the same PC, as the same user (and elevated only if AC is). No in-game setting is needed. Set `sampler.game_id: ac`; the sampler waits until the game is running and re-opens the blocks if AC restarts. AC has no data for other cars, lap validity, DRS/ERS or wing damage, so the leaderboard and gap tools report them as unavailable.
+AC publishes telemetry through Windows shared memory (`Local\acpmf_physics`, `_graphics`, `_static`), so the sampler must run on the same PC, as the same user (and elevated only if AC is). No in-game setting is needed. Set `sampler.game_id: ac`; the sampler waits until the game is running and re-opens the blocks if AC restarts. AC has no data for other cars, lap validity, DRS/ERS or wing damage, so the leaderboard and gap tools report them as unavailable. AC's white flag is ignored: depending on the Content Manager setting it means either last lap or slow car ahead.
 
 #### Assetto Corsa Competizione (`game_id: acc`)
 
