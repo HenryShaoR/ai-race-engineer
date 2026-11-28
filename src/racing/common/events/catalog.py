@@ -36,11 +36,20 @@ class EventType(StrEnum):
     PIT_EXIT = "pit_exit"
 
 
+class Response(StrEnum):
+    """How the agent answers an event by default."""
+
+    CALLOUT = "callout"  # a fixed, pre-recorded radio call (time critical)
+    LLM = "llm"  # the engineer model speaks about it
+    SILENT = "silent"  # kept as conversation context only
+
+
 @dataclass(frozen=True)
 class EventTypeSpec:
     """Metadata and subscription defaults for a single canonical event type."""
 
     event_type: EventType
+    response: Response
     description: str
     priority: int
     critical: bool
@@ -68,6 +77,7 @@ def _session_defaults(
 _SPECS: tuple[EventTypeSpec, ...] = (
     EventTypeSpec(
         event_type=EventType.RED_FLAG,
+        response=Response.CALLOUT,
         description="Session halted under red flag.",
         priority=1,
         critical=True,
@@ -78,6 +88,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.RACE_FINISHED,
+        response=Response.LLM,
         description="Chequered flag shown and session completed.",
         priority=1,
         critical=True,
@@ -88,6 +99,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.TELEMETRY_LOST,
+        response=Response.CALLOUT,
         description="Sampler heartbeat went stale or telemetry stream stopped.",
         priority=1,
         critical=True,
@@ -98,6 +110,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.YELLOW_FLAG,
+        response=Response.CALLOUT,
         description="Track or sector yellow flag hazard.",
         priority=2,
         critical=True,
@@ -108,6 +121,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.GREEN_FLAG,
+        response=Response.CALLOUT,
         description="Track returned to green flag conditions.",
         priority=2,
         critical=False,
@@ -118,6 +132,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.BLUE_FLAG,
+        response=Response.CALLOUT,
         description="Blue flag shown to the player: faster car approaching to lap you, let it by.",
         priority=2,
         critical=False,
@@ -128,6 +143,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.LAST_LAP,
+        response=Response.CALLOUT,
         description="White flag: the player has started the final lap.",
         priority=2,
         critical=False,
@@ -138,6 +154,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.BLACK_FLAG,
+        response=Response.CALLOUT,
         description="Black flag: player disqualified or called to the pits.",
         priority=1,
         critical=True,
@@ -148,6 +165,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.ORANGE_FLAG,
+        response=Response.CALLOUT,
         description="Black-and-orange (meatball) flag: mechanical problem, pit to repair.",
         priority=1,
         critical=True,
@@ -158,6 +176,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.SAFETY_CAR,
+        response=Response.CALLOUT,
         description="Safety car or virtual safety car deployed or ending.",
         priority=2,
         critical=True,
@@ -168,6 +187,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.LOW_FUEL,
+        response=Response.CALLOUT,
         description="Remaining fuel crossed a preset low-lap threshold.",
         priority=2,
         critical=True,
@@ -178,6 +198,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.TYRE_WEAR_WARNING,
+        response=Response.LLM,
         description="Tyre wear crossed a critical threshold or rapid drop detected.",
         priority=3,
         critical=False,
@@ -188,6 +209,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.CAR_DAMAGE,
+        response=Response.CALLOUT,
         description="New aerodynamic or mechanical damage detected on player car.",
         priority=2,
         critical=True,
@@ -198,6 +220,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.WEATHER_CHANGE,
+        response=Response.LLM,
         description="Significant change in rain or track conditions.",
         priority=3,
         critical=False,
@@ -208,6 +231,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.PENALTY_ISSUED,
+        response=Response.LLM,
         description="Time or track-limits penalty issued to player car.",
         priority=2,
         critical=False,
@@ -218,6 +242,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.PENALTY_SERVED,
+        response=Response.LLM,
         description="Player served a drive-through or stop-and-go penalty.",
         priority=2,
         critical=False,
@@ -228,6 +253,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.DRS_STATE_CHANGED,
+        response=Response.LLM,
         description="DRS enabled or disabled by race control.",
         priority=3,
         critical=False,
@@ -238,6 +264,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.FLASHBACK,
+        response=Response.SILENT,
         description="Simulation timeline rewound via flashback.",
         priority=3,
         critical=False,
@@ -248,6 +275,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.LAP_COMPLETED,
+        response=Response.LLM,
         description="Player completed a lap with lap time, optional sectors, and position change.",
         priority=3,
         critical=False,
@@ -258,6 +286,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.POSITION_CHANGED,
+        response=Response.LLM,
         description="Player race or qualifying leaderboard position changed.",
         priority=3,
         critical=False,
@@ -268,6 +297,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.PIT_ENTRY,
+        response=Response.SILENT,
         description="Player entered the pit lane.",
         priority=2,
         critical=False,
@@ -278,6 +308,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     ),
     EventTypeSpec(
         event_type=EventType.PIT_EXIT,
+        response=Response.LLM,
         description="Player exited the pit lane with updated tyres, position, and strategy context.",
         priority=2,
         critical=False,
@@ -289,6 +320,12 @@ _SPECS: tuple[EventTypeSpec, ...] = (
 )
 
 EVENT_CATALOG: dict[EventType, EventTypeSpec] = {spec.event_type: spec for spec in _SPECS}
+
+
+def types_with(response: Response) -> frozenset[EventType]:
+    return frozenset(t for t, spec in EVENT_CATALOG.items() if spec.response is response)
+
+
 # Event types the driver cannot unsubscribe from or mute.
 MANDATORY_EVENT_TYPES: frozenset[EventType] = frozenset(t for t, spec in EVENT_CATALOG.items() if not spec.mutable)
 

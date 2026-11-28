@@ -12,25 +12,11 @@ import numpy as np
 
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.harness import EventRecord
-from racing.common.events.catalog import EventType
+from racing.common.events.catalog import EventType, Response, types_with
 
 logger = logging.getLogger("racing.app.agent.callouts")
 
-FIXED_CALLOUT_EVENT_TYPES: frozenset[str] = frozenset(
-    {
-        EventType.RED_FLAG,
-        EventType.YELLOW_FLAG,
-        EventType.GREEN_FLAG,
-        EventType.SAFETY_CAR,
-        EventType.LOW_FUEL,
-        EventType.CAR_DAMAGE,
-        EventType.TELEMETRY_LOST,
-        EventType.BLUE_FLAG,
-        EventType.LAST_LAP,
-        EventType.BLACK_FLAG,
-        EventType.ORANGE_FLAG,
-    }
-)
+FIXED_CALLOUT_EVENT_TYPES: frozenset[str] = types_with(Response.CALLOUT)
 
 DEFAULT_CALLOUT_PHRASES: dict[str, str] = {
     "red_flag": "Red flag, red flag. Session stopped.",
@@ -60,19 +46,8 @@ def clip_key(event: EventRecord) -> str:
     return event.type
 
 
-STANDARD_CALLOUT_FILES: tuple[str, ...] = (
-    "red_flag.wav",
-    "yellow_flag.wav",
-    "green_flag.wav",
-    "safety_car.wav",
-    "low_fuel.wav",
-    "car_damage.wav",
-    "telemetry_lost.wav",
-    "blue_flag.wav",
-    "last_lap.wav",
-    "black_flag.wav",
-    "orange_flag.wav",
-)
+# One clip per fixed-callout event type.
+STANDARD_CALLOUT_FILES: tuple[str, ...] = tuple(f"{t}.wav" for t in sorted(FIXED_CALLOUT_EVENT_TYPES))
 
 
 def load_wav_frame(path: Path | str) -> AudioFrame:

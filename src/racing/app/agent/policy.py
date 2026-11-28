@@ -12,7 +12,7 @@ from typing import Callable, Collection
 
 from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES
 from racing.app.harness import EventRecord
-from racing.common.events.catalog import EventType, is_mandatory
+from racing.common.events.catalog import EventType, Response, is_mandatory, types_with
 from racing.common.laps import lap_completed_highlights
 
 logger = logging.getLogger("racing.app.agent.policy")
@@ -37,21 +37,8 @@ class EventDecision:
 
 DEFAULT_FIXED_CALLOUT_TYPES: frozenset[str] = FIXED_CALLOUT_EVENT_TYPES
 
-DEFAULT_LLM_RESPOND_TYPES: frozenset[str] = frozenset(
-    {
-        EventType.RACE_FINISHED,
-        EventType.PENALTY_ISSUED,
-        EventType.PENALTY_SERVED,
-        EventType.TYRE_WEAR_WARNING,
-        EventType.WEATHER_CHANGE,
-        EventType.DRS_STATE_CHANGED,
-        EventType.LAP_COMPLETED,
-        EventType.POSITION_CHANGED,
-        EventType.PIT_EXIT,
-    }
-)
-
-DEFAULT_SILENT_TYPES: frozenset[str] = frozenset({EventType.FLASHBACK, EventType.PIT_ENTRY})
+DEFAULT_LLM_RESPOND_TYPES: frozenset[str] = types_with(Response.LLM)
+DEFAULT_SILENT_TYPES: frozenset[str] = types_with(Response.SILENT)
 
 PAIRED_CLEAR_TYPES: dict[str, frozenset[str]] = {
     EventType.GREEN_FLAG: frozenset({EventType.YELLOW_FLAG, EventType.RED_FLAG, EventType.SAFETY_CAR}),
