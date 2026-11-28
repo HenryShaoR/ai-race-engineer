@@ -50,5 +50,5 @@ where = ["src"]
 "racing.sampler.decoders.maps" = ["*.yaml"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 testpaths = ["tests"]

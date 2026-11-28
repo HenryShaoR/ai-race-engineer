@@ -42,17 +42,7 @@ from racing.devtools.inspect_db import inspect_database
 from racing.sampler.buffers.base import RawEvent
 from racing.sampler.buffers.replay import RecordingWriter
 from racing.sampler.decoders.maps.f1 import F1_25_SPEC
-
-
-class _FakeClock:
-    def __init__(self, initial: float = 100.0) -> None:
-        self.now = float(initial)
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, delta_s: float) -> None:
-        self.now += delta_s
+from tests.support.fakes import FakeClock
 
 
 class _FakeAudioInputStream(AudioInputStream):
@@ -293,7 +283,7 @@ def _insert_event(
 
 class EventPolicyTests(unittest.TestCase):
     def test_action_routing_matches_callout_policy(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         policy = EventPolicy(clock=clock, burst_max_spoken=20, per_type_cooldown_s=0.0)
 
         for ev_type in sorted(FIXED_CALLOUT_EVENT_TYPES):
@@ -326,7 +316,7 @@ class EventPolicyTests(unittest.TestCase):
         )
 
     def test_penalty_issued_drops_non_player_and_speaks_player(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         policy = EventPolicy(clock=clock)
 
         ai_pen = _event("penalty_issued", payload={"vehicle_index": 4, "is_player": False})
@@ -343,7 +333,7 @@ class EventPolicyTests(unittest.TestCase):
         self.assertEqual(policy.decide(generic_pen).action, EventAction.INJECT_AND_RESPOND)
 
     def test_lap_completed_policy_speaks_normally_and_silences_final_lap(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         policy = EventPolicy(clock=clock)
 
         pb_lap = _event(
@@ -418,7 +408,7 @@ class EventPolicyTests(unittest.TestCase):
         self.assertEqual(policy.decide(lap_next_session).action, EventAction.INJECT_AND_RESPOND)
 
     def test_position_changed_policy_speaks_normally_and_silences_after_finish(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         policy = EventPolicy(clock=clock)
 
         pos_ev = _event(
@@ -444,7 +434,7 @@ class EventPolicyTests(unittest.TestCase):
         self.assertEqual(d_after.reason, "post_finish_silent")
 
     def test_pit_events_policy_and_post_pit_position_dedup(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         policy = EventPolicy(clock=clock)
 
         # pit_entry is silent context only (driver knows they are boxing)
@@ -535,7 +525,7 @@ class EventPolicyTests(unittest.TestCase):
         self.assertEqual(d_post.reason, "post_finish_silent")
 
     def test_position_flashback_revert_throttle_and_dedupe_clearing(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         policy = EventPolicy(
             clock=clock,
             per_type_cooldown_s=6.0,
@@ -721,7 +711,7 @@ class EventPolicyTests(unittest.TestCase):
         self.assertIn("only a warning", prompt)
 
     def test_binding_penalty_is_never_throttled_but_warnings_are(self) -> None:
-        clock = _FakeClock(287.33)
+        clock = FakeClock(287.33)
         policy = EventPolicy(clock=clock)
         warning = _event(
             "penalty_issued", created_at=287.33, valid_until=None, dedupe_key="w", payload={"category": "warning", "is_player": True}
@@ -754,7 +744,7 @@ class EventPolicyTests(unittest.TestCase):
         assert mapped is not None
         self.assertEqual((mapped.event_type, mapped.payload["penalty"]), ("penalty_served", "drive_through"))
         self.assertEqual(
-            EventPolicy(clock=_FakeClock(292.36)).decide(_event("penalty_served", created_at=292.36, valid_until=None, payload=mapped.payload)).action,
+            EventPolicy(clock=FakeClock(292.36)).decide(_event("penalty_served", created_at=292.36, valid_until=None, payload=mapped.payload)).action,
             EventAction.INJECT_AND_RESPOND,
         )
         prompt = format_proactive_event_prompt(
@@ -809,7 +799,7 @@ class EventPolicyTests(unittest.TestCase):
         self.assertNotIn("penalty_seconds", inval.payload)
 
     def test_expired_and_duplicate_events_dropped(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         policy = EventPolicy(clock=clock, dedupe_window_s=10.0)
 
         expired = _event("penalty_issued", created_at=80.0, valid_until=99.0)
@@ -835,7 +825,7 @@ class EventPolicyTests(unittest.TestCase):
         self.assertEqual(policy.dropped_duplicate, 1)
 
     def test_opening_lap_burst_throttling_preserves_mandatory_and_critical(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         policy = EventPolicy(
             clock=clock,
             dedupe_window_s=10.0,
@@ -1074,7 +1064,7 @@ class AgentV4EndToEndTests(unittest.IsolatedAsyncioTestCase):
                 self.assertGreaterEqual(out_stream.flush_count, 1)
 
     async def test_idle_session_resync_continuity_via_harness(self) -> None:
-        clock = _FakeClock(500.0)
+        clock = FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "v4_resync.db"
             sid = _seed_v4_race_db(db_path, now_s=clock.now)
@@ -1189,7 +1179,7 @@ class LoggingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(redact_ws_url(oai), oai)
 
     async def test_verbose_logs_cover_pipeline_without_leaking_secrets(self) -> None:
-        clock = _FakeClock(500.0)
+        clock = FakeClock(500.0)
         secret_key = "AIza-super-secret-999"
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "v4_logs.db"
@@ -1250,7 +1240,7 @@ class LoggingTests(unittest.IsolatedAsyncioTestCase):
 
 class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_turns_persisted_with_session_lap_tools_and_pre_session_support(self) -> None:
-        clock = _FakeClock(500.0)
+        clock = FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "conv_persist.db"
 
@@ -1346,7 +1336,7 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(summary["conversation_turns"][0]["text_out"], "Lap 14, P3.")
 
     async def test_resync_summary_includes_recent_conversation_from_db(self) -> None:
-        clock = _FakeClock(500.0)
+        clock = FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "conv_resync.db"
             _seed_v4_race_db(db_path, now_s=clock.now)
@@ -1397,7 +1387,7 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_lap_completed_python_filtering_and_proactive_prompt(self) -> None:
         import base64
 
-        clock = _FakeClock(500.0)
+        clock = FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "proactive_lap.db"
             _seed_v4_race_db(db_path, now_s=clock.now)
@@ -1529,7 +1519,7 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_position_changed_proactive_prompt_states_places_gained_without_optional_framing(self) -> None:
         import base64
 
-        clock = _FakeClock(500.0)
+        clock = FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "proactive_pos.db"
             _seed_v4_race_db(db_path, now_s=clock.now)
@@ -1613,7 +1603,7 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_ptt_release_and_repress_before_ai_speaks_drops_stale_audio_and_tool_call(self) -> None:
         import base64
 
-        clock = _FakeClock(500.0)
+        clock = FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "repress_ptt.db"
             _seed_v4_race_db(db_path, now_s=clock.now)
@@ -1752,7 +1742,7 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Straight Mode", p_auto)
         self.assertIn("NEVER tell the driver to pit to refuel", p_auto)
 
-        clock = _FakeClock(500.0)
+        clock = FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "game_prompt_26.db"
             conn = connect_db(db_path)
@@ -1821,7 +1811,7 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
     async def test_f1_26_non_2026_regulations_switches_prompt_and_hides_2026_ers_fields(self) -> None:
         from racing.common.canonical import OwnCarState, Provenance
 
-        clock = _FakeClock(600.0)
+        clock = FakeClock(600.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "non_2026_regs.db"
             conn = connect_db(db_path)
@@ -1933,7 +1923,7 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
             TyresState,
         )
 
-        clock = _FakeClock(700.0)
+        clock = FakeClock(700.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "pit_prompts.db"
             conn = connect_db(db_path)
@@ -2098,7 +2088,7 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
         from racing.app.agent.voice.events import compact_pit_context, format_proactive_event_prompt
         from racing.common.canonical import FuelState, OwnCarState, Provenance, SessionState, SessionType
 
-        clock = _FakeClock(750.0)
+        clock = FakeClock(750.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "f1_low_fuel.db"
             conn = connect_db(db_path)
@@ -2176,7 +2166,7 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
     async def test_gemini_intermediate_turn_complete_waits_for_spoken_tool_followup(self) -> None:
         import base64
 
-        clock = _FakeClock(500.0)
+        clock = FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "gemini_followup.db"
             _seed_v4_race_db(db_path, now_s=clock.now)
@@ -2255,7 +2245,7 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
                     self.assertGreater(len(out_stream.all_bytes()), 0)
 
     async def test_gemini_tool_followup_timeout_completes_cleanly(self) -> None:
-        clock = _FakeClock(500.0)
+        clock = FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "gemini_followup_timeout.db"
             _seed_v4_race_db(db_path, now_s=clock.now)
@@ -2307,7 +2297,7 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(turn.tool_calls[0]["name"], "get_gap_to")
 
     async def test_flashback_drops_queued_proactive_turns(self) -> None:
-        clock = _FakeClock(500.0)
+        clock = FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "flashback_drop.db"
             _seed_v4_race_db(db_path, now_s=clock.now)

@@ -5,84 +5,40 @@ from __future__ import annotations
 
 import ast
 import ctypes
-import importlib.util
 import json
 import mmap
-from pathlib import Path
 import struct
 import sys
 import tempfile
 import types
 import unittest
+from pathlib import Path
 
 from racing.app.harness import LocalHarness
 from racing.common.canonical import Provenance
 from racing.common.config import load_config
 from racing.common.db import apply_migrations, connect_db
-from racing.sampler.buffers.base import RawSlot, RawSnapshot
-from racing.sampler.buffers.replay import RecordingReader, RecordingWriter, ReplayBuffer
+from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
 from racing.sampler.buffers.shm import ShmBlockSpec, ShmBuffer
 from racing.sampler.decoders.maps.ac import AC_SPEC
 from racing.sampler.decoders.maps.ac_standings import app_cars
-from racing.sampler.decoders.maps.ac_structs import AcAppBlock, AcAppCar, AcGraphics, parse_block
+from racing.sampler.decoders.maps.ac_structs import (
+    AcAppBlock,
+    AcAppCar,
+    parse_block,
+)
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
-
-from tests.test_phase4_ac import _FakeShm, ac_graphics, ac_physics, ac_static
-
-APP_DIR = Path(__file__).resolve().parents[1] / "integrations" / "assettocorsa" / "apps" / "python" / "AiRaceEngineer"
-RACE = 2  # AC graphics.session
-
-
-def _load(path: Path, name: str) -> types.ModuleType:
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(module)
-    return module
-
-
-def app_block(cars: list[dict], *, sequence: int = 2, focused: int = 0, version: int = 1) -> bytes:
-    """cars: dicts with carId, name, laps, spline, rt (realtime pos), lb (leaderboard pos), ..."""
-    b = AcAppBlock()
-    b.version, b.sequence, b.numCars, b.focusedCar = version, sequence, len(cars), focused
-    for i, c in enumerate(cars):
-        car = b.cars[i]
-        car.carId = c.get("carId", i)
-        car.driverName = c.get("name", f"Driver {i}").encode("utf-8")
-        car.carModel = b"ks_car"
-        car.lapCount = c.get("laps", 0)
-        car.lastLapMs = c.get("last", 0)
-        car.bestLapMs = c.get("best", 0)
-        car.lapInvalid = 1 if c.get("invalid") else 0
-        car.inPitline = 1 if c.get("pit") else 0
-        car.connected = 0 if c.get("disconnected") else 1
-        car.leaderboardPos = c.get("lb", i)
-        car.realtimePos = c.get("rt", i)
-        car.spline = c.get("spline", 0.0)
-    return bytes(b)
-
-
-def race_graphics(i: int, *, laps: int = 1, cur_ms: int = 30000, flag: int = 0, total: int = 5, **kw) -> bytes:
-    g = AcGraphics.from_buffer_copy(
-        ac_graphics(packet_id=i, session=RACE, completed_laps=laps, cur_ms=cur_ms, flag=flag, **kw)
-    )
-    g.numberOfLaps = total
-    return bytes(g)
-
-
-class _Decode:
-    def __init__(self, app: bool = True) -> None:
-        self.decoder = AC_SPEC.with_app(app).build_decoder()
-        self.slots: dict[str, RawSlot] = {}
-        self.seq = 0
-
-    def __call__(self, ts: float, **channels: bytes):
-        for ch, data in channels.items():
-            self.seq += 1
-            self.slots[ch] = RawSlot(ch, data, ts, self.seq)
-        return self.decoder.decode(RawSnapshot(ts, dict(self.slots)))
-
+from tests.support.ac import ac_graphics, ac_physics, ac_static
+from tests.support.ac_app import (
+    APP_DIR,
+    _load,
+    _write_app_race,
+    app_block,
+    decode_ac_app,
+    race_graphics,
+)
+from tests.support.fakes import FakeShm
 
 # ---------------------------------------------------------------------------- the app
 
@@ -187,7 +143,7 @@ class AppSourceTests(unittest.TestCase):
 
 class SeqlockTests(unittest.TestCase):
     def test_odd_sequence_is_a_torn_read(self) -> None:
-        shm = _FakeShm()
+        shm = FakeShm()
         buf = ShmBuffer({"cars": ShmBlockSpec("app", 16, 4, seqlock=True)}, opener=shm.opener, clock=lambda: 1.0)
         shm.data["app"] = struct.pack("<4i", 1, 3, 0, 0)  # writing
         buf.open()
@@ -197,7 +153,7 @@ class SeqlockTests(unittest.TestCase):
         self.assertIn("cars", buf.snapshot().slots)
 
     def test_missing_app_only_drops_its_channel(self) -> None:
-        shm = _FakeShm()
+        shm = FakeShm()
         specs = AC_SPEC.with_app().block_specs()
         shm.data[specs["graphics"].name] = ac_graphics(packet_id=1)
         buf = ShmBuffer(specs, opener=shm.opener, clock=lambda: 1.0)
@@ -230,7 +186,7 @@ class AppDecoderTests(unittest.TestCase):
             self.assertEqual(off[path], Provenance.UNAVAILABLE)
 
     def test_standings_from_app_block(self) -> None:
-        dec = _Decode()
+        dec = decode_ac_app()
         f = dec(
             0.0,
             static=ac_static(),
@@ -253,17 +209,17 @@ class AppDecoderTests(unittest.TestCase):
 
     def test_realtime_board_ignored_at_start_and_outside_races(self) -> None:
         cars = [dict(name="Me", rt=1, lb=0), dict(name="Other", rt=0, lb=1)]
-        dec = _Decode()
+        dec = decode_ac_app()
         f = dec(0.0, static=ac_static(), graphics=race_graphics(1, laps=0, cur_ms=2000), cars=app_block(cars))
         self.assertEqual(f.standings.entries[0].driver_name, "Me")  # first seconds: leaderboard order
         f = dec(1.0, graphics=race_graphics(2, laps=0, cur_ms=12000))
         self.assertEqual(f.standings.entries[0].driver_name, "Other")  # racing: real-time order
-        dec2 = _Decode()
+        dec2 = decode_ac_app()
         f = dec2(0.0, static=ac_static(), graphics=ac_graphics(packet_id=1, session=0), cars=app_block(cars))
         self.assertEqual(f.standings.entries[0].driver_name, "Me")  # practice: leaderboard order
 
     def test_own_lap_validity_latched_by_app_lap(self) -> None:
-        dec = _Decode()
+        dec = decode_ac_app()
         base = dict(static=ac_static(), physics=ac_physics(packet_id=1))
         f = dec(0.0, graphics=race_graphics(1, laps=2), cars=app_block([dict(laps=2, invalid=True)]), **base)
         self.assertTrue(f.own_car.current_lap_invalid)
@@ -337,13 +293,13 @@ class AppDecoderTests(unittest.TestCase):
         self.assertFalse(extract_completed_lap(frame, ctx)["is_valid"])
 
     def test_wrong_version_is_ignored_and_logged(self) -> None:
-        dec = _Decode()
+        dec = decode_ac_app()
         with self.assertLogs("racing.sampler.ac_standings", level="WARNING"):
             f = dec(0.0, static=ac_static(), graphics=race_graphics(1), cars=app_block([dict()], version=9))
         self.assertIsNone(f.standings)
 
     def test_without_app_block_degrades_like_before(self) -> None:
-        dec = _Decode()
+        dec = decode_ac_app()
         f = dec(0.0, static=ac_static(), physics=ac_physics(packet_id=1), graphics=race_graphics(1))
         self.assertIsNone(f.standings)
         self.assertIsNone(f.own_car.current_lap_invalid)
@@ -352,37 +308,6 @@ class AppDecoderTests(unittest.TestCase):
 # ---------------------------------------------------------------------------- end to end
 
 
-def _write_app_race(path: Path) -> None:
-    """5-lap race, 60 s laps: car 1 leads by 1.5 s, player (car 0) is 2nd, car 2 4 s behind.
-    The player's lap 2 is invalid. Positions from the 0-based real-time board."""
-    with RecordingWriter(path, game_id="ac", transport="composite") as w:
-        seq = 0
-
-        def put(ch: str, data: bytes, ts: float) -> None:
-            nonlocal seq
-            seq += 1
-            w.write_slot(ch, data, ts, seq)
-
-        put("static", ac_static(), 0.0)
-        cars = ((0, 0.0, "Me"), (1, -1.5, "Leader"), (2, 4.0, "Back"))
-        for i in range(1, 1250):
-            ts = i * 0.25
-            rows = []
-            for idx, delay, name in cars:
-                p = max(0.0, (ts - delay) / 60.0)
-                laps = int(p)
-                rows.append(dict(carId=idx, name=name, laps=laps, spline=p - laps,
-                                 last=60000 if laps else 0, best=60000 if laps else 0,
-                                 invalid=idx == 0 and laps == 1 and p - laps > 0.5))
-            for rank, row in enumerate(sorted(rows, key=lambda r: -(r["laps"] + r["spline"]))):
-                row["rt"] = row["lb"] = rank
-            put("cars", app_block(sorted(rows, key=lambda r: r["carId"]), sequence=2 * i), ts)
-            if i % 2 == 0:
-                p = ts / 60.0
-                put("physics", ac_physics(packet_id=1000 + i, fuel_l=40.0 - ts * 0.01), ts)
-                put("graphics", race_graphics(i, laps=int(p), cur_ms=int((p - int(p)) * 60000),
-                                              last_ms=60000 if int(p) else 0, distance=ts * 60.0,
-                                              norm_pos=p - int(p), position=2), ts)
 
 
 class EndToEndTests(unittest.TestCase):

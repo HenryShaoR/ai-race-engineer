@@ -2,63 +2,16 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import struct
-from typing import Callable
+from pathlib import Path
 
 import pytest
 
 from racing.devtools.record import SHM_GAME_BLOCKS, probe_shm, record_shm
 from racing.sampler.buffers.replay import RecordingReader
-from racing.sampler.buffers.shm import ShmBlockSpec, ShmBuffer
-
-
-class _Block:
-    def __init__(self, shm: "_Shm", name: str) -> None:
-        self.shm, self.name = shm, name
-        self.size = len(shm.data[name])
-        self.closed = False
-
-    def read(self, size: int | None = None) -> bytes:
-        self.shm.reads.append(self.name)
-        hook = self.shm.on_read.get(self.name)
-        if hook is not None:
-            hook()
-        data = self.shm.data[self.name]
-        return data if size is None else data[:size]
-
-    def close(self) -> None:
-        self.closed = True
-
-
-class _Shm:
-    def __init__(self) -> None:
-        self.data: dict[str, bytes] = {}
-        self.on_read: dict[str, Callable[[], None]] = {}
-        self.opened: list[str] = []
-        self.reads: list[str] = []
-
-    def opener(self, name: str, min_size: int) -> _Block:
-        if name not in self.data:
-            raise FileNotFoundError(name)
-        if len(self.data[name]) < min_size:
-            raise ValueError(f"{name}: too small")
-        self.opened.append(name)
-        return _Block(self, name)
-
-
-def _versioned(begin: int, end: int | None = None, payload: int = 0, size: int = 32) -> bytes:
-    return struct.pack("<IIi", begin, begin if end is None else end, payload) + bytes(size - 12)
-
-
-def _lock(busy: int) -> bytes:
-    return struct.pack("<ii", 0, busy)
-
-
-def _buffer(shm: _Shm, specs: dict[str, ShmBlockSpec], mono: list[float]) -> ShmBuffer:
-    return ShmBuffer(specs, opener=shm.opener, clock=lambda: 100.0 + mono[0],
-                     monotonic=lambda: mono[0], stall_s=2.0, reopen_interval_s=1.0, max_read_retries=3)
-
+from racing.sampler.buffers.shm import ShmBlockSpec
+from tests.support.fakes import FakeShm
+from tests.support.shm import _buffer, _lock, _versioned
 
 RF2_SPEC = {"scoring": ShmBlockSpec("$rFactor2SMMP_Scoring$", 32, 0, version_block=True)}
 LMU_SPEC = {"data": ShmBlockSpec("LMU_Data", 32, None, guard_name="LMU_SharedMemoryLockData",
@@ -66,7 +19,7 @@ LMU_SPEC = {"data": ShmBlockSpec("LMU_Data", 32, None, guard_name="LMU_SharedMem
 
 
 def test_version_block_accepts_consistent_copy() -> None:
-    shm, mono = _Shm(), [0.0]
+    shm, mono = FakeShm(), [0.0]
     shm.data["$rFactor2SMMP_Scoring$"] = _versioned(7, payload=42)
     buf = _buffer(shm, RF2_SPEC, mono)
     slot = buf.snapshot().slots["scoring"]
@@ -74,14 +27,14 @@ def test_version_block_accepts_consistent_copy() -> None:
 
 
 def test_version_block_rejects_mid_write_copy() -> None:
-    shm, mono = _Shm(), [0.0]
+    shm, mono = FakeShm(), [0.0]
     shm.data["$rFactor2SMMP_Scoring$"] = _versioned(8, end=7)  # begin bumped, end not yet
     buf = _buffer(shm, RF2_SPEC, mono)
     assert buf.snapshot().slots == {} and buf.torn_reads == 3
 
 
 def test_version_block_rejects_copy_overtaken_by_a_write() -> None:
-    shm, mono = _Shm(), [0.0]
+    shm, mono = FakeShm(), [0.0]
     name = "$rFactor2SMMP_Scoring$"
     shm.data[name] = _versioned(7, payload=1)
     copies = iter([_versioned(8, payload=2), _versioned(8, payload=2), _versioned(8, payload=2)])
@@ -105,7 +58,7 @@ def test_version_block_requires_counter_at_zero() -> None:
 
 
 def test_guard_busy_skips_copies_until_idle() -> None:
-    shm, mono = _Shm(), [0.0]
+    shm, mono = FakeShm(), [0.0]
     shm.data["LMU_Data"] = bytes(range(32))
     shm.data["LMU_SharedMemoryLockData"] = _lock(1)
     buf = _buffer(shm, LMU_SPEC, mono)
@@ -116,7 +69,7 @@ def test_guard_busy_skips_copies_until_idle() -> None:
 
 
 def test_guard_busy_after_copy_discards_it() -> None:
-    shm, mono = _Shm(), [0.0]
+    shm, mono = FakeShm(), [0.0]
     shm.data["LMU_Data"] = bytes(32)
     shm.data["LMU_SharedMemoryLockData"] = _lock(0)
     shm.on_read["LMU_Data"] = lambda: shm.data.__setitem__("LMU_SharedMemoryLockData", _lock(1))
@@ -127,7 +80,7 @@ def test_guard_busy_after_copy_discards_it() -> None:
 
 
 def test_missing_guard_reads_unguarded_and_retries(caplog: pytest.LogCaptureFixture) -> None:
-    shm, mono = _Shm(), [0.0]
+    shm, mono = FakeShm(), [0.0]
     shm.data["LMU_Data"] = bytes(32)
     buf = _buffer(shm, LMU_SPEC, mono)
     with caplog.at_level("WARNING", logger="racing.sampler.shm"):
@@ -141,7 +94,7 @@ def test_missing_guard_reads_unguarded_and_retries(caplog: pytest.LogCaptureFixt
 
 
 def test_unchanged_content_block_reopens_after_stall() -> None:
-    shm, mono = _Shm(), [0.0]
+    shm, mono = FakeShm(), [0.0]
     shm.data["LMU_Data"] = bytes(32)
     shm.data["LMU_SharedMemoryLockData"] = _lock(0)
     buf = _buffer(shm, LMU_SPEC, mono)
@@ -155,7 +108,7 @@ def test_unchanged_content_block_reopens_after_stall() -> None:
 
 
 def test_static_content_block_does_not_reopen() -> None:
-    shm, mono = _Shm(), [0.0]
+    shm, mono = FakeShm(), [0.0]
     shm.data["stat"] = bytes(8)
     buf = _buffer(shm, {"static": ShmBlockSpec("stat", 8, None)}, mono)
     buf.snapshot()

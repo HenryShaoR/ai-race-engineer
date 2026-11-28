@@ -42,17 +42,7 @@ from racing.app.agent.voice import (
 from racing.app.harness import LocalHarness
 from racing.common.canonical import EventRecord
 from racing.common.config import AudioConfig, PushToTalkConfig, load_config
-
-
-class _FakeClock:
-    def __init__(self, initial: float = 100.0) -> None:
-        self.now = float(initial)
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, delta_s: float) -> None:
-        self.now += delta_s
+from tests.support.fakes import FakeClock
 
 
 class _FakeAudioInputStream(AudioInputStream):
@@ -222,7 +212,7 @@ class CalloutLibraryTests(unittest.TestCase):
 
 class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
     async def test_priority_ordering_and_fixed_callout_preempts_proactive_llm(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         with tempfile.TemporaryDirectory() as tmp:
             in_stream = _FakeAudioInputStream()
             out_stream = MemoryAudioOutputStream()
@@ -294,7 +284,7 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
                     await backend.stop()
 
     async def test_critical_callout_interrupts_driver_while_non_critical_waits(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         with tempfile.TemporaryDirectory() as tmp:
             audio_io = AudioIO(
                 input_stream=_FakeAudioInputStream(),
@@ -362,7 +352,7 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
                     await backend.stop()
 
     async def test_ptt_press_requeues_unexpired_callout_and_drops_expired_items(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         with tempfile.TemporaryDirectory() as tmp:
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(
@@ -440,7 +430,7 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
                     await backend.stop()
 
     async def test_agent_run_ptt_tap_and_callout_integration(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         with tempfile.TemporaryDirectory() as tmp:
             kb = _FakeKeyboardBackend()
             in_stream = _FakeAudioInputStream()
@@ -498,7 +488,7 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
                 )
 
     async def test_on_ptt_press_drops_queued_driver_turns(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         with tempfile.TemporaryDirectory() as tmp:
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(

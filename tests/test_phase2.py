@@ -48,19 +48,7 @@ from racing.devtools.simulate_db import IncrementalDbSimulator, main as simulate
 from racing.sampler.buffers.replay import RecordingWriter, ReplayBuffer
 from racing.sampler.decoders.maps.f1 import F1_25_SPEC, F1_26_SPEC, F1AutoDecoder
 from racing.sampler.sampler import Sampler
-
-
-class FakeClock:
-    """Deterministic controllable clock for testing data age, expiry, and heartbeat staleness."""
-
-    def __init__(self, initial: float = 0.0) -> None:
-        self.now = float(initial)
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, delta_s: float) -> None:
-        self.now += delta_s
+from tests.support.fakes import FakeClock
 
 
 def _build_f1_replay_fixture(rec_path: Path) -> float:

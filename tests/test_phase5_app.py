@@ -8,40 +8,28 @@ from pathlib import Path
 import pytest
 
 from racing.app.harness import LocalHarness
-from racing.app.harness.repositories.base import SampleRecord
-from racing.app.harness.services.fuel import _derive_energy_per_lap, _timed_laps_remaining
-from racing.common.canonical import FuelState, OwnCarState
+from racing.app.harness.services.fuel import (
+    _derive_energy_per_lap,
+    _timed_laps_remaining,
+)
 from racing.common.db import apply_migrations, connect_db
 from racing.common.games import get_game_prompt, rules_for
-from racing.sampler.buffers.base import RawSlot, RawSnapshot
-from racing.sampler.buffers.replay import RecordingWriter, ReplayBuffer
-from racing.sampler.decoders.maps.lmu import LMU_SPEC
+from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.decoders.maps.rf2 import RF2_SPEC
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
-from test_phase5_rf2 import car, info, lmu_block, rf2_blocks, rf2_snapshot, tel
-
-
-def _rf2_events(states: list[dict]) -> list:
-    decoder = RF2_SPEC.build_decoder()
-    out = []
-    for i, kw in enumerate(states):
-        frame = decoder.decode(rf2_snapshot(*rf2_blocks(info(mCurrentET=10.0 + i), [car(0, 1, mIsPlayer=True, **kw)],
-                                                       [tel(0)]), 10.0 + i, 2 * i + 1))
-        out.extend(frame.native_events)
-    return out
-
-
-def _lmu_events(states: list[tuple[dict, dict]]) -> list:
-    decoder = LMU_SPEC.build_decoder()
-    out = []
-    for i, (scoring_kw, tel_kw) in enumerate(states):
-        data = lmu_block(info(mCurrentET=10.0 + i, mTrackLimitsStepsPerPoint=4, mTrackLimitsStepsPerPenalty=20),
-                         [car(0, 1, mIsPlayer=True, **scoring_kw)], [tel(0, **tel_kw)], player_idx=0)
-        frame = decoder.decode(RawSnapshot(timestamp_s=10.0 + i, slots={"data": RawSlot("data", data, 10.0 + i, i + 1)}))
-        out.extend(frame.native_events)
-    return out
-
+from tests.support.rf2 import (
+    _lmu_events,
+    _penalty_event,
+    _rf2_events,
+    _sample,
+    _write_lmu_timed_race,
+    car,
+    info,
+    rf2_blocks,
+    rf2_snapshot,
+    tel,
+)
 
 # ------------------------------------------------------------------------------ penalties
 
@@ -142,9 +130,6 @@ def test_timed_laps_remaining(time_left: float, lap_s: float, fraction: float, e
     assert _timed_laps_remaining(time_left, lap_s, fraction) == expected
 
 
-def _sample(i: int, lap: int, energy: float, in_pits: bool = False) -> SampleRecord:
-    return SampleRecord(id=i, session_id=1, lap_number=lap, sector=1, recorded_at=float(i), game_time_s=None,
-                        own_car=OwnCarState(in_pits=in_pits), fuel=FuelState(virtual_energy_pct=energy))
 
 
 def test_energy_per_lap_skips_refills_pit_laps_and_the_current_lap() -> None:
@@ -162,23 +147,6 @@ def test_energy_per_lap_skips_refills_pit_laps_and_the_current_lap() -> None:
 # ------------------------------------------------------------------------------ end to end (LMU)
 
 
-def _write_lmu_timed_race(path: Path) -> None:
-    """Timed 600 s race at 100 s laps: a drive-through on lap 3, track limits, energy limited."""
-    with RecordingWriter(path, game_id="lmu", transport="shm") as w:
-        for i in range(390):
-            et = float(i)
-            laps = int(et // 100)
-            pit = 2 if 250 <= et < 262 else 0
-            penalties = 1 if 150 <= et < 262 else 0
-            steps = 0 if et < 130 else (4 if et < 300 else 8)
-            me = car(0, 1, mIsPlayer=True, mTotalLaps=laps, mLapStartET=laps * 100.0,
-                     mLastLapTime=100.0 if laps else 0.0, mBestLapTime=100.0 if laps else -1.0,
-                     mLapDist=(et % 100) * 35.0, mInPits=pit > 0, mPitState=pit, mNumPenalties=penalties)
-            si = info(mTrackName="Bahrain Outer Circuit", mLapDist=3500.0, mCurrentET=et, mMaxLaps=2147483647,
-                      mSessionTimeRemaining=600.0 - et, mTrackLimitsStepsPerPoint=4, mTrackLimitsStepsPerPenalty=20)
-            me_tel = tel(0, mFuel=80.0 - et * 0.01, mFuelCapacity=120.0, mVirtualEnergy=1.0 - 0.015 * et / 100.0,
-                         mTrackLimitsSteps=steps, mFrontTireCompoundName="Medium")
-            w.write_slot("data", lmu_block(si, [me], [me_tel], player_idx=0), et, i + 1)
 
 
 def test_lmu_timed_race_energy_penalties_through_sampler_and_tools(tmp_path: Path) -> None:
@@ -213,7 +181,7 @@ def test_lmu_timed_race_energy_penalties_through_sampler_and_tools(tmp_path: Pat
 
 
 def test_fuel_status_has_no_energy_section_for_rf2(tmp_path: Path) -> None:
-    from test_phase5_rf2 import _write_rf2_race
+    from tests.support.rf2 import _write_rf2_race
 
     rec = tmp_path / "rf2.rec"
     _write_rf2_race(rec)
@@ -230,11 +198,6 @@ def test_fuel_status_has_no_energy_section_for_rf2(tmp_path: Path) -> None:
         conn.close()
 
 
-def _penalty_event(**payload: object):
-    from racing.common.canonical import EventRecord
-
-    return EventRecord(id=1, session_id=1, type="penalty_issued", priority=2, lap=2, created_at=0.0,
-                       payload={"is_player": True, **payload})
 
 
 def test_track_limits_warning_is_an_optional_gentle_reminder() -> None:

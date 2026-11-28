@@ -61,17 +61,7 @@ from racing.common.canonical import (
 )
 from racing.common.config import TurnBasedConfig, load_config
 from racing.common.db import apply_migrations, connect_db
-
-
-class _FakeClock:
-    def __init__(self, initial: float = 100.0) -> None:
-        self.now = float(initial)
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, delta_s: float) -> None:
-        self.now += delta_s
+from tests.support.fakes import FakeClock
 
 
 class _FakeAudioInputStream(AudioInputStream):
@@ -463,7 +453,7 @@ class VoicePipelineTests(unittest.IsolatedAsyncioTestCase):
 
 class TurnBasedBackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_pending_context_expiry_cap_compaction_and_transcript_only_history(self) -> None:
-        clock = _FakeClock(100.0)
+        clock = FakeClock(100.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "tb_compaction.db"
             _seed_v5_race_db(db_path, now_s=clock.now)
@@ -569,7 +559,7 @@ class TurnBasedBackendTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("audio_in", hist_msg)
 
     async def test_agent_integration_proactive_callout_and_barge_in(self) -> None:
-        clock = _FakeClock(200.0)
+        clock = FakeClock(200.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "tb_agent.db"
             _seed_v5_race_db(db_path, now_s=clock.now)
@@ -1094,7 +1084,7 @@ class TurnBasedConfigAndFactoryTests(unittest.TestCase):
 
 class Level2AudioInTests(unittest.IsolatedAsyncioTestCase):
     async def test_gemini_level2_audio_in_tools_and_transcript_only_history(self) -> None:
-        clock = _FakeClock(300.0)
+        clock = FakeClock(300.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "gemini_l2.db"
             _seed_v5_race_db(db_path, now_s=clock.now)
@@ -1180,7 +1170,7 @@ class Level2AudioInTests(unittest.IsolatedAsyncioTestCase):
                 await backend.stop()
 
     async def test_openai_level2_audio_in_modalities_and_tool_loop(self) -> None:
-        clock = _FakeClock(350.0)
+        clock = FakeClock(350.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "openai_l2.db"
             _seed_v5_race_db(db_path, now_s=clock.now)
@@ -1299,7 +1289,7 @@ class Level2AudioInTests(unittest.IsolatedAsyncioTestCase):
                     build_voice_backend(cfg, harness=harness, audio_io=audio_io)
 
     async def test_level2_history_placeholder_timeout_and_silence_suppression(self) -> None:
-        clock = _FakeClock(400.0)
+        clock = FakeClock(400.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "l2_robust.db"
             _seed_v5_race_db(db_path, now_s=clock.now)
@@ -1365,7 +1355,7 @@ class Level2AudioInTests(unittest.IsolatedAsyncioTestCase):
 
 class Level3AudioOutTests(unittest.IsolatedAsyncioTestCase):
     async def test_openai_level3_audio_in_audio_out_tool_loop_and_transcript_history(self) -> None:
-        clock = _FakeClock(500.0)
+        clock = FakeClock(500.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "openai_l3.db"
             _seed_v5_race_db(db_path, now_s=clock.now)
@@ -1450,7 +1440,7 @@ class Level3AudioOutTests(unittest.IsolatedAsyncioTestCase):
                 await backend.stop()
 
     async def test_level3_proactive_event_and_cancellation(self) -> None:
-        clock = _FakeClock(550.0)
+        clock = FakeClock(550.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "l3_events_cancel.db"
             _seed_v5_race_db(db_path, now_s=clock.now)

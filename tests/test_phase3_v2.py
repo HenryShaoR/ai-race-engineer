@@ -35,17 +35,7 @@ from racing.common.config import (
     load_config,
 )
 from racing.common.db import apply_migrations, connect_db
-
-
-class _FakeClock:
-    def __init__(self, initial: float = 100.0) -> None:
-        self.now = float(initial)
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, delta_s: float) -> None:
-        self.now += delta_s
+from tests.support.fakes import FakeClock
 
 
 class _FakeAudioInputStream(AudioInputStream):
@@ -313,7 +303,7 @@ class RealtimeConfigTests(unittest.TestCase):
 class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_gemini_ptt_mode_tools_resampling_latency_events_and_resync(self) -> None:
         now_s = 100.0
-        clock = _FakeClock(10.0)
+        clock = FakeClock(10.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "gemini_ptt.db"
             _seed_v2_race_db(db_path, now_s=now_s)
@@ -601,7 +591,7 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_gemini_inactivity_close_stays_idle_then_auto_reconnects_on_next_turn(self) -> None:
         now_s = 120.0
-        clock = _FakeClock(50.0)
+        clock = FakeClock(50.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "gemini_inactivity.db"
             _seed_v2_race_db(db_path, now_s=now_s)
@@ -698,7 +688,7 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_gemini_always_on_quiet_streaming_allows_proactive_resync(self) -> None:
         now_s = 120.0
-        clock = _FakeClock(50.0)
+        clock = FakeClock(50.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "gemini_quiet_resync.db"
             _seed_v2_race_db(db_path, now_s=now_s)
@@ -747,7 +737,7 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_gemini_proactive_race_finished_uses_speak_prompt_with_inline_summary(self) -> None:
         now_s = 120.0
-        clock = _FakeClock(50.0)
+        clock = FakeClock(50.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "gemini_finish_prompt.db"
             _seed_v2_race_db(db_path, now_s=now_s)
@@ -831,7 +821,7 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
 class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_openai_ptt_mode_tools_resampling_cancel_and_resync(self) -> None:
         now_s = 150.0
-        clock = _FakeClock(50.0)
+        clock = FakeClock(50.0)
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "openai_ptt.db"
             _seed_v2_race_db(db_path, now_s=now_s)

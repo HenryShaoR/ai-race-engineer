@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import json
 import logging
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from racing.app.harness import LocalHarness
 from racing.common.canonical import EventRecord, Provenance
@@ -21,117 +21,51 @@ from racing.sampler.buffers.acc_broadcast import (
     classify_broadcast,
     resolve_client_settings,
 )
-from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot, TelemetryBuffer
 from racing.sampler.buffers.composite import ChannelCollisionError, CompositeBuffer
-from racing.sampler.buffers.replay import RecordingReader, RecordingWriter, ReplayBuffer
+from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
 from racing.sampler.decoders.maps import acc_broadcast as bc
 from racing.sampler.decoders.maps.acc import ACC_SPEC
-from racing.sampler.decoders.maps.acc_standings import LapValidityLatch, SplineGapTracker
-from racing.sampler.decoders.maps.ac_structs import AccGraphics
+from racing.sampler.decoders.maps.acc_standings import (
+    LapValidityLatch,
+    SplineGapTracker,
+)
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
-
-from tests.test_phase4_acc import acc_graphics, acc_physics, acc_static
-
-PLAYER, RIVAL, BACKMARKER = 5, 7, 9
-TRACK_M = 3900
-
+from tests.support.acc import acc_physics, acc_static
+from tests.support.acc_broadcast import (
+    BACKMARKER,
+    PLAYER,
+    RIVAL,
+    TRACK_M,
+    Clock,
+    FakeSocket,
+    StaticBuffer,
+    _udp,
+    _write_composite_race,
+    car_update,
+    decode_acc_broadcast,
+    entry_car,
+    entry_list,
+    graphics_with_player,
+    realtime,
+    track,
+)
 
 # ---------------------------------------------------------------------------- builders
 
 
-def lap(ms: int | None = None, *, car: int = 0, invalid: bool = False, splits=()) -> bc.LapInfo:
-    return bc.LapInfo(ms, car, 0, tuple(splits), invalid, not invalid, False, False)
 
 
-def car_update(
-    idx: int,
-    *,
-    position: int,
-    laps: int,
-    spline: float,
-    location: int = bc.CarLocation.TRACK,
-    best: int | None = None,
-    last: int | None = None,
-    last_invalid: bool = False,
-    current_invalid: bool = False,
-) -> bytes:
-    return bc.encode_car_update(
-        bc.CarUpdate(
-            car_index=idx,
-            driver_index=0,
-            driver_count=1,
-            gear=3,
-            world_x=1.0,
-            world_y=2.0,
-            yaw=0.5,
-            location=location,
-            speed_kmh=180,
-            position=position,
-            cup_position=position,
-            track_position=position,
-            spline_position=spline,
-            laps=laps,
-            delta_ms=0,
-            best_session_lap=lap(best, car=idx),
-            last_lap=lap(last, car=idx, invalid=last_invalid),
-            current_lap=lap(1000, car=idx, invalid=current_invalid),
-        )
-    )
 
 
-def entry_car(idx: int, first: str, last: str, short: str = "") -> bytes:
-    return bc.encode_entry_list_car(
-        bc.EntryListCar(
-            car_index=idx,
-            car_model=35,
-            team_name="Team",
-            race_number=idx,
-            cup_category=0,
-            current_driver_index=0,
-            nationality=0,
-            drivers=(bc.DriverInfo(first, last, short, 0, 0),),
-        )
-    )
 
 
-def realtime(session_index: int = 0, session_type: int = 10, focused: int = PLAYER) -> bytes:
-    return bc.encode_realtime_update(
-        bc.RealtimeUpdate(
-            event_index=0,
-            session_index=session_index,
-            session_type=session_type,
-            phase=5,
-            session_time_ms=1000.0,
-            session_end_time_ms=600000.0,
-            focused_car_index=focused,
-            active_camera_set="Drivable",
-            active_camera="Cockpit",
-            hud_page="Basic HUD",
-            replay_playing=False,
-            time_of_day_ms=43200000.0,
-            ambient_temp_c=22,
-            track_temp_c=30,
-            clouds=0.2,
-            rain_level=0.0,
-            wetness=0.0,
-            best_session_lap=lap(None),
-        )
-    )
 
 
-def track(meters: int = TRACK_M) -> bytes:
-    return bc.encode_track_data(bc.TrackData(1, "brands_hatch", 7, meters))
 
 
-def entry_list(*cars: int) -> bytes:
-    return bc.encode_entry_list(bc.EntryList(1, tuple(cars)))
 
 
-def graphics_with_player(player: int = PLAYER, **kwargs) -> bytes:
-    g = AccGraphics.from_buffer_copy(acc_graphics(**kwargs))
-    g.playerCarID = player
-    return bytes(g)
 
 
 # ---------------------------------------------------------------------------- protocol
@@ -255,31 +189,8 @@ class ConfigTests(unittest.TestCase):
 # ---------------------------------------------------------------------------- client buffer
 
 
-class FakeSocket:
-    def __init__(self) -> None:
-        self.sent: list[bytes] = []
-        self.closed = False
-
-    def sendto(self, data: bytes, _address) -> int:
-        self.sent.append(data)
-        return len(data)
-
-    def recvfrom(self, _bufsize: int):
-        raise TimeoutError
-
-    def settimeout(self, _value) -> None:
-        pass
-
-    def close(self) -> None:
-        self.closed = True
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.t = 100.0
-
-    def __call__(self) -> float:
-        return self.t
 
 
 class ClientTests(unittest.TestCase):
@@ -391,28 +302,6 @@ class ClientTests(unittest.TestCase):
 # ---------------------------------------------------------------------------- composite
 
 
-class StaticBuffer(TelemetryBuffer):
-    def __init__(self, slots: dict[str, bytes], *, fail: bool = False, ts: float = 1.0) -> None:
-        self._slots = {ch: RawSlot(ch, d, ts, 1) for ch, d in slots.items()}
-        self.fail = fail
-        self.ts = ts
-        self.opened = self.closed = False
-        self.events = [RawEvent("udp.event", b"x", ts, 1)]
-
-    def open(self) -> None:
-        if self.fail:
-            raise OSError("boom")
-        self.opened = True
-
-    def snapshot(self) -> RawSnapshot:
-        events, self.events = tuple(self.events), []
-        return RawSnapshot(self.ts, dict(self._slots), events)
-
-    def drain_events(self) -> list[RawEvent]:
-        return []
-
-    def close(self) -> None:
-        self.closed = True
 
 
 class CompositeTests(unittest.TestCase):
@@ -514,22 +403,8 @@ class ValidityLatchTests(unittest.TestCase):
 # ---------------------------------------------------------------------------- decoder
 
 
-class _Decode:
-    def __init__(self, broadcast: bool = True) -> None:
-        self.decoder = ACC_SPEC.with_broadcast(broadcast).build_decoder()
-        self.slots: dict[str, RawSlot] = {}
-        self.seq = 0
-
-    def __call__(self, ts: float, **channels: bytes):
-        for ch, data in channels.items():
-            ch = ch.replace("__", ".")
-            self.seq += 1
-            self.slots[ch] = RawSlot(ch, data, ts, self.seq)
-        return self.decoder.decode(RawSnapshot(ts, dict(self.slots)))
 
 
-def _udp(**cars: bytes) -> dict[str, bytes]:
-    return {f"udp__car__{k}": v for k, v in cars.items()}
 
 
 class DecoderTests(unittest.TestCase):
@@ -542,7 +417,7 @@ class DecoderTests(unittest.TestCase):
             self.assertEqual(off[path], Provenance.UNAVAILABLE, path)
 
     def test_standings_from_broadcast(self) -> None:
-        dec = _Decode()
+        dec = decode_acc_broadcast()
         dec(
             0.0,
             static=acc_static(),
@@ -579,7 +454,7 @@ class DecoderTests(unittest.TestCase):
         self.assertIn("standings", f.freshness)
 
     def test_stale_and_unlisted_cars_are_dropped(self) -> None:
-        dec = _Decode()
+        dec = decode_acc_broadcast()
         dec(0.0, static=acc_static(), graphics=graphics_with_player(packet_id=1), udp__realtime=realtime(),
             udp__entry_list=entry_list(PLAYER, RIVAL),
             **_udp(**{str(RIVAL): car_update(RIVAL, position=1, laps=0, spline=0.1),
@@ -590,14 +465,14 @@ class DecoderTests(unittest.TestCase):
         self.assertEqual([e.car_index for e in f.standings.entries], [PLAYER])
 
     def test_focused_car_fallback_when_player_id_unknown(self) -> None:
-        dec = _Decode()
+        dec = decode_acc_broadcast()
         f = dec(0.0, static=acc_static(), graphics=graphics_with_player(99, packet_id=1),
                 udp__realtime=realtime(focused=RIVAL),
                 **_udp(**{str(RIVAL): car_update(RIVAL, position=1, laps=0, spline=0.1)}))
         self.assertEqual(f.standings.player_car_index, RIVAL)
 
     def test_lap_validity_follows_shm_lap(self) -> None:
-        dec = _Decode()
+        dec = decode_acc_broadcast()
         base = dict(static=acc_static(), physics=acc_physics(packet_id=1), udp__realtime=realtime())
         f = dec(0.0, graphics=graphics_with_player(packet_id=1, completed_laps=0), **base,
                 **_udp(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.3)}))
@@ -615,7 +490,7 @@ class DecoderTests(unittest.TestCase):
         self.assertFalse(f.own_car.current_lap_invalid)
 
     def test_qualifying_gaps_are_best_lap_deltas(self) -> None:
-        dec = _Decode()
+        dec = decode_acc_broadcast()
         f = dec(0.0, static=acc_static(), graphics=graphics_with_player(packet_id=1, session=1),
                 udp__realtime=realtime(session_type=4),
                 **_udp(**{str(RIVAL): car_update(RIVAL, position=1, laps=3, spline=0.1, best=90000),
@@ -624,7 +499,7 @@ class DecoderTests(unittest.TestCase):
         self.assertEqual(f.standings.entries[1].gap_to_car_ahead_s, 0.75)
 
     def test_gaps_freeze_at_each_finish_after_session_over(self) -> None:
-        dec = _Decode()
+        dec = decode_acc_broadcast()
 
         # The clock runs out at 190 s; the leader finishes at 200 s and is teleported to the pits.
         # PLAYER finishes 3 s later. BACKMARKER (a lap down) crosses at 198 s, before the leader
@@ -656,7 +531,7 @@ class DecoderTests(unittest.TestCase):
         self.assertAlmostEqual(gaps[BACKMARKER], 118.0, delta=0.1)  # not frozen at the 198 s crossing
 
     def test_shm_status_off_still_passes_udp(self) -> None:
-        dec = _Decode()
+        dec = decode_acc_broadcast()
         f = dec(0.0, static=acc_static(), graphics=graphics_with_player(packet_id=1, status=0),
                 udp__realtime=realtime(),
                 **_udp(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.1)}))
@@ -666,58 +541,6 @@ class DecoderTests(unittest.TestCase):
 # ---------------------------------------------------------------------------- end to end
 
 
-def _write_composite_race(path: Path) -> None:
-    """3 laps of 100 s. RIVAL leads by 2 s, BACKMARKER is 5 s behind. Player's lap 2 is invalid."""
-
-    def progress(t: float, delay: float) -> tuple[int, float]:
-        p = max(0.0, (t - delay) / 100.0)
-        return int(p), p - int(p)
-
-    with RecordingWriter(path, game_id="acc", transport="composite") as w:
-        seq = 0
-
-        def put(ch: str, data: bytes, ts: float) -> None:
-            nonlocal seq
-            seq += 1
-            w.write_slot(ch, data, ts, seq)
-
-        put("static", acc_static(), 0.0)
-        put("udp.registration", bc.encode_registration_result(bc.RegistrationResult(1, True, False, "")), 0.0)
-        put("udp.track", track(), 0.05)
-        put("udp.entry_list", entry_list(PLAYER, RIVAL, BACKMARKER), 0.05)
-        for idx, (first, last) in ((PLAYER, ("Max", "Driver")), (RIVAL, ("Ana", "Silva")),
-                                   (BACKMARKER, ("Ben", "Back"))):
-            put(f"udp.entry.{idx}", entry_car(idx, first, last), 0.05)
-        for i in range(1, 1222):
-            ts = i * 0.25
-            put("udp.realtime", realtime(), ts)
-            for idx, delay, pos in ((RIVAL, -2.0, 1), (PLAYER, 0.0, 2), (BACKMARKER, 5.0, 3)):
-                laps, spline = progress(ts, delay)
-                invalid = idx == PLAYER and laps == 1 and spline >= 0.5
-                put(
-                    f"udp.car.{idx}",
-                    car_update(idx, position=pos, laps=laps, spline=spline,
-                               last=100000 if laps else None, best=100000 if laps else None,
-                               current_invalid=invalid, last_invalid=idx == PLAYER and laps == 2),
-                    ts,
-                )
-            if i % 2 == 0:
-                laps, spline = progress(ts, 0.0)
-                put("physics", acc_physics(packet_id=1000 + i, fuel_l=60.0 - ts * 0.01), ts)
-                put(
-                    "graphics",
-                    graphics_with_player(
-                        packet_id=i,
-                        completed_laps=laps,
-                        cur_ms=int(spline * 100000),
-                        last_ms=100000 if laps else 2147483647,
-                        best_ms=100000 if laps else 2147483647,
-                        sector=min(2, int(spline * 3)),
-                        distance=ts * 39.0,
-                        position=2,
-                    ),
-                    ts,
-                )
 
 
 class EndToEndTests(unittest.TestCase):

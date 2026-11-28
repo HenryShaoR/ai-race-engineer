@@ -7,9 +7,7 @@ committed, so blocks are built from the sparse structs here.
 from __future__ import annotations
 
 import ctypes
-import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -18,13 +16,12 @@ from racing.common.canonical import FlagType, Provenance, SafetyCarStatus, Sessi
 from racing.common.config import load_config
 from racing.common.db import apply_migrations, connect_db
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
-from racing.sampler.buffers.replay import RecordingWriter, ReplayBuffer
+from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.decoders.maps.lmu import LMU_PLUGIN_SPEC, LMU_SPEC, LmuSpec
 from racing.sampler.decoders.maps.rf2 import RF2_SPEC, session_type_for
 from racing.sampler.decoders.maps.rf2_structs import (
     LMU_BUILTIN_LAYOUT,
     RF2_PLUGIN_LAYOUT,
-    Rf2Layout,
     Rf2ScoringInfo,
     Rf2VehicleScoring,
     Rf2VehicleTelemetry,
@@ -32,96 +29,18 @@ from racing.sampler.decoders.maps.rf2_structs import (
 )
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
-
-K = 273.15
-
-
-def _fill(obj: Any, values: dict[str, Any]) -> Any:
-    for name, value in values.items():
-        if isinstance(value, str):
-            value = value.encode("utf-8")
-        if isinstance(value, (list, tuple)):
-            arr = getattr(obj, name)
-            for i, v in enumerate(value):
-                arr[i] = v
-        else:
-            setattr(obj, name, value)
-    return obj
-
-
-def info(**kw: Any) -> Rf2ScoringInfo:
-    base = dict(mTrackName="Zandvoort 2021", mSession=10, mCurrentET=100.0, mEndET=0.0, mMaxLaps=5,
-                mLapDist=4245.6, mGamePhase=5, mSectorFlag=[11, 11, 11], mInRealtime=True,
-                mAmbientTemp=16.9, mTrackTemp=25.1)
-    base.update(kw)
-    return _fill(Rf2ScoringInfo(), base)
-
-
-def car(car_id: int, place: int, **kw: Any) -> Rf2VehicleScoring:
-    base = dict(mID=car_id, mPlace=place, mDriverName=f"Driver {car_id}", mTotalLaps=1, mSector=1,
-                mLapDist=1000.0, mLastLapTime=110.0 + place, mBestLapTime=110.0 + place,
-                mTimeBehindLeader=(place - 1) * 1.5, mTimeBehindNext=1.5 if place > 1 else 0.0,
-                mCountLapFlag=2, mLapStartET=60.0)
-    base.update(kw)
-    return _fill(Rf2VehicleScoring(), base)
-
-
-def tel(car_id: int, **kw: Any) -> Rf2VehicleTelemetry:
-    t = _fill(Rf2VehicleTelemetry(), dict(mID=car_id, mGear=4, mEngineRPM=6339.0, mFuel=18.8,
-                                          mFuelCapacity=26.5, mRearBrakeBias=0.44,
-                                          mFrontTireCompoundName="Slicks Road", mLocalVel=[0.0, 0.0, -50.0]))
-    for w in t.mWheels:
-        _fill(w, dict(mWear=0.98, mTemperature=[K + 60.0, K + 62.0, K + 64.0], mTireCarcassTemperature=K + 70.0,
-                      mPressure=138.0, mBrakeTemp=K + 300.0))
-    return _fill(t, kw)
-
-
-def _put(buf: bytearray, offset: int, struct_obj: Any) -> None:
-    raw = bytes(struct_obj)
-    buf[offset:offset + len(raw)] = raw
-
-
-def _write_arrays(layout: Rf2Layout, scoring: bytearray, telemetry: bytearray, si: Any,
-                  vehicles: list[Any], telems: list[Any]) -> None:
-    si.mNumVehicles = len(vehicles)
-    _put(scoring, layout.scoring_info_offset, si)
-    for i, v in enumerate(vehicles):
-        _put(scoring, layout.scoring_vehicles_offset + i * ctypes.sizeof(Rf2VehicleScoring), v)
-    count = layout.telemetry_count_type(len(telems))
-    _put(telemetry, layout.telemetry_count_offset, count)
-    for i, t in enumerate(telems):
-        _put(telemetry, layout.telemetry_vehicles_offset + i * ctypes.sizeof(Rf2VehicleTelemetry), t)
-
-
-def rf2_blocks(si: Any, vehicles: list[Any], telems: list[Any], version: int = 1) -> tuple[bytes, bytes]:
-    layout = RF2_PLUGIN_LAYOUT
-    scoring, telemetry = bytearray(layout.scoring_size), bytearray(layout.telemetry_size)
-    _write_arrays(layout, scoring, telemetry, si, vehicles, telems)
-    for b in (scoring, telemetry):
-        b[0:8] = version.to_bytes(4, "little") * 2
-    return bytes(scoring), bytes(telemetry)
-
-
-def lmu_block(si: Any, vehicles: list[Any], telems: list[Any], player_idx: int | None) -> bytes:
-    layout = LMU_BUILTIN_LAYOUT
-    data = bytearray(layout.scoring_size)
-    _write_arrays(layout, data, data, si, vehicles, telems)
-    if player_idx is not None:
-        data[layout.player_index_offset] = player_idx
-        data[layout.player_valid_offset] = 1
-    return bytes(data)
-
-
-def rf2_snapshot(scoring: bytes, telemetry: bytes, ts: float, seq: int) -> RawSnapshot:
-    return RawSnapshot(timestamp_s=ts, slots={
-        "scoring": RawSlot("scoring", scoring, ts, seq), "telemetry": RawSlot("telemetry", telemetry, ts, seq + 1)})
-
-
-def decode_rf2(si: Any, vehicles: list[Any], telems: list[Any], decoder: Any = None, ts: float = 100.0,
-               seq: int = 1) -> Any:
-    decoder = decoder or RF2_SPEC.build_decoder()
-    return decoder.decode(rf2_snapshot(*rf2_blocks(si, vehicles, telems), ts, seq))
-
+from tests.support.rf2 import (
+    _lmu_cars,
+    _write_rf2_race,
+    car,
+    decode_rf2,
+    info,
+    lmu_block,
+    rf2_blocks,
+    rf2_snapshot,
+    tel,
+)
+from tests.support.structs import fill_struct
 
 # ------------------------------------------------------------------------------ structs
 
@@ -167,7 +86,7 @@ def test_rf2_player_joined_by_id_and_units_converted() -> None:
 def test_rf2_garage_temperatures_are_unavailable() -> None:
     cold = tel(0)
     for w in cold.mWheels:
-        _fill(w, dict(mTemperature=[0.0, 0.0, 0.0], mTireCarcassTemperature=0.0, mBrakeTemp=0.0))
+        fill_struct(w, dict(mTemperature=[0.0, 0.0, 0.0], mTireCarcassTemperature=0.0, mBrakeTemp=0.0))
     f = decode_rf2(info(), [car(0, 1, mIsPlayer=True)], [cold])
     assert f.tyres.fl.surface_temp_c is None and f.tyres.fl.brake_temp_c is None
 
@@ -249,11 +168,6 @@ def test_rf2_capabilities() -> None:
 # ------------------------------------------------------------------------------ LMU decoder
 
 
-def _lmu_cars() -> tuple[list[Any], list[Any]]:
-    vehicles = [car(5, 1, mDriverName="Nicky Catsburg"), car(0, 2, mIsPlayer=True, mPitState=4)]
-    telems = [tel(5), tel(0, mVirtualEnergy=0.966, mSoC=0.5, mTC=6, mTCMax=11, mABS=0, mABSMax=0,
-                           mMotorMap=1, mMotorMapMax=1, mTrackLimitsSteps=11, mFrontTireCompoundName="Medium")]
-    return vehicles, telems
 
 
 def test_lmu_builtin_single_block() -> None:
@@ -311,28 +225,6 @@ def test_lmu_config_source(tmp_path: Path) -> None:
 # ------------------------------------------------------------------------------ end to end
 
 
-def _write_rf2_race(path: Path) -> None:
-    """Formation, green, a local yellow, lap 1 ends in the pit lane with a stop, finish."""
-    with RecordingWriter(path, game_id="rf2", transport="shm") as w:
-        seq = 0
-        rival = car(4, 1)
-        for i in range(260):
-            et = i * 1.0
-            phase = 3 if et < 10 else (5 if et < 250 else 8)
-            laps = 0 if et < 110 else (1 if et < 200 else 2)
-            pit = 2 if 105 <= et < 112 else (3 if 112 <= et < 130 else (4 if 130 <= et < 140 else 0))
-            sectors = [1, 11, 11] if 40 <= et < 46 else [11, 11, 11]
-            me = car(0, 2, mIsPlayer=True, mTotalLaps=laps, mLapStartET={0: 10.0, 1: 110.0, 2: 200.0}[laps],
-                     mLastLapTime={0: 0.0, 1: 100.0, 2: 90.0}[laps], mBestLapTime={0: -1.0, 1: 100.0, 2: 90.0}[laps],
-                     mInPits=pit > 0, mPitState=pit, mNumPitstops=1 if et >= 140 else 0,
-                     mLapDist=(et % 100) * 40.0, mCountLapFlag=2)
-            rival.mTotalLaps = laps
-            si = info(mCurrentET=et, mGamePhase=phase, mSectorFlag=sectors, mMaxLaps=2)
-            fuel = 20.0 - et * 0.01 + (5.0 if et >= 120 else 0.0)
-            scoring, telemetry = rf2_blocks(si, [rival, me], [tel(4), tel(0, mFuel=fuel)], version=i + 1)
-            for ch, data in (("scoring", scoring), ("telemetry", telemetry)):
-                seq += 1
-                w.write_slot(ch, data, et, seq)
 
 
 def test_rf2_replay_through_sampler_and_tools(tmp_path: Path) -> None:

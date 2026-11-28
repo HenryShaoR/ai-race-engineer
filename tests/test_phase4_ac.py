@@ -6,135 +6,46 @@ recording itself is not committed, so blocks are built from the ctypes structs h
 
 from __future__ import annotations
 
-import ctypes
 import json
-from pathlib import Path
-import struct
 import tempfile
 import unittest
+from pathlib import Path
 
 from racing.app.harness import LocalHarness
 from racing.common.canonical import FlagType, Provenance, SessionType
 from racing.common.db import apply_migrations, connect_db
-from racing.sampler.buffers.base import RawSlot, RawSnapshot
-from racing.sampler.buffers.replay import RecordingWriter, ReplayBuffer
+from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.buffers.shm import ShmBlockSpec, ShmBuffer
-from racing.sampler.decoders.maps.ac import AC_SPEC, INT32_MAX
-from racing.sampler.decoders.maps.ac_structs import AcGraphics, AcPhysics, AcStatic
+from racing.sampler.decoders.maps.ac import INT32_MAX
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
+from tests.support.ac import (
+    _counter_block,
+    _write_ac_race,
+    _write_ac_session,
+    ac_graphics,
+    ac_physics,
+    ac_static,
+    decode_ac,
+)
+from tests.support.fakes import FakeShm
 
 # ---------------------------------------------------------------------------- synthetic AC blocks
 
 
-def _set_wstr(arr: ctypes.Array, text: str) -> None:
-    for i, ch in enumerate(text[: len(arr) - 1]):
-        arr[i] = ord(ch)
 
 
-def ac_static(*, track: str = "aa_ims", car: str = "rss_gtm_macca_72_evo_v8") -> bytes:
-    st = AcStatic()
-    _set_wstr(st.smVersion, "1.7")
-    _set_wstr(st.acVersion, "1.16.4")
-    _set_wstr(st.track, track)
-    _set_wstr(st.carModel, car)
-    st.maxRpm = 7950
-    st.maxFuel = 110.0
-    st.trackSPlineLength = 4050.354
-    return bytes(st)
 
 
-def ac_graphics(
-    *,
-    packet_id: int,
-    status: int = 2,
-    session: int = 0,
-    completed_laps: int = 0,
-    position: int = 1,
-    cur_ms: int = 14235,
-    last_ms: int = 0,
-    best_ms: int = 0,
-    sector: int = 0,
-    last_sector_ms: int = 0,
-    distance: float = 3.0,
-    norm_pos: float = 0.5,
-    in_pit: int = 0,
-    in_pit_lane: int = 0,
-    flag: int = 0,
-    session_time_left: float = -14850.0,
-) -> bytes:
-    g = AcGraphics()
-    g.packetId = packet_id
-    g.status = status
-    g.session = session
-    g.completedLaps = completed_laps
-    g.position = position
-    g.iCurrentTime = cur_ms
-    g.iLastTime = last_ms
-    g.iBestTime = best_ms
-    g.currentSectorIndex = sector
-    g.lastSectorTime = last_sector_ms
-    g.distanceTraveled = distance
-    g.normalizedCarPosition = norm_pos
-    g.isInPit = in_pit
-    g.isInPitLane = in_pit_lane
-    g.flag = flag
-    g.sessionTimeLeft = session_time_left
-    _set_wstr(g.tyreCompound, "Dry (D)")
-    return bytes(g)
 
 
-def ac_physics(
-    *,
-    packet_id: int,
-    fuel_l: float = 49.99,
-    gear: int = 2,
-    speed: float = 242.9,
-    limiter: int = 0,
-) -> bytes:
-    p = AcPhysics()
-    p.packetId = packet_id
-    p.fuel = fuel_l
-    p.gear = gear
-    p.rpms = 7147
-    p.speedKmh = speed
-    p.pitLimiterOn = limiter
-    p.brakeBias = 0.64
-    p.airTemp = 29.4
-    p.roadTemp = 36.2
-    corners = [
-        (24.6, 70.0, 58.0, 100.0, 52.0),
-        (24.6, 70.0, 59.0, 99.99, 52.0),
-        (23.5, 70.0, 61.0, 100.0, 46.0),
-        (23.5, 71.0, 64.0, 100.0, 46.0),
-    ]
-    for i, (press, core, mid, wear, brake) in enumerate(corners):
-        p.wheelsPressure[i] = press
-        p.tyreCoreTemperature[i] = core
-        p.tyreTempM[i] = mid
-        p.tyreWear[i] = wear
-        p.brakeTemp[i] = brake
-    return bytes(p)
 
 
-class _Decode:
-    """Feeds synthetic channel payloads into a fresh decoder the way a buffer would."""
-
-    def __init__(self, spec=AC_SPEC) -> None:
-        self.decoder = spec.build_decoder()
-        self.slots: dict[str, RawSlot] = {}
-        self.seq = 0
-
-    def __call__(self, ts: float, **channels: bytes):
-        for ch, data in channels.items():
-            self.seq += 1
-            self.slots[ch] = RawSlot(ch, data, ts, self.seq)
-        return self.decoder.decode(RawSnapshot(ts, dict(self.slots)))
 
 
 class AcDecoderTests(unittest.TestCase):
     def test_canonical_values_units_and_provenance(self) -> None:
-        dec = _Decode()
+        dec = decode_ac()
         f = dec(0.0, static=ac_static(), physics=ac_physics(packet_id=4445), graphics=ac_graphics(packet_id=1))
         self.assertEqual(f.session.game_id, "ac")
         self.assertEqual(f.session.track_name, "aa_ims")
@@ -171,7 +82,7 @@ class AcDecoderTests(unittest.TestCase):
             self.assertEqual(caps[native], Provenance.NATIVE, native)
 
     def test_reverse_neutral_gear_and_lap_time_sentinels(self) -> None:
-        dec = _Decode()
+        dec = decode_ac()
         dec(0.0, static=ac_static(), graphics=ac_graphics(packet_id=1, last_ms=INT32_MAX, best_ms=INT32_MAX))
         self.assertEqual(dec(0.1, physics=ac_physics(packet_id=1, gear=0)).own_car.gear, -1)
         f = dec(0.2, physics=ac_physics(packet_id=2, gear=1))
@@ -180,7 +91,7 @@ class AcDecoderTests(unittest.TestCase):
         self.assertIsNone(f.own_car.best_lap_time_ms)
 
     def test_sector_times_from_last_sector_time_transitions(self) -> None:
-        dec = _Decode()
+        dec = decode_ac()
         dec(0.0, static=ac_static(), graphics=ac_graphics(packet_id=1, sector=0))
         f = dec(34.15, graphics=ac_graphics(packet_id=2, sector=1, last_sector_ms=17174))
         self.assertEqual((f.own_car.sector, f.own_car.sector1_time_ms), (2, 17174))
@@ -191,7 +102,7 @@ class AcDecoderTests(unittest.TestCase):
         self.assertIsNone(f.own_car.sector1_time_ms)
 
     def test_session_uid_stable_then_changes_on_restart_and_session_type(self) -> None:
-        dec = _Decode()
+        dec = decode_ac()
         uid1 = dec(0.0, static=ac_static(), graphics=ac_graphics(packet_id=1, distance=10.0)).session.session_uid
         uid_same = dec(1.0, graphics=ac_graphics(packet_id=2, distance=900.0, completed_laps=1)).session.session_uid
         self.assertEqual(uid1, uid_same)
@@ -201,7 +112,7 @@ class AcDecoderTests(unittest.TestCase):
         self.assertNotEqual(uid_race, uid_restart)
 
     def test_game_off_or_replay_ignores_garbage_blocks(self) -> None:
-        dec = _Decode()
+        dec = decode_ac()
         dec(
             0.0,
             static=ac_static(),
@@ -216,7 +127,7 @@ class AcDecoderTests(unittest.TestCase):
         self.assertEqual(replay.own_car.current_lap, 3)
 
     def test_flag_codes(self) -> None:
-        dec = _Decode()
+        dec = decode_ac()
         dec(0.0, static=ac_static(), graphics=ac_graphics(packet_id=1))
         expected = {
             1: FlagType.BLUE,
@@ -252,45 +163,15 @@ class GameRulesTests(unittest.TestCase):
 # ---------------------------------------------------------------------------- ShmBuffer
 
 
-class _FakeBlock:
-    def __init__(self, owner: "_FakeShm", name: str) -> None:
-        self.owner = owner
-        self.name = name
-        self.size = len(owner.data[name])
-
-    def read(self, size: int | None = None) -> bytes:
-        hook = self.owner.on_read.get(self.name)
-        if hook is not None:
-            hook()
-        data = self.owner.data[self.name]
-        return data if size is None else data[:size]
-
-    def close(self) -> None:
-        pass
 
 
-class _FakeShm:
-    def __init__(self) -> None:
-        self.data: dict[str, bytes] = {}
-        self.on_read: dict[str, object] = {}
-        self.opened: list[str] = []
-
-    def opener(self, name: str, min_size: int) -> _FakeBlock:
-        if name not in self.data:
-            raise FileNotFoundError(name)
-        if len(self.data[name]) < min_size:
-            raise ValueError(f"{name}: mapping too small")
-        self.opened.append(name)
-        return _FakeBlock(self, name)
 
 
-def _counter_block(counter: int, size: int = 16) -> bytes:
-    return struct.pack("<i", counter) + bytes(size - 4)
 
 
 class ShmBufferTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.shm = _FakeShm()
+        self.shm = FakeShm()
         self.mono = [0.0]
         self.buf = ShmBuffer(
             {"physics": ShmBlockSpec("phys", 16, 0), "static": ShmBlockSpec("stat", 8, None)},
@@ -367,74 +248,8 @@ class ShmBufferTests(unittest.TestCase):
 # ---------------------------------------------------------------------------- end to end
 
 
-def _write_ac_session(path: Path) -> None:
-    """Two laps at Indianapolis with a pit-lane pass on lap 1, sampled every 0.5 s."""
-    with RecordingWriter(path, game_id="ac", transport="shm") as w:
-        seq = 0
-
-        def put(ch: str, data: bytes, ts: float) -> None:
-            nonlocal seq
-            seq += 1
-            w.write_slot(ch, data, ts, seq)
-
-        put("static", ac_static(), 0.0)
-        fuel = 49.99
-        for i in range(400):
-            ts = i * 0.5
-            lap = 0 if ts < 87.0 else (1 if ts < 165.0 else 2)
-            pit_lane = 1 if 69.5 <= ts < 108.0 else 0
-            fuel -= 0.01
-            put("physics", ac_physics(packet_id=i + 1, fuel_l=fuel, limiter=pit_lane), ts)
-            put(
-                "graphics",
-                ac_graphics(
-                    packet_id=i + 1,
-                    completed_laps=lap,
-                    last_ms={0: 0, 1: 70442, 2: 77594}[lap],
-                    best_ms={0: 0, 1: 70442, 2: 70442}[lap],
-                    sector=int(((ts % 80.0) / 80.0) * 3),
-                    in_pit_lane=pit_lane,
-                    distance=ts * 50.0,
-                    norm_pos=(ts % 80.0) / 80.0,
-                ),
-                ts,
-            )
 
 
-def _write_ac_race(path: Path) -> None:
-    """2-lap race, 20 cars: iLastTime updates a frame before completedLaps, the chequered flag
-    arrives with the final lap change, then AC teleports the car to the pit box."""
-    with RecordingWriter(path, game_id="ac", transport="shm") as w:
-        seq = 0
-
-        def put(ch: str, data: bytes, ts: float) -> None:
-            nonlocal seq
-            seq += 1
-            w.write_slot(ch, data, ts, seq)
-
-        def g(i: int, **kw) -> bytes:
-            g_struct = AcGraphics.from_buffer_copy(ac_graphics(packet_id=i, session=2, **kw))
-            g_struct.numberOfLaps = 2
-            return bytes(g_struct)
-
-        put("static", ac_static(), 0.0)
-        frames = [
-            (0.0, dict(completed_laps=0, position=19)),
-            (40.0, dict(completed_laps=0, position=12, sector=1)),
-            (79.51, dict(completed_laps=0, position=12, sector=2, last_ms=66155)),  # time first
-            (79.53, dict(completed_laps=1, position=8, last_ms=66155)),
-            (79.6, dict(completed_laps=1, position=8, last_ms=66155)),
-            (110.0, dict(completed_laps=1, position=8, sector=2, last_ms=66155)),
-            (132.99, dict(completed_laps=1, position=8, sector=2, last_ms=53472)),
-            (133.00, dict(completed_laps=2, position=8, last_ms=53472, flag=5)),
-            (133.05, dict(completed_laps=2, position=8, last_ms=53472, flag=5)),
-            (133.10, dict(completed_laps=2, position=8, last_ms=53472, flag=5)),
-            (137.97, dict(completed_laps=2, position=8, last_ms=53472, flag=5, in_pit=1, in_pit_lane=1)),
-            (138.02, dict(completed_laps=2, position=8, last_ms=53472, flag=5, in_pit=1, in_pit_lane=1)),
-        ]
-        for i, (ts, kw) in enumerate(frames, start=1):
-            put("physics", ac_physics(packet_id=i, fuel_l=40.0 - i * 0.1), ts)
-            put("graphics", g(i, distance=ts * 60.0, **kw), ts)
 
 
 class AcEndToEndTests(unittest.TestCase):

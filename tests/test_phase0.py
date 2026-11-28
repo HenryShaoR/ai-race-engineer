@@ -48,19 +48,7 @@ from racing.sampler.buffers.replay import (
     RecordingWriter,
     ReplayBuffer,
 )
-
-
-class FakeClock:
-    """Deterministic monotonic clock for testing ReplayBuffer timing."""
-
-    def __init__(self, initial: float = 100.0) -> None:
-        self.now = initial
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, delta_s: float) -> None:
-        self.now += delta_s
+from tests.support.fakes import FakeClock
 
 
 class ConfigAndLoggingTests(unittest.TestCase):

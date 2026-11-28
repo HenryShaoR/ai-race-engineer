@@ -6,136 +6,37 @@ red then green, pit stop on lap 1, local yellow in sector 2, blue flags, white a
 
 from __future__ import annotations
 
-import ctypes
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from racing.app.harness import LocalHarness
-from racing.common.canonical import CanonicalFrame, FlagsState, FlagType, OwnCarState, Provenance, SessionType
+from racing.common.canonical import (
+    CanonicalFrame,
+    FlagsState,
+    FlagType,
+    OwnCarState,
+    Provenance,
+    SessionType,
+)
 from racing.common.db import apply_migrations, connect_db
-from racing.sampler.buffers.base import RawSlot, RawSnapshot
-from racing.sampler.buffers.replay import RecordingWriter, ReplayBuffer
+from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.context import ContextTracker
 from racing.sampler.decoders.maps.ac import AC_SPEC
+from racing.sampler.decoders.maps.ac_structs import AccGraphics, AccStatic
 from racing.sampler.decoders.maps.acc import ACC_REMOVED_FIELDS, ACC_SPEC
-from racing.sampler.decoders.maps.ac_structs import AccGraphics, AccPhysics, AccStatic
 from racing.sampler.registry import default_registry
 from racing.sampler.rules.flags import FlagRule
 from racing.sampler.sampler import Sampler
-
-
-def _set_wstr(arr: ctypes.Array, text: str) -> None:
-    for i, ch in enumerate(text[: len(arr) - 1]):
-        arr[i] = ord(ch)
-
-
-def acc_static() -> bytes:
-    st = AccStatic()
-    _set_wstr(st.smVersion, "1.9")
-    _set_wstr(st.acVersion, "1.7")
-    _set_wstr(st.track, "brands_hatch")
-    _set_wstr(st.carModel, "mclaren_720s_gt3_evo")
-    _set_wstr(st.trackConfiguration, "track config")
-    st.numCars = 20
-    st.maxRpm = 7700
-    st.maxFuel = 120.0
-    st.trackSPlineLength = 0.0  # ACC leaves this at 0
-    _set_wstr(st.dryTyresName, "DHE")
-    _set_wstr(st.wetTyresName, "WH")
-    return bytes(st)
-
-
-def acc_graphics(
-    *,
-    packet_id: int,
-    status: int = 2,
-    session: int = 2,
-    session_index: int = 0,
-    completed_laps: int = 0,
-    position: int = 20,
-    cur_ms: int = 11732,
-    last_ms: int = 2147483647,
-    best_ms: int = 2147483647,
-    sector: int = 0,
-    last_sector_ms: int = 0,
-    distance: float = 310.0,
-    in_pit_lane: int = 0,
-    flag: int = 0,
-    global_flags: dict[str, int] | None = None,
-    rain: int = 0,
-    grip: int = 2,
-    tc: int = 6,
-    abs_: int = 6,
-    engine_map: int = 0,
-    session_time_left: float = 300000.0,
-) -> bytes:
-    g = AccGraphics()
-    g.packetId = packet_id
-    g.status = status
-    g.session = session
-    g.sessionIndex = session_index
-    g.completedLaps = completed_laps
-    g.position = position
-    g.iCurrentTime = cur_ms
-    g.iLastTime = last_ms
-    g.iBestTime = best_ms
-    g.currentSectorIndex = sector
-    g.lastSectorTime = last_sector_ms
-    g.distanceTraveled = distance
-    g.isInPitLane = in_pit_lane
-    g.flag = flag
-    g.isValidLap = 1  # stuck at 1 in ACC
-    g.mandatoryPitDone = 1
-    g.rainIntensity = rain
-    g.trackGripStatus = grip
-    g.TC = tc
-    g.ABS = abs_
-    g.EngineMap = engine_map
-    g.sessionTimeLeft = session_time_left
-    g.activeCars = 20
-    for name, value in (global_flags or {"GlobalGreen": 1}).items():
-        setattr(g, name, value)
-    _set_wstr(g.tyreCompound, "dry_compound")
-    _set_wstr(g.trackStatus, "OPTIMUM")
-    return bytes(g)
-
-
-def acc_physics(*, packet_id: int, fuel_l: float = 61.78, ready: bool = True, limiter: int = 0) -> bytes:
-    p = AccPhysics()
-    p.packetId = packet_id
-    if not ready:
-        return bytes(p)  # ACC's all-zero block before the car is loaded
-    p.fuel = fuel_l
-    p.gear = 2
-    p.rpms = 4641
-    p.speedKmh = 90.4
-    p.pitLimiterOn = limiter
-    p.brakeBias = 0.75  # per-car offset in ACC; not mapped
-    p.airTemp = 30.1
-    p.roadTemp = 37.3
-    p.waterTemp = 78.0
-    for i in range(4):
-        p.wheelsPressure[i] = 24.6
-        p.tyreCoreTemperature[i] = 70.0
-        p.tyreTemp[i] = 70.0
-        p.brakeTemp[i] = 157.0
-        p.padLife[i] = 29.0
-    return bytes(p)
-
-
-class _Decode:
-    def __init__(self, spec=ACC_SPEC) -> None:
-        self.decoder = spec.build_decoder()
-        self.slots: dict[str, RawSlot] = {}
-        self.seq = 0
-
-    def __call__(self, ts: float, **channels: bytes) -> CanonicalFrame:
-        for ch, data in channels.items():
-            self.seq += 1
-            self.slots[ch] = RawSlot(ch, data, ts, self.seq)
-        return self.decoder.decode(RawSnapshot(ts, dict(self.slots)))
+from tests.support.acc import (
+    _write_acc_race,
+    acc_graphics,
+    acc_physics,
+    acc_static,
+    decode_acc,
+)
+from tests.support.structs import set_wstr
 
 
 class AccExtendsAcTests(unittest.TestCase):
@@ -172,7 +73,7 @@ class AccExtendsAcTests(unittest.TestCase):
 
 class AccDecoderTests(unittest.TestCase):
     def test_values_and_units(self) -> None:
-        dec = _Decode()
+        dec = decode_acc()
         f = dec(30.0, static=acc_static(), physics=acc_physics(packet_id=12118), graphics=acc_graphics(packet_id=1))
         self.assertEqual(f.session.game_id, "acc")
         self.assertEqual(f.session.track_name, "brands_hatch")
@@ -207,7 +108,7 @@ class AccDecoderTests(unittest.TestCase):
                 "offsets:\n  mclaren_720s_gt3_evo: -16.5\n  broken_car: fast\n", encoding="utf-8"
             )
             self.assertEqual(load_brake_bias_offsets(custom), {"mclaren_720s_gt3_evo": -16.5})
-            dec = _Decode(AccSpec(brake_bias_file=custom))
+            dec = decode_acc(AccSpec(brake_bias_file=custom))
             f = dec(1.0, static=acc_static(), physics=acc_physics(packet_id=1), graphics=acc_graphics(packet_id=1))
             self.assertEqual(f.own_car.brake_bias_pct, 58.5)
             self.assertEqual(load_brake_bias_offsets(Path(tmp) / "missing.yaml"), {})
@@ -216,13 +117,13 @@ class AccDecoderTests(unittest.TestCase):
         st = AccStatic.from_buffer_copy(acc_static())
         for i in range(len(st.carModel)):
             st.carModel[i] = 0
-        _set_wstr(st.carModel, "some_new_gt3")
-        dec = _Decode()
+        set_wstr(st.carModel, "some_new_gt3")
+        dec = decode_acc()
         f = dec(1.0, static=bytes(st), physics=acc_physics(packet_id=1), graphics=acc_graphics(packet_id=1))
         self.assertIsNone(f.own_car.brake_bias_pct)
 
     def test_zero_physics_block_does_not_pin_fuel_at_zero(self) -> None:
-        dec = _Decode()
+        dec = decode_acc()
         f = dec(0.15, static=acc_static(), graphics=acc_graphics(packet_id=1), physics=acc_physics(packet_id=126, ready=False))
         self.assertIsNone(f.fuel.fuel_in_tank_kg)  # capacity (static) is known, level is not
         self.assertIsNone(f.own_car.speed_kph)
@@ -232,7 +133,7 @@ class AccDecoderTests(unittest.TestCase):
         self.assertAlmostEqual(f.fuel.fuel_in_tank_kg, 46.5)
 
     def test_flags_priority_and_sector_yellows(self) -> None:
-        dec = _Decode()
+        dec = decode_acc()
         dec(0.0, static=acc_static(), graphics=acc_graphics(packet_id=1))
         cases = [
             ({"GlobalGreen": 1}, 7, FlagType.GREEN),
@@ -256,7 +157,7 @@ class AccDecoderTests(unittest.TestCase):
         self.assertEqual(f.flags.sector_flags, (FlagType.GREEN, FlagType.GREEN, FlagType.GREEN))
 
     def test_sector_split_is_cumulative_in_acc(self) -> None:
-        dec = _Decode()
+        dec = decode_acc()
         dec(194.0, static=acc_static(), graphics=acc_graphics(packet_id=1, completed_laps=1, sector=0))
         f = dec(225.92, graphics=acc_graphics(packet_id=2, completed_laps=1, sector=1, last_sector_ms=32060))
         self.assertEqual(f.own_car.sector1_time_ms, 32060)
@@ -264,7 +165,7 @@ class AccDecoderTests(unittest.TestCase):
         self.assertEqual(f.own_car.sector2_time_ms, 56672)
 
     def test_lap_wrap_before_lap_counter_is_held(self) -> None:
-        dec = _Decode()
+        dec = decode_acc()
         dec(375.0, static=acc_static(), graphics=acc_graphics(packet_id=1, completed_laps=2, sector=2, last_ms=126442))
         # sector + timer reset arrive one frame before completedLaps / iLastTime
         early = dec(412.50, graphics=acc_graphics(packet_id=2, completed_laps=2, sector=0, cur_ms=10, last_ms=126442))
@@ -280,7 +181,7 @@ class AccDecoderTests(unittest.TestCase):
     def test_start_procedure_red_is_formation_not_red_flag(self) -> None:
         from racing.common.canonical import SafetyCarStatus
 
-        dec = _Decode()
+        dec = decode_acc()
         grid = dec(0.15, static=acc_static(), graphics=acc_graphics(packet_id=1, global_flags={"GlobalRed": 1}))
         self.assertEqual(grid.flags.flag, FlagType.NONE)
         self.assertEqual(grid.flags.safety_car, SafetyCarStatus.FORMATION)
@@ -290,7 +191,7 @@ class AccDecoderTests(unittest.TestCase):
         self.assertEqual(practice.flags.flag, FlagType.RED)
 
     def test_own_white_is_slow_car_not_last_lap(self) -> None:
-        dec = _Decode()
+        dec = decode_acc()
         dec(0.0, static=acc_static(), graphics=acc_graphics(packet_id=1))
         f = dec(70.68, graphics=acc_graphics(packet_id=2, flag=4, global_flags={"GlobalGreen": 1}))
         self.assertEqual(f.flags.flag, FlagType.GREEN)
@@ -301,7 +202,7 @@ class AccDecoderTests(unittest.TestCase):
         from racing.app.agent.voice.events import format_proactive_event_prompt
         from racing.common.canonical import EventRecord
 
-        dec = _Decode()
+        dec = decode_acc()
         dec(0.0, static=acc_static(), graphics=acc_graphics(packet_id=1))
         g = AccGraphics.from_buffer_copy(acc_graphics(packet_id=2, completed_laps=1))
         g.penalty = 11  # observed: DSQ for pit-lane speeding with penalties enabled
@@ -336,7 +237,7 @@ class AccDecoderTests(unittest.TestCase):
         self.assertNotIn("NO time penalty", prompt)
 
     def test_drive_through_clearing_is_served_but_dsq_never_is(self) -> None:
-        dec = _Decode()
+        dec = decode_acc()
         dec(0.0, static=acc_static(), graphics=acc_graphics(packet_id=1))
         g = AccGraphics.from_buffer_copy(acc_graphics(packet_id=2))
         g.penalty = 7  # drive-through for pit speeding
@@ -350,13 +251,13 @@ class AccDecoderTests(unittest.TestCase):
         self.assertEqual(dec(95.0, graphics=bytes(g)).native_events, [])
 
     def test_session_index_changes_uid(self) -> None:
-        dec = _Decode()
+        dec = decode_acc()
         race1 = dec(0.0, static=acc_static(), graphics=acc_graphics(packet_id=1, session_index=0)).session.session_uid
         race2 = dec(1.0, graphics=acc_graphics(packet_id=2, session_index=1)).session.session_uid
         self.assertNotEqual(race1, race2)
 
     def test_off_status_ignores_garbage(self) -> None:
-        dec = _Decode()
+        dec = decode_acc()
         dec(0.0, static=acc_static(), physics=acc_physics(packet_id=1), graphics=acc_graphics(packet_id=1, completed_laps=3))
         f = dec(416.35, graphics=acc_graphics(packet_id=0, status=0, completed_laps=0, position=0))
         self.assertEqual((f.own_car.current_lap, f.own_car.position), (4, 20))
@@ -373,57 +274,6 @@ class OncePerLapFlagTests(unittest.TestCase):
         self.assertEqual(got, ["last_lap", "blue_flag"])
 
 
-def _write_acc_race(path: Path) -> None:
-    """Start under red, green at 43.5 s, pit lane on lap 1, yellow in sector 2, white, chequered."""
-    with RecordingWriter(path, game_id="acc", transport="shm") as w:
-        seq = 0
-
-        def put(ch: str, data: bytes, ts: float) -> None:
-            nonlocal seq
-            seq += 1
-            w.write_slot(ch, data, ts, seq)
-
-        put("static", acc_static(), 0.0)
-        put("physics", acc_physics(packet_id=126, ready=False), 0.0)
-        laps = [(0.0, 193.87, 145592), (193.87, 320.32, 126442), (320.32, 412.53, 92202)]
-        fuel = 62.0
-        for i in range(1, 830):
-            ts = i * 0.5
-            lap_idx = next((n for n, (a, b, _) in enumerate(laps) if a <= ts < b), 3)
-            start = laps[min(lap_idx, 2)][0]
-            frac = min(0.999, (ts - start) / ((laps[lap_idx][1] - start) if lap_idx < 3 else 100.0))
-            sector = 0 if lap_idx == 3 else min(2, int(frac * 3))
-            last = laps[lap_idx - 1][2] if lap_idx > 0 else 2147483647
-            if ts < 43.5:
-                g_flags, own = {"GlobalRed": 1}, 0
-            elif lap_idx == 1 and 243.8 <= ts < 252.6:
-                g_flags, own = {"GlobalYellow": 1, "GlobalYellow2": 1}, 0
-            elif lap_idx == 2 and ts >= 398.0 or lap_idx == 3:
-                g_flags, own = {"GlobalChequered": 1}, 0
-            elif lap_idx == 2 and ts >= 343.5:
-                g_flags, own = {"GlobalWhite": 1}, 0
-            else:
-                g_flags, own = {"GlobalGreen": 1}, 1 if lap_idx >= 1 and 268.0 <= ts < 276.0 else 0
-            pit = 1 if 138.9 <= ts < 194.9 else 0
-            fuel -= 0.012
-            put("physics", acc_physics(packet_id=1000 + i, fuel_l=fuel, limiter=pit), ts)
-            put(
-                "graphics",
-                acc_graphics(
-                    packet_id=i,
-                    completed_laps=lap_idx,
-                    last_ms=last,
-                    best_ms=92202 if lap_idx == 3 else 2147483647,
-                    sector=sector,
-                    cur_ms=int((ts - start) * 1000),
-                    in_pit_lane=pit,
-                    distance=ts * 40.0,
-                    flag=own,
-                    global_flags=g_flags,
-                    position=13 if 106.0 <= ts < 145.0 else 20,
-                ),
-                ts,
-            )
 
 
 class AccEndToEndTests(unittest.TestCase):

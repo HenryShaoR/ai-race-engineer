@@ -35,17 +35,7 @@ from racing.app.agent.audio import (
 )
 from racing.app.agent.audio.cli import _build_parser as ptt_build_parser, main as ptt_cli
 from racing.common.config import CONFIG_PATH, PushToTalkConfig, load_config, update_ptt_config
-
-
-class FakeClock:
-    def __init__(self, initial: float = 0.0) -> None:
-        self.now = float(initial)
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, delta_s: float) -> None:
-        self.now += delta_s
+from tests.support.fakes import FakeClock
 
 
 class FakeKeyboardBackend(KeyboardBackend):
