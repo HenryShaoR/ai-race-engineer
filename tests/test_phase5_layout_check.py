@@ -224,6 +224,7 @@ def test_probe_timeline_logs_changes(header_layout: dict, tmp_path: Path) -> Non
         PRESETS["rf2"],
         watch={"$rFactor2SMMP_Scoring$": ("mPhase", "mVehicles[*].mID")},
         watch_clock={"$rFactor2SMMP_Scoring$": "mCurrentET"},
+        root_offsets={},  # synthetic frames carry no version-block prefix
     )
 
     def opener(name: str) -> _FakeBlock:
