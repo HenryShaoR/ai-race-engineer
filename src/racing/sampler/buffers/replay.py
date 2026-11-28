@@ -5,13 +5,12 @@ from __future__ import annotations
 import json
 import struct
 import time
-from collections import deque
 from dataclasses import dataclass
 from enum import IntEnum
 from pathlib import Path
 from typing import Callable, Iterator
 
-from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot, TelemetryBuffer
+from racing.sampler.buffers.base import RawEvent, RawSnapshot, SlotStore, TelemetryBuffer
 
 RECORDING_MAGIC = b"AREREC01"
 _RECORD_HEADER_STRUCT = struct.Struct("<BdQII")
@@ -200,10 +199,8 @@ class ReplayBuffer(TelemetryBuffer):
         self.header: RecordingHeader | None = None
         self._records: list[RecordedRecord] = []
         self._cursor = 0
-        self._slots: dict[str, RawSlot] = {}
-        self._events: deque[RawEvent] = deque()
+        self._store = SlotStore()
         self._start_real_s: float | None = None
-        self._last_ts: float = 0.0
         self._is_open = False
 
     @property
@@ -214,16 +211,14 @@ class ReplayBuffer(TelemetryBuffer):
     @property
     def last_timestamp_s(self) -> float:
         """Return the timestamp of the most recently applied record."""
-        return self._last_ts
+        return self._store.last_ts
 
     def open(self) -> None:
         reader = RecordingReader(self.recording_path)
         self.header, self._records = reader.read_all()
         self._cursor = 0
-        self._slots.clear()
-        self._events.clear()
+        self._store.clear(self._records[0].timestamp_s if self._records else 0.0)
         self._start_real_s = None
-        self._last_ts = self._records[0].timestamp_s if self._records else 0.0
         self._is_open = True
 
     def step(self, max_records: int = 1) -> int:
@@ -274,21 +269,15 @@ class ReplayBuffer(TelemetryBuffer):
 
     def snapshot(self) -> RawSnapshot:
         self._advance_by_clock()
-        events = tuple(self._pop_events())
-        return RawSnapshot(
-            timestamp_s=self._last_ts,
-            slots=dict(self._slots),
-            events=events,
-        )
+        return self._store.snapshot()
 
     def drain_events(self) -> list[RawEvent]:
         self._advance_by_clock()
-        return self._pop_events()
+        return self._store.drain_events()
 
     def close(self) -> None:
         self._is_open = False
-        self._slots.clear()
-        self._events.clear()
+        self._store.clear()
 
     def _ensure_open(self) -> None:
         if not self._is_open:
@@ -306,26 +295,8 @@ class ReplayBuffer(TelemetryBuffer):
         self.advance_to(target_ts)
 
     def _apply_record(self, rec: RecordedRecord) -> None:
-        self._last_ts = rec.timestamp_s
-        if rec.record_type == RecordType.SLOT:
-            self._slots[rec.channel] = RawSlot(
-                channel=rec.channel,
-                data=rec.data,
-                timestamp_s=rec.timestamp_s,
-                seq=rec.seq,
-            )
-        elif rec.record_type == RecordType.EVENT:
-            self._events.append(
-                RawEvent(
-                    channel=rec.channel,
-                    data=rec.data,
-                    timestamp_s=rec.timestamp_s,
-                    seq=rec.seq,
-                )
-            )
-
-    def _pop_events(self) -> list[RawEvent]:
-        drained: list[RawEvent] = []
-        while self._events:
-            drained.append(self._events.popleft())
-        return drained
+        if rec.record_type in (RecordType.SLOT, RecordType.EVENT):
+            is_event = rec.record_type == RecordType.EVENT
+            self._store.put(rec.channel, rec.data, rec.timestamp_s, is_event=is_event, seq=rec.seq)
+        else:
+            self._store.last_ts = rec.timestamp_s

@@ -6,10 +6,9 @@ import logging
 import socket
 import threading
 import time
-from collections import deque
 from typing import Callable
 
-from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot, TelemetryBuffer
+from racing.sampler.buffers.base import RawEvent, RawSnapshot, SlotStore, TelemetryBuffer
 
 logger = logging.getLogger("racing.sampler.udp")
 
@@ -38,11 +37,7 @@ class UdpBuffer(TelemetryBuffer):
         self._bind_socket = bind_socket
         self._clock = clock
 
-        self._lock = threading.Lock()
-        self._slots: dict[str, RawSlot] = {}
-        self._events: deque[RawEvent] = deque()
-        self._seq = 0
-        self._last_ts = 0.0
+        self._store = SlotStore()
 
         self._sock: socket.socket | None = None
         self._stop_event = threading.Event()
@@ -81,18 +76,7 @@ class UdpBuffer(TelemetryBuffer):
         """Classify and store a raw UDP datagram as either a slot swap or a queued event."""
         channel, is_event = self._classifier(payload)
         ts = self._clock() if timestamp_s is None else float(timestamp_s)
-        with self._lock:
-            self._seq += 1
-            seq = self._seq
-            self._last_ts = ts
-            if is_event:
-                self._events.append(
-                    RawEvent(channel=channel, data=payload, timestamp_s=ts, seq=seq)
-                )
-            else:
-                self._slots[channel] = RawSlot(
-                    channel=channel, data=payload, timestamp_s=ts, seq=seq
-                )
+        seq = self._store.put(channel, payload, ts, is_event=is_event)
         if not self._first_packet_logged:
             self._first_packet_logged = True
             logger.info(
@@ -111,15 +95,10 @@ class UdpBuffer(TelemetryBuffer):
             )
 
     def snapshot(self) -> RawSnapshot:
-        with self._lock:
-            slots = dict(self._slots)
-            events = tuple(self._pop_events_locked())
-            ts = self._last_ts
-        return RawSnapshot(timestamp_s=ts, slots=slots, events=events)
+        return self._store.snapshot()
 
     def drain_events(self) -> list[RawEvent]:
-        with self._lock:
-            return self._pop_events_locked()
+        return self._store.drain_events()
 
     def close(self) -> None:
         self._stop_event.set()
@@ -132,7 +111,7 @@ class UdpBuffer(TelemetryBuffer):
             self._thread.join(timeout=1.0)
             self._thread = None
         if self._is_open:
-            logger.debug("UDP listener closed (packets=%d)", self._seq)
+            logger.debug("UDP listener closed (packets=%d)", self._store.seq)
         self._is_open = False
 
     def _listen_loop(self) -> None:
@@ -149,9 +128,3 @@ class UdpBuffer(TelemetryBuffer):
             if not self._first_packet_logged:
                 logger.info("Receiving UDP packets from %s:%d (%d bytes)", addr[0], addr[1], len(payload))
             self.ingest_datagram(payload)
-
-    def _pop_events_locked(self) -> list[RawEvent]:
-        drained: list[RawEvent] = []
-        while self._events:
-            drained.append(self._events.popleft())
-        return drained
