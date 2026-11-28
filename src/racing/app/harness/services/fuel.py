@@ -9,7 +9,7 @@ from typing import Any, Callable
 from racing.app.harness.repositories.base import LapRecord, RaceRepository, SampleRecord
 from racing.app.harness.services.capabilities import enrich_capabilities, telemetry_health
 from racing.common.canonical import DomainName, FuelState, Provenance, ToolResult
-from racing.common.game_prompts import is_refueling_allowed
+from racing.common.games import is_refueling_allowed
 
 
 def _derive_burn_from_laps(laps: list[LapRecord]) -> tuple[float | None, int]:

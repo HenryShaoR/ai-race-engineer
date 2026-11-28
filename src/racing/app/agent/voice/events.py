@@ -9,7 +9,7 @@ from typing import Any
 from racing.app.agent.voice.base import Turn
 from racing.app.harness import Harness
 from racing.common.canonical import EventRecord
-from racing.common.game_prompts import is_refueling_allowed
+from racing.common.games import is_refueling_allowed
 from racing.common.laps import lap_completed_highlights
 
 _SILENCE_MARKERS = frozenset({"", "silent", "silence", "no response", "none"})

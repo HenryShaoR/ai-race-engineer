@@ -232,6 +232,23 @@ class AcDecoderTests(unittest.TestCase):
             self.assertEqual(f.flags.flag, flag)
 
 
+class GameRulesTests(unittest.TestCase):
+    def test_rules_prompts_and_fallbacks(self) -> None:
+        from racing.common.games import get_game_prompt, is_refueling_allowed, rules_for
+
+        self.assertFalse(is_refueling_allowed("f1_26"))
+        self.assertFalse(is_refueling_allowed("f1_24"))  # unknown F1 year falls back to 'f1'
+        self.assertTrue(is_refueling_allowed("ac"))
+        self.assertTrue(is_refueling_allowed("acc"))
+        self.assertTrue(is_refueling_allowed(None))
+        self.assertEqual(rules_for("ac").tyre_wear_cliff_pct, 5.0)
+        self.assertEqual(rules_for("f1_25").tyre_wear_cliff_pct, 75.0)
+        self.assertEqual(rules_for("lmu").tyre_wear_cliff_pct, 75.0)
+        self.assertIn("Assetto Corsa Competizione", get_game_prompt("acc") or "")
+        self.assertIn("no leaderboard", get_game_prompt("ac") or "")
+        self.assertIsNone(get_game_prompt("lmu"))
+
+
 # ---------------------------------------------------------------------------- ShmBuffer
 
 
@@ -421,6 +438,8 @@ class AcEndToEndTests(unittest.TestCase):
                     self.assertTrue(fuel_res.available)
                     self.assertGreater(fuel_res.data["fuel_in_tank_kg"], 0.0)
                     self.assertIsNone(h.call("get_lap_times", {}).data["valid_laps"])
+                    wear = h.call("get_tyre_status", {}).data["wear_summary"]
+                    self.assertEqual(wear["wear_cliff_pct"], 5.0)  # AC-specific cliff
                     ev_types = {
                         e["event_type"]: e for e in h.call("get_event_types", {}).data["event_types"]
                     }

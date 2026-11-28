@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from racing.common.game_prompts import get_game_prompt
+from racing.common.games import get_game_prompt
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are a race engineer speaking to your driver over team radio. "

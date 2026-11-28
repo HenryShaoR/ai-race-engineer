@@ -88,7 +88,7 @@ class LocalHarness(Harness):
         stale_threshold_s: float = 5.0,
         heartbeat_timeout_s: float | None = 5.0,
         initial_cursor: int | None = None,
-        wear_cliff_pct: float = 75.0,
+        wear_cliff_pct: float | None = None,
         owned_connections: tuple[sqlite3.Connection, ...] = (),
     ) -> None:
         self._race_repo = race_repo
@@ -182,7 +182,7 @@ class LocalHarness(Harness):
         stale_threshold_s: float = 5.0,
         heartbeat_timeout_s: float | None = 5.0,
         initial_cursor: int | None = None,
-        wear_cliff_pct: float = 75.0,
+        wear_cliff_pct: float | None = None,
     ) -> LocalHarness:
         """Construct a LocalHarness from a SQLite connection or database file path."""
         owned: list[sqlite3.Connection] = []

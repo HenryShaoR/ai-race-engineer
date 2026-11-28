@@ -1680,7 +1680,7 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
 class GamePromptTests(unittest.IsolatedAsyncioTestCase):
     async def test_game_specific_prompts_harness_detection_and_f1_26_event_framing(self) -> None:
         from racing.app.agent.prompt import DEFAULT_SYSTEM_PROMPT, build_system_prompt
-        from racing.common.game_prompts import get_game_prompt
+        from racing.common.games import get_game_prompt
 
         self.assertEqual(build_system_prompt(), DEFAULT_SYSTEM_PROMPT)
         self.assertIsNone(get_game_prompt("unknown_sim"))

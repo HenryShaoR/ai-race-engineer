@@ -8,6 +8,7 @@ from typing import Any, Callable
 from racing.app.harness.repositories.base import RaceRepository, SampleRecord
 from racing.app.harness.services.capabilities import enrich_capabilities, telemetry_health
 from racing.common.canonical import DomainName, Provenance, ToolResult, TyreCorner, TyresState
+from racing.common.games import LOW_DEG_MIN_LAPS, MODERATE_DEG_MIN_LAPS, rules_for
 
 _CORNERS: tuple[str, ...] = ("fl", "fr", "rl", "rr")
 _METRIC_REASONS: dict[str, str] = {
@@ -126,12 +127,13 @@ class TyreService:
         *,
         clock: Callable[[], float] = time.time,
         stale_threshold_s: float = 5.0,
-        wear_cliff_pct: float = 75.0,
+        wear_cliff_pct: float | None = None,
     ) -> None:
         self._repo = repo
         self._clock = clock
         self._stale_threshold_s = float(stale_threshold_s)
-        self._wear_cliff_pct = float(wear_cliff_pct)
+        # None -> per-game cliff from racing.common.games
+        self._wear_cliff_override = float(wear_cliff_pct) if wear_cliff_pct is not None else None
 
     def get_tyre_status(self) -> ToolResult:
         """Return four-corner tyre conditions, trend, and estimated laps to cliff."""
@@ -203,6 +205,11 @@ class TyreService:
                         available_wears[corner_name] = val
             corners_out[corner_name] = corner_dict
 
+        wear_cliff_pct = (
+            self._wear_cliff_override
+            if self._wear_cliff_override is not None
+            else rules_for(session.game_id).tyre_wear_cliff_pct
+        )
         if available_wears:
             max_corner = max(available_wears, key=lambda k: available_wears[k])
             max_wear = available_wears[max_corner]
@@ -223,11 +230,12 @@ class TyreService:
             )
             if wear_rate is not None and wear_rate > 0.0:
                 laps_to_cliff = round(
-                    max(0.0, (self._wear_cliff_pct - max_wear) / wear_rate), 1
+                    max(0.0, (wear_cliff_pct - max_wear) / wear_rate), 1
                 )
-                if wear_rate < 2.0:
+                stint_laps = wear_cliff_pct / wear_rate
+                if stint_laps > LOW_DEG_MIN_LAPS:
                     trend = "low_deg"
-                elif wear_rate <= 4.5:
+                elif stint_laps >= MODERATE_DEG_MIN_LAPS:
                     trend = "moderate_deg"
                 else:
                     trend = "high_deg"
@@ -240,7 +248,7 @@ class TyreService:
                 "max_wear_pct": max_wear,
                 "wear_rate_pct_per_lap": wear_rate,
                 "estimated_laps_to_cliff": laps_to_cliff,
-                "wear_cliff_pct": self._wear_cliff_pct,
+                "wear_cliff_pct": wear_cliff_pct,
                 "trend": trend,
             }
         else:

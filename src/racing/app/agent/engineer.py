@@ -17,7 +17,7 @@ from racing.app.agent.scheduler import TurnScheduler
 from racing.app.agent.voice.base import Turn, VoiceBackend
 from racing.app.harness import Harness
 from racing.common.canonical import ConversationTurnRecord, EventRecord
-from racing.common.game_prompts import get_game_prompt
+from racing.common.games import get_game_prompt
 
 logger = logging.getLogger("racing.app.agent.engineer")
 
