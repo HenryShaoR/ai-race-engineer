@@ -23,19 +23,10 @@ from racing.app.harness.repositories.sqlite import (
     SqliteSubscriptionRepository,
 )
 from racing.app.harness.services import (
-    CapabilityService,
-    ErsService,
-    EventQueryService,
-    FuelService,
-    GapService,
-    LapService,
-    RaceSummaryService,
-    TrackMapService,
-    TyreService,
     latest_telemetry_timestamp,
     telemetry_health,
 )
-from racing.app.harness.subscriptions import SubscriptionService
+from racing.app.harness.services.bundle import HarnessServices
 from racing.app.harness.tools import build_default_registry
 from racing.common.canonical import DomainName, Provenance
 from racing.common.db import apply_migrations, connect_db
@@ -103,74 +94,13 @@ class LocalHarness(Harness):
         self._stale_threshold_s = float(stale_threshold_s)
         self._owned_connections = list(owned_connections)
 
-        self._capability_service = CapabilityService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
+        self.services = HarnessServices.build(
+            race_repo, sub_repo, clock=clock, stale_threshold_s=stale_threshold_s, wear_cliff_pct=wear_cliff_pct
         )
-        self._subscription_service = SubscriptionService(race_repo, sub_repo)
-        self._tyre_service = TyreService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-            wear_cliff_pct=wear_cliff_pct,
-        )
-        self._fuel_service = FuelService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._gap_service = GapService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._lap_service = LapService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._ers_service = ErsService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._track_map_service = TrackMapService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._event_query_service = EventQueryService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._summary_service = RaceSummaryService(
-            race_repo,
-            tyre_service=self._tyre_service,
-            fuel_service=self._fuel_service,
-            gap_service=self._gap_service,
-            event_query_service=self._event_query_service,
-            subscription_service=self._subscription_service,
-            ers_service=self._ers_service,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._registry: ToolRegistry = build_default_registry(
-            capability_service=self._capability_service,
-            tyre_service=self._tyre_service,
-            fuel_service=self._fuel_service,
-            gap_service=self._gap_service,
-            lap_service=self._lap_service,
-            ers_service=self._ers_service,
-            track_map_service=self._track_map_service,
-            event_query_service=self._event_query_service,
-            summary_service=self._summary_service,
-            subscription_service=self._subscription_service,
-        )
+        self._registry: ToolRegistry = build_default_registry(self.services)
         self._event_feed = EventFeed(
             race_repo,
-            self._subscription_service,
+            self.services.subscriptions,
             clock=clock,
             heartbeat_timeout_s=heartbeat_timeout_s,
             initial_cursor=initial_cursor,
@@ -238,7 +168,7 @@ class LocalHarness(Harness):
         if session is None:
             defs = self._registry.as_function_defs(provider, capabilities=None)
         else:
-            caps = self._capability_service.effective_capabilities(session.id)
+            caps = self.services.capabilities.effective_capabilities(session.id)
             defs = self._registry.as_function_defs(provider, capabilities=caps)
         logger.debug("Harness.list_tools(provider=%s) -> %d tools", provider, len(defs))
         return defs
@@ -252,7 +182,7 @@ class LocalHarness(Harness):
 
         session = self._race_repo.active_session()
         if session is not None and tool.required_fields:
-            caps = self._capability_service.effective_capabilities(session.id)
+            caps = self.services.capabilities.effective_capabilities(session.id)
             missing = [
                 field_path
                 for field_path in tool.required_fields
