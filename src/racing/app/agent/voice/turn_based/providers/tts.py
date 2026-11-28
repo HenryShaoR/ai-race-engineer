@@ -18,6 +18,8 @@ from racing.app.agent.voice.turn_based.providers.http import (
     SessionFactory,
 )
 
+from racing.common.config import DEFAULT_TURN_BASED_TTS_MODELS
+
 logger = logging.getLogger("racing.app.agent.voice.turn_based.tts")
 
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
@@ -51,7 +53,7 @@ class OpenAITTS(BaseAiohttpClient, TTS):
     ) -> None:
         super().__init__(session_factory=session_factory, timeout_s=timeout_s)
         self.api_key = api_key
-        self.model = model or "gpt-4o-mini-tts"
+        self.model = model or DEFAULT_TURN_BASED_TTS_MODELS["openai"]
         self.voice = voice or "cedar"
         self.base_url = (base_url or DEFAULT_OPENAI_BASE_URL).rstrip("/")
         self.endpoint = endpoint
@@ -116,7 +118,7 @@ class GeminiTTS(BaseAiohttpClient, TTS):
     ) -> None:
         super().__init__(session_factory=session_factory, timeout_s=timeout_s)
         self.api_key = api_key
-        self.model = model or "gemini-3.8-flash-lite-tts"
+        self.model = model or DEFAULT_TURN_BASED_TTS_MODELS["gemini"]
         self.voice = voice or "Orus"
         self.base_url = (base_url or DEFAULT_GEMINI_BASE_URL).rstrip("/")
         self.endpoint = endpoint

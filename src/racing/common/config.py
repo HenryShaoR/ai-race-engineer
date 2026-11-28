@@ -40,6 +40,14 @@ _VALID_LLM_PROVIDERS = frozenset({"gemini", "openai"})
 _VALID_TTS_PROVIDERS = frozenset({"gemini", "openai", "piper"})
 DEFAULT_TURN_BASED_LLM_MODEL = "gemini-3.8-flash"
 DEFAULT_TURN_BASED_OPENAI_LLM_MODEL = "gpt-6-luna"
+DEFAULT_TURN_BASED_STT_MODELS = {
+    "gemini": "gemini-3.5-transcribe",
+    "openai": "gpt-transcribe",
+}
+DEFAULT_TURN_BASED_TTS_MODELS = {
+    "gemini": "gemini-3.8-flash-lite-tts",
+    "openai": "gpt-4o-mini-tts",
+}
 
 
 def derive_realtime_provider(model: str) -> str:
@@ -158,6 +166,12 @@ class TurnBasedSTTConfig:
     language: str | None = None
     endpoint: str | None = None
 
+    def __post_init__(self) -> None:
+        # An unset model resolves to the provider's default so the config
+        # always names the model that will actually be used.
+        if self.model is None:
+            self.model = DEFAULT_TURN_BASED_STT_MODELS.get(self.provider)
+
 
 @dataclass
 class TurnBasedLLMConfig:
@@ -181,6 +195,10 @@ class TurnBasedTTSConfig:
     model: str | None = None
     voice: str | None = None
     endpoint: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.model is None:
+            self.model = DEFAULT_TURN_BASED_TTS_MODELS.get(self.provider)
 
 
 @dataclass
