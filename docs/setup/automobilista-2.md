@@ -33,7 +33,7 @@ racing-record probe --game ams2
 
 - **Leaderboard** for every car: positions, laps, last and best laps, cars in the pits. AMS2 does not report gaps between rivals, so the gaps are estimated from track position.
 - **Flags**: yellow, double yellow, blue, final-lap white, black-and-white warning, black-orange (damage), black, red, chequered. Full-course cautions are reported as a safety car, and the formation lap as formation.
-- **Penalties**: drive-through or stop-and-go when issued, and when served in the pit lane.
+- **Penalties**: black-and-white flag warnings (for cutting the track or driving standards), drive-through or stop-and-go when issued and when served in the pit lane, and disqualification.
 - **Fuel, tyres and car settings**: fuel and capacity, tyre wear, temperatures, pressures and compound, brake temperatures, brake bias, TC and ABS settings, pit limiter, DRS where the car has it.
 - **Lap validity** for your laps.
 

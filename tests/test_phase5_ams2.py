@@ -57,7 +57,7 @@ def block(cars: list[dict] | None = None, **kw: Any) -> bytes:
         sm.mTyreWear[i] = 0.02
         sm.mTyreTempLeft[i], sm.mTyreTempCenter[i], sm.mTyreTempRight[i] = 80.0, 82.0, 84.0
         sm.mTyreCarcassTemp[i] = K + 90.0
-        sm.mAirPressure[i] = 26.5
+        sm.mAirPressure[i] = 26.5 * 6.894757  # kPa, as the game reports it
         sm.mBrakeTempCelsius[i] = 400.0
     ctypes.memmove(ctypes.addressof(sm) + Ams2SharedMemory.mTyreCompound.offset, b"Slick Medium", 12)
     cars = cars if cars is not None else [dict()]
@@ -227,6 +227,31 @@ def test_stop_go_served_and_cleared_elsewhere_is_silent() -> None:
     assert [e.code for e in served] == ["PENA", "SGSV"]
     cleared = _events([dict(), dict(mPitSchedule=6), dict(mPitSchedule=0)])  # not in the pit lane
     assert [e.code for e in cleared] == ["PENA"]
+
+
+def test_warnings_drive_through_and_disqualification() -> None:
+    # The sequence seen live with track-limit tolerance 1: warning, warning + drive-through,
+    # warning, then a disqualification that clears the drive-through on track (not served).
+    events = _events([
+        dict(),
+        dict(mHighestFlagColour=8),
+        dict(mHighestFlagColour=0),
+        dict(mHighestFlagColour=8, mPitSchedule=5),
+        dict(mHighestFlagColour=0, mPitSchedule=5),
+        dict(mHighestFlagColour=8, mPitSchedule=5),
+        dict(mHighestFlagColour=0, mPitSchedule=5),
+        dict(mHighestFlagColour=10, mRaceState=4, mPitSchedule=0),
+        dict(mHighestFlagColour=10, mRaceState=4, mPitSchedule=0),
+    ])
+    assert [e.code for e in events] == ["PENA"] * 4
+    kinds = [(e.payload["penalty"], e.payload["category"], e.payload["warnings_this_session"]) for e in events]
+    assert kinds == [
+        ("warning", "warning", 1),
+        ("drive_through", "penalty", 2),
+        ("warning", "warning", 3),
+        ("disqualified", "disqualification", 3),
+    ]
+    assert events[1].payload["summary"] == "Drive-through penalty after repeated warnings"
 
 
 def test_capabilities() -> None:

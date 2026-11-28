@@ -72,7 +72,9 @@ SESSION_TYPES: Mapping[int, SessionType] = {
     6: SessionType.PRACTICE,  # time attack
 }
 SESSION_FORMATION = 4
-RACE_STATE_FINISHED = 3
+RACE_STATE_FINISHED, RACE_STATE_DISQUALIFIED = 3, 4
+FLAG_BLACK_WHITE = 8
+KPA_PER_PSI = 6.894757
 
 FLAGS: Mapping[int, FlagType] = {
     1: FlagType.GREEN,
@@ -127,7 +129,7 @@ def player_index(sm: Ams2SharedMemory) -> int | None:
 
 
 def canonical_sector(raw: int) -> int | None:
-    """mCurrentSector counts from 0 (header range 0->..., unset -1); verify live."""
+    """mCurrentSector counts from 0 (0, 1, 2 live; -1 unset)."""
     v = int(raw)
     return v + 1 if 0 <= v <= 2 else None
 
@@ -168,38 +170,76 @@ class _SessionTracker:
 
 
 class _PenaltyTracker:
-    """PENA when the player's pit schedule becomes a drive-through or stop-and-go; served
-    (DTSV / SGSV) when it clears while the car is in the pit lane."""
+    """Player penalties from the pit schedule, the flag and the race state.
+
+    Seen live (demo, track-limit tolerance 1): every cut shows the black-and-white flag (8) for
+    3 s; the warning that exceeds the tolerance also sets the pit schedule to drive-through on the
+    same tick; a later one disqualifies (race state 4, black flag) and clears the schedule while
+    the car is on track. So: PENA warning on a new black-and-white flag, PENA penalty when the
+    schedule becomes drive-through / stop-and-go, PENA disqualification on race state 4, and
+    DTSV / SGSV only when the schedule clears in the pit lane.
+    """
 
     def __init__(self) -> None:
         self._uid: str | None = None
         self._schedule: int | None = None
         self._pit_mode: int = 0
+        self._flag: int = 0
+        self._race_state: int = 0
+        self._warnings: int = 0
 
     def events(self, sm: Ams2SharedMemory, uid: str, ts: float) -> list[NativeEvent]:
         schedule, pit_mode = int(sm.mPitSchedule), int(sm.mPitMode)
+        flag, race_state = int(sm.mHighestFlagColour), int(sm.mRaceState)
         idx = player_index(sm)
         lap = int(sm.mParticipantInfo[idx].mCurrentLap) if idx is not None else None
         if uid != self._uid:
             self._uid, self._schedule, self._pit_mode = uid, schedule, pit_mode
+            self._flag, self._race_state, self._warnings = flag, race_state, 0
             return []
         out: list[NativeEvent] = []
         penalty_kinds = (SCHEDULE_DRIVE_THROUGH, SCHEDULE_STOP_GO)
-        if schedule in penalty_kinds and schedule != self._schedule:
-            drive_through = schedule == SCHEDULE_DRIVE_THROUGH
+        new_warning = flag == FLAG_BLACK_WHITE and self._flag != FLAG_BLACK_WHITE
+        if new_warning:
+            self._warnings += 1
+        if race_state == RACE_STATE_DISQUALIFIED and self._race_state != RACE_STATE_DISQUALIFIED:
             out.append(NativeEvent(code="PENA", timestamp_s=ts, payload={
-                "penalty": "drive_through" if drive_through else "stop_go",
+                "penalty": "disqualified",
                 "infringement": "unknown",
-                "category": "penalty",
-                "summary": "Drive-through penalty" if drive_through else "Stop-and-go penalty",
+                "category": "disqualification",
+                "summary": "Disqualified from the race",
+                "warnings_this_session": self._warnings,
                 "is_player": True,
                 "lap": lap,
             }))
-        elif self._schedule in penalty_kinds and schedule not in penalty_kinds:
+        elif schedule in penalty_kinds and schedule != self._schedule:
+            drive_through = schedule == SCHEDULE_DRIVE_THROUGH
+            kind = "Drive-through penalty" if drive_through else "Stop-and-go penalty"
+            out.append(NativeEvent(code="PENA", timestamp_s=ts, payload={
+                "penalty": "drive_through" if drive_through else "stop_go",
+                "infringement": "repeated_warnings" if new_warning else "unknown",
+                "category": "penalty",
+                "summary": f"{kind} after repeated warnings" if new_warning else kind,
+                "warnings_this_session": self._warnings,
+                "is_player": True,
+                "lap": lap,
+            }))
+        elif new_warning:
+            out.append(NativeEvent(code="PENA", timestamp_s=ts, payload={
+                "penalty": "warning",
+                "infringement": "track_limits_or_driving_standards",
+                "category": "warning",
+                "summary": "Black-and-white flag: warning for cutting the track or driving standards",
+                "warnings_this_session": self._warnings,
+                "is_player": True,
+                "lap": lap,
+            }))
+        if self._schedule in penalty_kinds and schedule not in penalty_kinds:
             if pit_mode in PIT_LANE_MODES or self._pit_mode in PIT_LANE_MODES:
                 code = "DTSV" if self._schedule == SCHEDULE_DRIVE_THROUGH else "SGSV"
                 out.append(NativeEvent(code=code, timestamp_s=ts, payload={"is_player": True}))
         self._schedule, self._pit_mode = schedule, pit_mode
+        self._flag, self._race_state = flag, race_state
         return out
 
 
@@ -328,15 +368,16 @@ class Ams2Spec:
                                           min_val=0.0, max_val=100.0),
         }
         for i, c in enumerate(CORNERS):
-            m[f"tyres.{c}.wear_pct"] = FieldSpec(  # 0 = new (verify live)
+            m[f"tyres.{c}.wear_pct"] = FieldSpec(  # 0 = new, rises (~0.5 %/lap live)
                 CHANNEL, sm_x(lambda s, i=i: round(float(s.mTyreWear[i]) * 100.0, 2)), min_val=0.0, max_val=100.0)
             m[f"tyres.{c}.surface_temp_c"] = FieldSpec(
                 CHANNEL, sm_x(lambda s, i=i: surface_temp_c(s, i)), min_val=-20.0, max_val=250.0)
             m[f"tyres.{c}.inner_temp_c"] = FieldSpec(
                 CHANNEL, sm_x(lambda s, i=i: round(float(s.mTyreCarcassTemp[i]) - KELVIN, 1)
                               if float(s.mTyreCarcassTemp[i]) > 1.0 else None), min_val=-20.0, max_val=250.0)
-            m[f"tyres.{c}.pressure_psi"] = FieldSpec(
-                CHANNEL, sm_x(lambda s, i=i: round(float(s.mAirPressure[i]), 2) or None), min_val=5.0, max_val=60.0)
+            m[f"tyres.{c}.pressure_psi"] = FieldSpec(  # kPa live (~180 on slicks), despite the header
+                CHANNEL, sm_x(lambda s, i=i: round(float(s.mAirPressure[i]) / KPA_PER_PSI, 2) or None),
+                min_val=5.0, max_val=60.0)
             m[f"tyres.{c}.brake_temp_c"] = FieldSpec(
                 CHANNEL, sm_x(lambda s, i=i: round(float(s.mBrakeTempCelsius[i]), 1) or None), min_val=-20.0, max_val=1500.0)
         return m
