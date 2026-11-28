@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import struct
+from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
     DriverStanding,
-    FlagType,
     FlagsState,
+    FlagType,
     FuelState,
     MarshalZone,
     NativeEvent,

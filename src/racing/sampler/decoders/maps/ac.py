@@ -13,8 +13,8 @@ Verified against AC 1.16.4 (sm 1.7). Notes from the recordings:
 from __future__ import annotations
 
 import ctypes
-from dataclasses import dataclass, field, replace
 import hashlib
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Mapping
 
 from racing.common.canonical import (
@@ -26,10 +26,15 @@ from racing.common.canonical import (
     SessionState,
     SessionType,
 )
+from racing.common.units import CORNERS, lap_ms, litres_to_kg
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
-from racing.sampler.decoders.maps.ac_standings import APP_CHANNEL, APP_NATIVE_FIELDS, build_app_override
+from racing.sampler.decoders.maps.ac_standings import (
+    APP_CHANNEL,
+    APP_NATIVE_FIELDS,
+    build_app_override,
+)
 from racing.sampler.decoders.maps.ac_structs import (
     AC_APP_BLOCK_NAME,
     AC_STRUCTS,
@@ -37,10 +42,6 @@ from racing.sampler.decoders.maps.ac_structs import (
     parse_block,
     wstr,
 )
-
-FUEL_KG_PER_L = 0.75
-INT32_MAX = 2147483647
-CORNERS = ("fl", "fr", "rl", "rr")  # AC arrays are ordered FL, FR, RL, RR
 
 STATUS_OFF, STATUS_REPLAY, STATUS_LIVE, STATUS_PAUSE = 0, 1, 2, 3
 _LIVE_STATUSES = frozenset({STATUS_LIVE, STATUS_PAUSE})
@@ -76,12 +77,6 @@ AC_FLAGS: dict[int, FlagType] = {
 Extractor = Callable[[bytes, Mapping[str, Any]], Any]
 # (previous accepted graphics or None, current graphics, timestamp) -> native events
 GraphicsEventFn = Callable[[Any, Any, float], list[NativeEvent]]
-
-
-def lap_ms(value: int) -> int | None:
-    """Return a lap/sector time in ms, or None for the 0 / INT32_MAX "no time" sentinels."""
-    v = int(value)
-    return v if 0 < v < INT32_MAX else None
 
 
 def _cached(channel: str, struct_type: type[ctypes.Structure], payload: bytes, cache: Mapping[str, Any]) -> Any:
@@ -301,10 +296,10 @@ class AcSpec:
             ),
             # fuel (litres -> kg)
             "fuel.fuel_in_tank_kg": FieldSpec(
-                "physics", self.p("fuel", lambda v: round(v * FUEL_KG_PER_L, 3)), min_val=0.0, max_val=300.0
+                "physics", self.p("fuel", litres_to_kg), min_val=0.0, max_val=300.0
             ),
             "fuel.fuel_capacity_kg": FieldSpec(
-                "static", self.s("maxFuel", lambda v: round(v * FUEL_KG_PER_L, 3) or None), min_val=1.0, max_val=300.0
+                "static", self.s("maxFuel", lambda v: litres_to_kg(v) or None), min_val=1.0, max_val=300.0
             ),
             # tyres
             "tyres.compound": FieldSpec("graphics", self.g("tyreCompound", lambda v: wstr(v) or None)),

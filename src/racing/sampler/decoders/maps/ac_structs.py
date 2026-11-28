@@ -367,11 +367,6 @@ class AcAppBlock(ctypes.Structure):
     ]
 
 
-def cstr(raw: bytes) -> str:
-    """Decode a NUL-padded UTF-8 char array."""
-    return raw.split(b"\x00", 1)[0].decode("utf-8", errors="replace")
-
-
 AC_STRUCTS: dict[str, type[ctypes.Structure]] = {
     "physics": AcPhysics,
     "graphics": AcGraphics,

@@ -30,7 +30,12 @@ from racing.sampler.decoders.maps.rf2 import (
     info_x,
     telem_x,
 )
-from racing.sampler.decoders.maps.rf2_structs import LMU_BUILTIN_LAYOUT, RF2_PLUGIN_LAYOUT, Rf2Layout, Rf2View
+from racing.sampler.decoders.maps.rf2_structs import (
+    LMU_BUILTIN_LAYOUT,
+    RF2_PLUGIN_LAYOUT,
+    Rf2Layout,
+    Rf2View,
+)
 
 LMU_PIT_STATES: Mapping[int, str] = {0: "none", 2: "entering", 4: "stopped", 5: "exiting"}
 LMU_DATA_CHANNEL = "data"

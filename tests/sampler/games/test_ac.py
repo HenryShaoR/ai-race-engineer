@@ -14,9 +14,9 @@ from pathlib import Path
 from racing.app.harness import LocalHarness
 from racing.common.canonical import FlagType, Provenance, SessionType
 from racing.common.db import apply_migrations, connect_db
+from racing.common.units import INT32_MAX
 from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.buffers.shm import ShmBlockSpec, ShmBuffer
-from racing.sampler.decoders.maps.ac import INT32_MAX
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
 from tests.support.ac import (

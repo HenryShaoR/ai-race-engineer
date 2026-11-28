@@ -18,9 +18,9 @@ Built from the header layout and its documented units; live-only details are mar
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import hashlib
 import logging
+from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
 
 from racing.common.canonical import (
@@ -34,6 +34,14 @@ from racing.common.canonical import (
     SessionType,
     StandingsState,
 )
+from racing.common.units import (
+    CORNERS,
+    cstr,
+    kelvin_to_c,
+    kpa_to_psi,
+    litres_to_kg,
+    seconds_to_ms,
+)
 from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
@@ -44,17 +52,17 @@ from racing.sampler.decoders.maps.ams2_structs import (
     Ams2SharedMemory,
     parse,
 )
-from racing.sampler.decoders.maps.rf2_structs import cstr
-from racing.sampler.decoders.standings import CarSample, LapValidityLatch, StandingsTracker
+from racing.sampler.decoders.standings import (
+    CarSample,
+    LapValidityLatch,
+    StandingsTracker,
+)
 
 logger = logging.getLogger("racing.sampler.ams2")
 
 CHANNEL = "data"
 BLOCK_NAME = "$pcars2$"
 CACHE_KEY = "ams2.sm"
-FUEL_KG_PER_L = 0.75
-KELVIN = 273.15
-CORNERS = ("fl", "fr", "rl", "rr")
 MISSING_HINT = (
     "$pcars2$ not found: in AMS2 set Options > System > Shared Memory to 'Project CARS 2' "
     "and apply (game updates can reset it; docs/setup/automobilista-2.md)"
@@ -74,7 +82,6 @@ SESSION_TYPES: Mapping[int, SessionType] = {
 SESSION_FORMATION = 4
 RACE_STATE_FINISHED, RACE_STATE_DISQUALIFIED = 3, 4
 FLAG_BLACK_WHITE = 8
-KPA_PER_PSI = 6.894757
 
 FLAGS: Mapping[int, FlagType] = {
     1: FlagType.GREEN,
@@ -100,11 +107,6 @@ PIT_SCHEDULES = {0: "none", 1: "player_requested", 2: "engineer_requested", 3: "
 SCHEDULE_DRIVE_THROUGH, SCHEDULE_STOP_GO = 5, 6
 CAR_SPEED_LIMITER = 8
 DRS_INSTALLED, DRS_AVAILABLE_NOW, DRS_ACTIVE = 1, 8, 16
-
-
-def seconds_to_ms(value: float) -> int | None:
-    v = float(value)
-    return int(round(v * 1000.0)) if v > 0.0 and v == v else None
 
 
 def track_name(sm: Ams2SharedMemory) -> str | None:
@@ -361,10 +363,10 @@ class Ams2Spec:
             "own_car.drs_active": FieldSpec(
                 CHANNEL, sm_x(lambda s: bool(int(s.mDrsState) & DRS_ACTIVE) if int(s.mDrsState) & DRS_INSTALLED else None)),
             "fuel.fuel_in_tank_kg": FieldSpec(
-                CHANNEL, sm_x(lambda s: round(float(s.mFuelLevel) * float(s.mFuelCapacity) * FUEL_KG_PER_L, 3)),
+                CHANNEL, sm_x(lambda s: litres_to_kg(float(s.mFuelLevel) * float(s.mFuelCapacity))),
                 min_val=0.0, max_val=300.0),
             "fuel.fuel_capacity_kg": FieldSpec(
-                CHANNEL, sm_x(lambda s: round(float(s.mFuelCapacity) * FUEL_KG_PER_L, 3) or None), min_val=1.0, max_val=300.0),
+                CHANNEL, sm_x(lambda s: litres_to_kg(s.mFuelCapacity) or None), min_val=1.0, max_val=300.0),
             "tyres.compound": FieldSpec(CHANNEL, sm_x(lambda s: cstr(s.mTyreCompound[0]) or None)),
             "weather.air_temp_c": FieldSpec(CHANNEL, sm_x(lambda s: round(float(s.mAmbientTemperature), 1)),
                                             min_val=-40.0, max_val=80.0),
@@ -379,10 +381,9 @@ class Ams2Spec:
             m[f"tyres.{c}.surface_temp_c"] = FieldSpec(
                 CHANNEL, sm_x(lambda s, i=i: surface_temp_c(s, i)), min_val=-20.0, max_val=250.0)
             m[f"tyres.{c}.inner_temp_c"] = FieldSpec(
-                CHANNEL, sm_x(lambda s, i=i: round(float(s.mTyreCarcassTemp[i]) - KELVIN, 1)
-                              if float(s.mTyreCarcassTemp[i]) > 1.0 else None), min_val=-20.0, max_val=250.0)
+                CHANNEL, sm_x(lambda s, i=i: kelvin_to_c(s.mTyreCarcassTemp[i])), min_val=-20.0, max_val=250.0)
             m[f"tyres.{c}.pressure_psi"] = FieldSpec(  # kPa live (180 = 1.80 bar in game), despite the header
-                CHANNEL, sm_x(lambda s, i=i: round(float(s.mAirPressure[i]) / KPA_PER_PSI, 2) or None),
+                CHANNEL, sm_x(lambda s, i=i: kpa_to_psi(s.mAirPressure[i]) or None),
                 min_val=5.0, max_val=60.0)
             m[f"tyres.{c}.brake_temp_c"] = FieldSpec(
                 CHANNEL, sm_x(lambda s, i=i: round(float(s.mBrakeTempCelsius[i]), 1) or None), min_val=-20.0, max_val=1500.0)

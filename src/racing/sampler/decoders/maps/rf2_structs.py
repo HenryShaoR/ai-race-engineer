@@ -165,11 +165,6 @@ Rf2VehicleScoring = sparse_struct("Rf2VehicleScoring", 584, [
 ])
 
 
-def cstr(raw: bytes) -> str:
-    """Decode a NUL-terminated char array (ctypes returns it truncated at the first NUL)."""
-    return bytes(raw).split(b"\0", 1)[0].decode("utf-8", errors="replace").strip()
-
-
 # ----------------------------------------------------------------------------- block layouts
 
 

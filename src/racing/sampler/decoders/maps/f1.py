@@ -9,9 +9,9 @@ from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.field_map import FieldMapDecoder
 from racing.sampler.decoders.maps.f1_25 import (
-    F125Spec,
     F1_25_SPEC,
     F1_HEADER_STRUCT,
+    F125Spec,
     parse_f1_header,
 )
 from racing.sampler.decoders.maps.f1_26 import F1_26_SPEC

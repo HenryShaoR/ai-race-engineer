@@ -9,15 +9,16 @@ The game must have broadcasting enabled in
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from enum import IntEnum
 import json
 import os
-from pathlib import Path
 import struct
+from dataclasses import dataclass
+from enum import IntEnum
+from pathlib import Path
+
+from racing.common.units import INT32_MAX
 
 PROTOCOL_VERSION = 4
-INT32_MAX = 2**31 - 1
 
 
 class Outbound(IntEnum):

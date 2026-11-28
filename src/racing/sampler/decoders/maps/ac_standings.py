@@ -21,12 +21,17 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Mapping
 
-from racing.common.canonical import CanonicalFrame, OwnCarState, SessionType, StandingsState
+from racing.common.canonical import (
+    CanonicalFrame,
+    OwnCarState,
+    SessionType,
+    StandingsState,
+)
+from racing.common.units import cstr, lap_ms
 from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.decoders.maps.ac_structs import (
     AC_APP_BLOCK_VERSION,
     AcAppBlock,
-    cstr,
     parse_block,
 )
 from racing.sampler.decoders.standings import CarSample, StandingsTracker
@@ -36,7 +41,6 @@ logger = logging.getLogger("racing.sampler.ac_standings")
 APP_CHANNEL = "cars"
 STALE_APP_S = 5.0
 AC_FLAG_CHEQUERED = 5
-INT32_MAX = 2147483647
 
 APP_NATIVE_FIELDS: tuple[str, ...] = (
     "standings.player_car_index",
@@ -46,11 +50,6 @@ APP_NATIVE_FIELDS: tuple[str, ...] = (
 )
 # AC's cut rule: a cut is more tyres off track than allowed (default allowance 2).
 AC_TYRES_OUT_ALLOWED = 2
-
-
-def _lap_ms(value: int) -> int | None:
-    v = int(value)
-    return v if 0 < v < INT32_MAX else None
 
 
 def _base(values: list[int]) -> int:
@@ -76,8 +75,8 @@ def app_cars(block: Any, *, use_realtime: bool) -> dict[int, CarSample]:
             position=pos + offset,
             laps=max(0, int(c.lapCount)),
             spline=float(c.spline),
-            last_ms=_lap_ms(c.lastLapMs),
-            best_ms=_lap_ms(c.bestLapMs),
+            last_ms=lap_ms(c.lastLapMs),
+            best_ms=lap_ms(c.bestLapMs),
             in_pits=bool(c.inPitline or c.inPit),
             name=name,
             current_invalid=bool(c.lapInvalid),
@@ -208,8 +207,8 @@ def build_app_override(
             )
             st.own_validity.update(
                 laps=max(0, int(me.lapCount)),
-                last_ms=_lap_ms(me.lastLapMs),
-                best_ms=_lap_ms(me.bestLapMs),
+                last_ms=lap_ms(me.lastLapMs),
+                best_ms=lap_ms(me.bestLapMs),
                 tyres_out=tyres_out,
                 flagged=bool(me.lapInvalid),
             )

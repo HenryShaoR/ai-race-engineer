@@ -22,22 +22,30 @@ Findings from live probes (see the Phase 5 plan for the full notes):
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import hashlib
 import math
+from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
     DriverStanding,
-    NativeEvent,
     FlagsState,
     FlagType,
+    NativeEvent,
     OwnCarState,
     SafetyCarStatus,
     SessionState,
     SessionType,
     StandingsState,
+)
+from racing.common.units import (
+    CORNERS,
+    cstr,
+    kelvin_to_c,
+    kpa_to_psi,
+    litres_to_kg,
+    seconds_to_ms,
 )
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
@@ -46,14 +54,9 @@ from racing.sampler.decoders.maps.rf2_structs import (
     RF2_PLUGIN_LAYOUT,
     Rf2Layout,
     Rf2View,
-    cstr,
     parse_view,
 )
 
-FUEL_KG_PER_L = 0.75  # same conversion as the AC family
-KELVIN = 273.15
-KPA_TO_PSI = 0.1450377
-CORNERS = ("fl", "fr", "rl", "rr")
 VIEW_KEY = "rf2.view"
 SCORING, TELEMETRY = "scoring", "telemetry"
 
@@ -86,17 +89,6 @@ def session_type_for(session: int) -> SessionType:
     if 10 <= session <= 13:
         return SessionType.RACE
     return SessionType.UNKNOWN
-
-
-def seconds_to_ms(value: float) -> int | None:
-    """Lap/sector seconds to ms; rF2 uses 0 or negative values for "no time"."""
-    v = float(value)
-    return int(round(v * 1000.0)) if math.isfinite(v) and v > 0.0 else None
-
-
-def kelvin_to_c(value: float) -> float | None:
-    v = float(value)
-    return round(v - KELVIN, 1) if math.isfinite(v) and v > 1.0 else None  # 0 K = no data
 
 
 def canonical_sector(raw: int) -> int | None:
@@ -403,10 +395,10 @@ class Rf2FamilySpec:
             "own_car.brake_bias_pct": FieldSpec(TELEMETRY, telem_x(_brake_bias), min_val=1.0, max_val=99.0),
             # fuel (litres -> kg)
             "fuel.fuel_in_tank_kg": FieldSpec(
-                TELEMETRY, telem_x(lambda t: round(float(t.mFuel) * FUEL_KG_PER_L, 3)), min_val=0.0, max_val=300.0
+                TELEMETRY, telem_x(lambda t: litres_to_kg(t.mFuel)), min_val=0.0, max_val=300.0
             ),
             "fuel.fuel_capacity_kg": FieldSpec(
-                TELEMETRY, telem_x(lambda t: round(float(t.mFuelCapacity) * FUEL_KG_PER_L, 3) or None),
+                TELEMETRY, telem_x(lambda t: litres_to_kg(t.mFuelCapacity) or None),
                 min_val=1.0, max_val=300.0,
             ),
             # tyres
@@ -432,7 +424,7 @@ class Rf2FamilySpec:
                 TELEMETRY, wheel(lambda w: kelvin_to_c(w.mTireCarcassTemperature)), min_val=-20.0, max_val=250.0
             )
             m[f"tyres.{c}.pressure_psi"] = FieldSpec(
-                TELEMETRY, wheel(lambda w: round(float(w.mPressure) * KPA_TO_PSI, 2) or None),
+                TELEMETRY, wheel(lambda w: kpa_to_psi(w.mPressure) or None),
                 min_val=5.0, max_val=60.0,
             )
             m[f"tyres.{c}.brake_temp_c"] = FieldSpec(

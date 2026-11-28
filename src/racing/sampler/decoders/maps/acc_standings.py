@@ -38,9 +38,11 @@ from racing.sampler.decoders.maps.acc_broadcast import (
 )
 from racing.sampler.decoders.standings import (
     CarSample,
-    LapValidityLatch as _LapValidityLatch,
     SplineGapTracker,
     StandingsTracker,
+)
+from racing.sampler.decoders.standings import (
+    LapValidityLatch as _LapValidityLatch,
 )
 
 __all__ = [
