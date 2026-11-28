@@ -9,7 +9,7 @@ from __future__ import annotations
 import struct
 from typing import Any, Mapping
 
-from racing.sampler.decoders.maps.f1_25 import (
+from racing.sampler.games.f1.f1_25 import (
     _MARSHAL_ZONE_STRUCT,
     _SESSION_CORE_STRUCT,
     _SESSION_POST_WEATHER_STRUCT,
@@ -27,7 +27,7 @@ from racing.sampler.decoders.maps.f1_25 import (
     PACKET_SESSION,
     F125Spec,
 )
-from racing.sampler.decoders.maps.f1_26 import (
+from racing.sampler.games.f1.f1_26 import (
     _ACTIVE_AERO_ZONE_STRUCT,
     _DRS_ZONE_STRUCT,
     F1_26_SPEC,

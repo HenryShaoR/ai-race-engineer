@@ -23,9 +23,9 @@ from racing.common.canonical import (
 from racing.common.db import apply_migrations, connect_db
 from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.context import ContextTracker
-from racing.sampler.decoders.maps.ac import AC_SPEC
-from racing.sampler.decoders.maps.ac_structs import AccGraphics, AccStatic
-from racing.sampler.decoders.maps.acc import ACC_REMOVED_FIELDS, ACC_SPEC
+from racing.sampler.games.ac.ac import AC_SPEC
+from racing.sampler.games.ac.acc import ACC_REMOVED_FIELDS, ACC_SPEC
+from racing.sampler.games.ac.structs import AccGraphics, AccStatic
 from racing.sampler.registry import default_registry
 from racing.sampler.rules.flags import FlagRule
 from racing.sampler.sampler import Sampler
@@ -97,7 +97,7 @@ class AccDecoderTests(unittest.TestCase):
         self.assertEqual((wet.weather.weather_condition, wet.weather.track_grip), ("medium_rain", "damp"))
 
     def test_brake_bias_offsets_file_loads_and_is_editable(self) -> None:
-        from racing.sampler.decoders.maps.acc import AccSpec, load_brake_bias_offsets
+        from racing.sampler.games.ac.acc import AccSpec, load_brake_bias_offsets
 
         bundled = load_brake_bias_offsets()
         self.assertEqual(bundled["mclaren_720s_gt3_evo"], -17.0)

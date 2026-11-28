@@ -8,8 +8,8 @@ from typing import Any
 
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.replay import RecordingWriter
-from racing.sampler.decoders.maps.ams2 import AMS2_SPEC
-from racing.sampler.decoders.maps.ams2_structs import (
+from racing.sampler.games.ams2.ams2 import AMS2_SPEC
+from racing.sampler.games.ams2.structs import (
     Ams2Participant,
     Ams2SharedMemory,
 )

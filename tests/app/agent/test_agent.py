@@ -43,7 +43,7 @@ from racing.common.db import apply_migrations, connect_db
 from racing.devtools.inspect_db import inspect_database
 from racing.sampler.buffers.base import RawEvent
 from racing.sampler.buffers.replay import RecordingWriter
-from racing.sampler.decoders.maps.f1 import F1_25_SPEC
+from racing.sampler.games.f1.auto import F1_25_SPEC
 from tests.support.f1_packets import F1_25_PACKETS
 from tests.support.fakes import FakeClock
 

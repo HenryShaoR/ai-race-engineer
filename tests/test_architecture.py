@@ -15,7 +15,6 @@ SRC = REPO_ROOT / "src"
 GAME_IDS = frozenset({"f1", "f1_25", "f1_26", "ac", "acc", "rf2", "lmu", "ams2"})
 # Where game-specific knowledge is allowed to live.
 GAME_AWARE = (
-    "racing/sampler/decoders/maps/",
     "racing/sampler/games/",
     "racing/sampler/registry.py",
     "racing/common/games.py",
@@ -66,6 +65,11 @@ def _violations(source_prefix: str, forbidden_prefix: str, allowed: tuple[str, .
 
 def test_buffers_do_not_import_decoders() -> None:
     assert _violations("racing.sampler.buffers", "racing.sampler.decoders") == []
+    assert _violations("racing.sampler.buffers", "racing.sampler.games") == []
+
+
+def test_decoder_framework_does_not_import_games() -> None:
+    assert _violations("racing.sampler.decoders", "racing.sampler.games") == []
 
 
 def test_sampler_does_not_import_app() -> None:

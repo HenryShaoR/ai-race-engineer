@@ -18,9 +18,9 @@ from racing.common.db import apply_migrations, connect_db
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.buffers.shm_consistency import ContentCompare, VersionBlock, WriteGuard
-from racing.sampler.decoders.maps.lmu import LMU_PLUGIN_SPEC, LMU_SPEC, LmuSpec
-from racing.sampler.decoders.maps.rf2 import RF2_SPEC, session_type_for
-from racing.sampler.decoders.maps.rf2_structs import (
+from racing.sampler.games.rf2.lmu import LMU_PLUGIN_SPEC, LMU_SPEC, LmuSpec
+from racing.sampler.games.rf2.rf2 import RF2_SPEC, session_type_for
+from racing.sampler.games.rf2.structs import (
     LMU_BUILTIN_LAYOUT,
     RF2_PLUGIN_LAYOUT,
     Rf2ScoringInfo,

@@ -21,9 +21,9 @@ from racing.common.db import apply_migrations, connect_db
 from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
 from racing.sampler.buffers.shm import ShmBlockSpec, ShmBuffer
 from racing.sampler.buffers.shm_consistency import Seqlock
-from racing.sampler.decoders.maps.ac import AC_SPEC
-from racing.sampler.decoders.maps.ac_standings import app_cars
-from racing.sampler.decoders.maps.ac_structs import (
+from racing.sampler.games.ac.ac import AC_SPEC
+from racing.sampler.games.ac.app import app_cars
+from racing.sampler.games.ac.structs import (
     AcAppBlock,
     AcAppCar,
     parse_block,
@@ -256,7 +256,7 @@ class AppDecoderTests(unittest.TestCase):
 
     def test_ac_lap_validity_rules(self) -> None:
         # Mirrors the recordings: AC's LapInvalidated stays 0; tyres out and BestLap tell instead.
-        from racing.sampler.decoders.maps.ac_standings import AcLapValidity
+        from racing.sampler.games.ac.app import AcLapValidity
 
         v = AcLapValidity()
         v.update(laps=0, last_ms=None, best_ms=None, tyres_out=0)

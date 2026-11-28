@@ -25,7 +25,7 @@ from racing.sampler.buffers.base import TelemetryBuffer
 from racing.sampler.buffers.shm import ShmBlockSpec, ShmBuffer
 from racing.sampler.buffers.shm_consistency import ContentCompare, WriteGuard
 from racing.sampler.decoders.field_map import FieldSpec
-from racing.sampler.decoders.maps.rf2 import (
+from racing.sampler.games.rf2.rf2 import (
     RF2_BLOCK_NAMES,
     SCORING,
     TELEMETRY,
@@ -33,7 +33,7 @@ from racing.sampler.decoders.maps.rf2 import (
     info_x,
     telem_x,
 )
-from racing.sampler.decoders.maps.rf2_structs import (
+from racing.sampler.games.rf2.structs import (
     LMU_BUILTIN_LAYOUT,
     RF2_PLUGIN_LAYOUT,
     Rf2Layout,

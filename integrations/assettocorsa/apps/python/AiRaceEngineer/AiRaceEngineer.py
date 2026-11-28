@@ -16,7 +16,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import ac  # noqa: E402  (provided by Assetto Corsa)
 import acsys  # noqa: E402
-
 from airaceengineer_block import (  # noqa: E402
     BLOCK_NAME,
     BLOCK_SIZE,

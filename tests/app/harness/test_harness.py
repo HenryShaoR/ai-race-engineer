@@ -37,7 +37,7 @@ from racing.common.events.catalog import MANDATORY_EVENT_TYPES
 from racing.devtools.simulate_db import IncrementalDbSimulator
 from racing.devtools.simulate_db import main as simulate_db_cli
 from racing.sampler.buffers.replay import ReplayBuffer
-from racing.sampler.decoders.maps.f1 import F1_25_SPEC, F1_26_SPEC, F1AutoDecoder
+from racing.sampler.games.f1.auto import F1_25_SPEC, F1_26_SPEC, F1AutoDecoder
 from racing.sampler.sampler import Sampler
 from tests.support.f1 import _build_f1_replay_fixture
 from tests.support.fakes import FakeClock

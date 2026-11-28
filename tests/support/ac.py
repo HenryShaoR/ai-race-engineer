@@ -6,8 +6,8 @@ import struct
 from pathlib import Path
 
 from racing.sampler.buffers.replay import RecordingWriter
-from racing.sampler.decoders.maps.ac import AC_SPEC
-from racing.sampler.decoders.maps.ac_structs import AcGraphics, AcPhysics, AcStatic
+from racing.sampler.games.ac.ac import AC_SPEC
+from racing.sampler.games.ac.structs import AcGraphics, AcPhysics, AcStatic
 from tests.support.decode import DecodeDriver
 from tests.support.structs import set_wstr
 

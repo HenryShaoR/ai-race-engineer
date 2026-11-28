@@ -13,7 +13,7 @@ import json
 
 import pytest
 
-from racing.sampler.decoders.maps.rf2_structs import (
+from racing.sampler.games.rf2.structs import (
     Rf2ScoringInfo,
     Rf2VehicleScoring,
     Rf2VehicleTelemetry,

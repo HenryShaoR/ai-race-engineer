@@ -10,14 +10,14 @@ from racing.sampler.buffers.base import RawSnapshot, TelemetryBuffer
 from racing.sampler.buffers.udp import UdpBuffer
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.field_map import FieldMapDecoder
-from racing.sampler.decoders.maps.f1_25 import (
+from racing.sampler.game_spec import GameSpec
+from racing.sampler.games.f1.f1_25 import (
     F1_25_SPEC,
     F1_HEADER_STRUCT,
     F125Spec,
     parse_f1_header,
 )
-from racing.sampler.decoders.maps.f1_26 import F1_26_SPEC
-from racing.sampler.game_spec import GameSpec
+from racing.sampler.games.f1.f1_26 import F1_26_SPEC
 
 _F1_SPECS: dict[int, F125Spec] = {
     F1_25_SPEC.packet_format: F1_25_SPEC,

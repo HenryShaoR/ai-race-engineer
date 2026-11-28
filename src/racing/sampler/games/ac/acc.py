@@ -48,7 +48,9 @@ from racing.sampler.buffers.composite import CompositeBuffer
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.components.penalties import PenaltyCategory, penalty_issued, penalty_served
 from racing.sampler.decoders.field_map import FieldSpec
-from racing.sampler.decoders.maps.ac import (
+from racing.sampler.decoders.overrides import FrameOverride
+from racing.sampler.game_spec import TransportExtension
+from racing.sampler.games.ac.ac import (
     AC_FLAGS,
     AC_SESSION_TYPES,
     AcSpec,
@@ -57,10 +59,8 @@ from racing.sampler.decoders.maps.ac import (
     SectorOverride,
     SessionOverride,
 )
-from racing.sampler.decoders.maps.ac_structs import ACC_STRUCTS, wstr
-from racing.sampler.decoders.maps.acc_standings import BroadcastOverride
-from racing.sampler.decoders.overrides import FrameOverride
-from racing.sampler.game_spec import TransportExtension
+from racing.sampler.games.ac.broadcast import BroadcastOverride
+from racing.sampler.games.ac.structs import ACC_STRUCTS, wstr
 
 logger = logging.getLogger("racing.sampler.acc")
 

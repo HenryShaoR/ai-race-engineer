@@ -52,14 +52,14 @@ from racing.sampler.buffers.shm_consistency import VersionBlock
 from racing.sampler.decoders.components.penalties import PenaltyCategory, PenaltyTracker, penalty_issued, penalty_served
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
-from racing.sampler.decoders.maps.rf2_structs import (
+from racing.sampler.decoders.overrides import FrameOverride
+from racing.sampler.game_spec import ShmGameSpec
+from racing.sampler.games.rf2.structs import (
     RF2_PLUGIN_LAYOUT,
     Rf2Layout,
     Rf2View,
     parse_view,
 )
-from racing.sampler.decoders.overrides import FrameOverride
-from racing.sampler.game_spec import ShmGameSpec
 
 SCORING, TELEMETRY = "scoring", "telemetry"
 

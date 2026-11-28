@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from racing.sampler.buffers.replay import RecordingWriter
-from racing.sampler.decoders.maps.ac_structs import AccGraphics, AccPhysics, AccStatic
-from racing.sampler.decoders.maps.acc import ACC_SPEC
+from racing.sampler.games.ac.acc import ACC_SPEC
+from racing.sampler.games.ac.structs import AccGraphics, AccPhysics, AccStatic
 from tests.support.decode import DecodeDriver
 from tests.support.structs import set_wstr
 

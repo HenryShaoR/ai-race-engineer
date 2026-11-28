@@ -18,9 +18,9 @@ from racing.sampler.buffers.replay import RecordingWriter
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.buffers.shm_consistency import VersionBlock
 from racing.sampler.buffers.win32_mapping import PersistentBlockReader
-from racing.sampler.decoders.maps.ac import AcAppExtension
-from racing.sampler.decoders.maps.ac_standings import APP_CHANNEL
-from racing.sampler.decoders.maps.f1 import (
+from racing.sampler.games.ac.ac import AcAppExtension
+from racing.sampler.games.ac.app import APP_CHANNEL
+from racing.sampler.games.f1.auto import (
     F1_HEADER_STRUCT,
     classify_f1_packet,
     parse_f1_header,
@@ -421,13 +421,13 @@ def probe_broadcast(buffer: AccBroadcastBuffer, *, wait_s: float = 5.0) -> dict[
 
 def _broadcast_buffer_from_config() -> AccBroadcastBuffer:
     from racing.common.config import load_app_config
-    from racing.sampler.decoders.maps.acc import build_acc_broadcast_buffer
+    from racing.sampler.games.ac.acc import build_acc_broadcast_buffer
 
     return build_acc_broadcast_buffer(load_app_config().sampler)
 
 
 def _acc_player_car_id() -> int | None:
-    from racing.sampler.decoders.maps.ac_structs import ACC_STRUCTS, parse_block
+    from racing.sampler.games.ac.structs import ACC_STRUCTS, parse_block
 
     reader = PersistentBlockReader()
     try:

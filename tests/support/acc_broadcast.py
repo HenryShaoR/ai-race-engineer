@@ -6,8 +6,8 @@ from pathlib import Path
 
 from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot, TelemetryBuffer
 from racing.sampler.buffers.replay import RecordingWriter
-from racing.sampler.decoders.maps.ac_structs import AccGraphics
-from racing.sampler.decoders.maps.acc import ACC_SPEC
+from racing.sampler.games.ac.acc import ACC_SPEC
+from racing.sampler.games.ac.structs import AccGraphics
 from racing.sampler.protocols import acc_broadcast as bc
 from tests.support import acc_broadcast_server as srv
 from tests.support.acc import acc_graphics, acc_physics, acc_static

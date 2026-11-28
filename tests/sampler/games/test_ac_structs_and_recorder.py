@@ -7,7 +7,7 @@ import struct
 import unittest
 
 from racing.devtools.record import probe_shm, recording_blocks, with_max_bytes
-from racing.sampler.decoders.maps.ac_structs import (
+from racing.sampler.games.ac.structs import (
     AC_STRUCTS,
     ACC_STRUCTS,
     AccGraphics,

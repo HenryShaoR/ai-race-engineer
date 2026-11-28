@@ -10,9 +10,9 @@ from racing.app.harness.repositories.base import SampleRecord
 from racing.common.canonical import FuelState, OwnCarState
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.replay import RecordingWriter
-from racing.sampler.decoders.maps.lmu import LMU_SPEC
-from racing.sampler.decoders.maps.rf2 import RF2_SPEC
-from racing.sampler.decoders.maps.rf2_structs import (
+from racing.sampler.games.rf2.lmu import LMU_SPEC
+from racing.sampler.games.rf2.rf2 import RF2_SPEC
+from racing.sampler.games.rf2.structs import (
     LMU_BUILTIN_LAYOUT,
     RF2_PLUGIN_LAYOUT,
     Rf2Layout,

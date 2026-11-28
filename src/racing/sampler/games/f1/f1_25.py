@@ -25,8 +25,10 @@ from racing.common.race_math import lap_fraction, race_laps_remaining
 from racing.sampler.buffers.base import RawEvent, RawSnapshot, TelemetryBuffer
 from racing.sampler.decoders.components.game_clock import GameClock, SlotTiming
 from racing.sampler.decoders.field_map import VIEW_KEY, FieldMapDecoder, FieldSpec
-from racing.sampler.decoders.maps.f1_penalties import describe_penalty
-from racing.sampler.decoders.maps.f1_records import (
+from racing.sampler.decoders.overrides import FrameOverride
+from racing.sampler.game_spec import GameSpec
+from racing.sampler.games.f1.penalties import describe_penalty
+from racing.sampler.games.f1.records import (
     CAR_DAMAGE,
     CAR_STATUS_25,
     CAR_TELEMETRY_25,
@@ -34,8 +36,6 @@ from racing.sampler.decoders.maps.f1_records import (
     LAP_DATA,
     CarRecord,
 )
-from racing.sampler.decoders.overrides import FrameOverride
-from racing.sampler.game_spec import GameSpec
 
 MAX_MARSHAL_ZONES = 21
 _FUEL_MIX_NAMES: dict[int, str] = {0: "lean", 1: "standard", 2: "rich", 3: "max"}
@@ -613,7 +613,7 @@ class F125Spec(GameSpec):
         )
 
     def build_base_live_buffer(self, cfg: SamplerConfig) -> TelemetryBuffer:
-        from racing.sampler.decoders.maps.f1 import f1_udp_buffer  # f1.py builds on this module
+        from racing.sampler.games.f1.auto import f1_udp_buffer  # f1.py builds on this module
 
         return f1_udp_buffer(cfg)
 

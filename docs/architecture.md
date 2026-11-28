@@ -7,7 +7,7 @@ sampler: TelemetryBuffer -> GameDecoder -> CanonicalFrame -> ContextTracker -> s
 app:     SQLite -> harness (repositories -> services -> tools, event feed) -> agent (policy, scheduler, voice backend)
 ```
 
-Only `racing/sampler/decoders/` knows any game's data layout. Everything after the decoder works on the canonical model in `racing/common/canonical.py`. `tests/test_architecture.py` enforces the layering:
+Only `racing/sampler/games/` (one package per game family) knows any game's data layout; `racing/sampler/decoders/` is the framework they build on. Everything after the decoder works on the canonical model in `racing/common/canonical.py`. `tests/test_architecture.py` enforces the layering:
 
 - buffers do not import decoders;
 - the sampler and the app do not import each other; CLIs that wire both together live in `racing/cli/`;
@@ -32,7 +32,7 @@ Only `racing/sampler/decoders/` knows any game's data layout. Everything after t
 
 ## Adding a game
 
-1. **Structs**: a ctypes module next to the other maps (`decoders/maps/<game>_structs.py`), checked against the game's header with `racing-layout-check`.
+1. **Package**: a family package `sampler/games/<family>/` with a ctypes `structs.py`, checked against the game's header with `racing-layout-check`.
 2. **Spec**: a `ShmGameSpec` (or `GameSpec` for UDP) dataclass with `game_id`, `block_specs()` (name, size and the `Consistency` strategy the game supports), `build_field_map()` and `build_decoder()`.
 3. **Decoder**: subclass `FieldMapDecoder`. Override `prepare()` to parse the snapshot once into a view (and to drop data the game marks invalid), and `derive_events()` for penalties or other state-change events. Extractors read the view through `view_field`.
 4. **Overrides**: one small `FrameOverride` per concern (session uid, flags, standings, timing). Use `SessionUidTracker` for the session id, `StandingsTracker` and `SplineGapTracker` for other cars, and `common/units.py` for unit conversions.

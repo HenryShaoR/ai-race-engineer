@@ -704,8 +704,9 @@ race-engineer/
                    composite.py, replay.py, acc_broadcast.py
       protocols/   acc_broadcast.py, acc_broadcasting_settings.py
       decoders/    base.py, field_map.py, overrides.py (FrameOverride), standings.py,
-                   components/ (game_clock.py, session_uid.py),
-                   maps/ (f1*.py, ac*.py, acc*.py, rf2*.py, lmu.py, ams2*.py)
+                   components/ (game_clock.py, session_uid.py, penalties.py, lap_validity.py)
+      games/       ac/ (structs, ac, app, acc, broadcast, acc_brake_bias.yaml), rf2/ (structs, rf2, lmu),
+                   ams2/ (structs, ams2), f1/ (records, f1_25, f1_26, penalties, auto)
       sinks/       base.py, current_state.py, samples.py, laps.py, events.py
       rules/       base.py, debounce.py, flags.py, fuel.py, laps.py, pit.py, position.py,
                    native.py, flashback.py, race_finish.py, neighbors.py

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import ctypes
 
-from racing.sampler.decoders.maps.rf2_structs import sparse_struct
+from racing.sampler.games.rf2.structs import sparse_struct
 
 u32, i32, f32, boolean = ctypes.c_uint32, ctypes.c_int32, ctypes.c_float, ctypes.c_bool
 PARTICIPANTS_MAX = 64

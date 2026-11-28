@@ -1,7 +1,7 @@
 """Per-game rules, terminology prompts, and strategy constants used by the app process.
 
 This is the single app-side place for game-specific knowledge. The sampler keeps its own
-game-specific code (packet/struct layouts and field maps under sampler/decoders/maps/), and
+game-specific code (packet/struct layouts and field maps under sampler/games/), and
 capabilities are derived from those field maps per session, so they are not repeated here.
 """
 

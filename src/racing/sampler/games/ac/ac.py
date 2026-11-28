@@ -33,16 +33,16 @@ from racing.sampler.buffers.shm_consistency import Counter, Seqlock
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
-from racing.sampler.decoders.maps.ac_standings import APP_CHANNEL, AppOverride
-from racing.sampler.decoders.maps.ac_structs import (
+from racing.sampler.decoders.overrides import FrameOverride
+from racing.sampler.game_spec import ShmGameSpec, TransportExtension
+from racing.sampler.games.ac.app import APP_CHANNEL, AppOverride
+from racing.sampler.games.ac.structs import (
     AC_APP_BLOCK_NAME,
     AC_STRUCTS,
     AcAppBlock,
     parse_block,
     wstr,
 )
-from racing.sampler.decoders.overrides import FrameOverride
-from racing.sampler.game_spec import ShmGameSpec, TransportExtension
 
 STATUS_OFF, STATUS_REPLAY, STATUS_LIVE, STATUS_PAUSE = 0, 1, 2, 3
 _LIVE_STATUSES = frozenset({STATUS_LIVE, STATUS_PAUSE})

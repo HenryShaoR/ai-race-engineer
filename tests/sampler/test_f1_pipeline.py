@@ -40,7 +40,7 @@ from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot
 from racing.sampler.buffers.replay import RecordingReader, RecordingWriter, RecordType, ReplayBuffer
 from racing.sampler.buffers.udp import UdpBuffer
 from racing.sampler.context import ContextTracker
-from racing.sampler.decoders.maps.f1 import (
+from racing.sampler.games.f1.auto import (
     F1_25_SPEC,
     F1_26_SPEC,
     F1_HEADER_STRUCT,

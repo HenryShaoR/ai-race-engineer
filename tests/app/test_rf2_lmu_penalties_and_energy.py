@@ -15,7 +15,7 @@ from racing.app.harness.services.fuel import (
 from racing.common.db import apply_migrations, connect_db
 from racing.common.games import get_game_prompt, rules_for
 from racing.sampler.buffers.replay import ReplayBuffer
-from racing.sampler.decoders.maps.rf2 import RF2_SPEC
+from racing.sampler.games.rf2.rf2 import RF2_SPEC
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
 from tests.support.rf2 import (

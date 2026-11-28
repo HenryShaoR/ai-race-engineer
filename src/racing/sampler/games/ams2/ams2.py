@@ -49,19 +49,19 @@ from racing.sampler.decoders.components.lap_validity import LapValidityLatch
 from racing.sampler.decoders.components.penalties import PenaltyCategory, PenaltyTracker, penalty_issued, penalty_served
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
-from racing.sampler.decoders.maps.ams2_structs import (
-    SEQUENCE_OFFSET,
-    SHARED_MEMORY_SIZE,
-    SHARED_MEMORY_VERSION,
-    Ams2SharedMemory,
-    parse,
-)
 from racing.sampler.decoders.overrides import FrameOverride
 from racing.sampler.decoders.standings import (
     CarSample,
     StandingsTracker,
 )
 from racing.sampler.game_spec import ShmGameSpec
+from racing.sampler.games.ams2.structs import (
+    SEQUENCE_OFFSET,
+    SHARED_MEMORY_SIZE,
+    SHARED_MEMORY_VERSION,
+    Ams2SharedMemory,
+    parse,
+)
 
 logger = logging.getLogger("racing.sampler.ams2")
 

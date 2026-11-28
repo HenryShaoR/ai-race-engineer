@@ -14,8 +14,8 @@ from racing.common.canonical import FlagType, Provenance, SafetyCarStatus, Sessi
 from racing.common.db import apply_migrations, connect_db
 from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.buffers.shm_consistency import Seqlock
-from racing.sampler.decoders.maps.ams2 import AMS2_SPEC
-from racing.sampler.decoders.maps.ams2_structs import (
+from racing.sampler.games.ams2.ams2 import AMS2_SPEC
+from racing.sampler.games.ams2.structs import (
     SEQUENCE_OFFSET,
     SHARED_MEMORY_SIZE,
     Ams2Participant,

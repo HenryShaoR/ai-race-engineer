@@ -7,8 +7,8 @@ import types
 from pathlib import Path
 
 from racing.sampler.buffers.replay import RecordingWriter
-from racing.sampler.decoders.maps.ac import AC_SPEC
-from racing.sampler.decoders.maps.ac_structs import (
+from racing.sampler.games.ac.ac import AC_SPEC
+from racing.sampler.games.ac.structs import (
     AcAppBlock,
     AcGraphics,
 )

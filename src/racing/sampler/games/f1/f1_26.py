@@ -7,9 +7,9 @@ from typing import Any, Callable
 
 from racing.common.canonical import CanonicalFrame, NativeCode, OwnCarState
 from racing.sampler.buffers.base import RawSnapshot
-from racing.sampler.decoders.maps.f1_25 import F1Packets, F125Spec
-from racing.sampler.decoders.maps.f1_records import CAR_STATUS_26, CAR_TELEMETRY_2, CAR_TELEMETRY_26, CarRecord
 from racing.sampler.decoders.overrides import FrameOverride
+from racing.sampler.games.f1.f1_25 import F1Packets, F125Spec
+from racing.sampler.games.f1.records import CAR_STATUS_26, CAR_TELEMETRY_2, CAR_TELEMETRY_26, CarRecord
 
 PACKET_CAR_TELEMETRY_2 = 16
 
