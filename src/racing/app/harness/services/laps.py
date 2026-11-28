@@ -2,33 +2,17 @@
 
 from __future__ import annotations
 
-import time
-from typing import Any, Callable
+from typing import Any
 
 from racing.app.harness.records import ToolResult
-from racing.app.harness.repositories.base import RaceRepository
-from racing.app.harness.services.capabilities import (
-    enrich_capabilities,
-    latest_telemetry_timestamp,
-    telemetry_health,
-)
+from racing.app.harness.services.base import TelemetryService
+from racing.app.harness.services.health import enrich_capabilities, latest_telemetry_timestamp, telemetry_health
 from racing.common.canonical import Provenance
 from racing.common.laps import build_lap_entry, format_lap_time_ms
 
 
-class LapService:
+class LapService(TelemetryService):
     """Queries recorded completed player laps and enriches them with deltas and formatting."""
-
-    def __init__(
-        self,
-        repo: RaceRepository,
-        *,
-        clock: Callable[[], float] = time.time,
-        stale_threshold_s: float = 5.0,
-    ) -> None:
-        self._repo = repo
-        self._clock = clock
-        self._stale_threshold_s = float(stale_threshold_s)
 
     def get_lap_times(self, *, last_n: int | None = None) -> ToolResult:
         """Return all completed player laps (or the most recent last_n) for the active session."""

@@ -2,20 +2,15 @@
 
 from __future__ import annotations
 
-import time
-from typing import Any, Callable
+from typing import Any
 
 from racing.app.harness.records import ToolResult
-from racing.app.harness.repositories.base import RaceRepository
-from racing.app.harness.services.capabilities import (
-    enrich_capabilities,
-    telemetry_health,
-)
+from racing.app.harness.services.base import TelemetryService
 from racing.app.harness.services.gap import (
     _resolve_player_entry,
     _resolve_reference_speed_mps,
 )
-from racing.common.canonical import DomainName, FlagsState, FlagType, Provenance, SafetyCarStatus, StandingsState
+from racing.common.canonical import DomainName, FlagsState, FlagType, SafetyCarStatus, StandingsState
 
 _HAZARD_FLAGS = frozenset(
     {FlagType.YELLOW, FlagType.DOUBLE_YELLOW, FlagType.RED, FlagType.BLUE}
@@ -135,59 +130,25 @@ def _build_active_hazards(
     return hazards
 
 
-class TrackMapService:
+class TrackMapService(TelemetryService):
     """Computes a 1D circular circuit map of traffic, physical neighbors, and flag zones."""
-
-    def __init__(
-        self,
-        repo: RaceRepository,
-        *,
-        clock: Callable[[], float] = time.time,
-        stale_threshold_s: float = 5.0,
-    ) -> None:
-        self._repo = repo
-        self._clock = clock
-        self._stale_threshold_s = float(stale_threshold_s)
 
     def get_track_map(self, *, nearby_only: bool = False) -> ToolResult:
         """Return 1D circular positions, physical ahead/behind cars, and active hazard zones."""
         if not isinstance(nearby_only, bool):
             raise ValueError("nearby_only must be a boolean")
 
-        session = self._repo.active_session()
-        if session is None:
-            return ToolResult.unavailable("No active telemetry session")
-
-        now = self._clock()
-        caps = enrich_capabilities(session.capabilities)
-        if caps.get("standings.entries", Provenance.UNAVAILABLE) == Provenance.UNAVAILABLE:
-            health = telemetry_health(self._repo, now, self._stale_threshold_s)
-            return ToolResult.unavailable(
-                "Game does not expose standings telemetry",
-                data_age=health["data_age_s"],
-            )
-
-        standings_snap = self._repo.current(DomainName.STANDINGS, session.id)
-        if (
-            standings_snap is None
-            or standings_snap.state is None
-            or not standings_snap.state.entries
-        ):
-            health = telemetry_health(
-                self._repo,
-                now,
-                self._stale_threshold_s,
-                standings_snap.updated_at if standings_snap is not None else None,
-            )
-            return ToolResult.unavailable(
-                "No standings telemetry received yet",
-                data_age=health["data_age_s"],
-            )
-
-        standings: StandingsState = standings_snap.state
-        health = telemetry_health(
-            self._repo, now, self._stale_threshold_s, standings_snap.updated_at
+        read = self._read(
+            DomainName.STANDINGS,
+            capability="standings.entries",
+            unsupported="Game does not expose standings telemetry",
+            missing="No standings telemetry received yet",
+            ready=lambda s: bool(s.entries),
         )
+        if isinstance(read, ToolResult):
+            return read
+        session, health = read.session, read.health
+        standings: StandingsState = read.state
         sess_snap = self._repo.current(DomainName.SESSION, session.id)
         own_snap = self._repo.current(DomainName.OWN_CAR, session.id)
         flags_snap = self._repo.current(DomainName.FLAGS, session.id)

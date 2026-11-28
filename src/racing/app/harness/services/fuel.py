@@ -3,16 +3,12 @@
 from __future__ import annotations
 
 import math
-import time
 from statistics import median
-from typing import Any, Callable
+from typing import Any
 
 from racing.app.harness.records import ToolResult
-from racing.app.harness.repositories.base import LapRecord, RaceRepository, SampleRecord
-from racing.app.harness.services.capabilities import (
-    enrich_capabilities,
-    telemetry_health,
-)
+from racing.app.harness.repositories.base import LapRecord, SampleRecord
+from racing.app.harness.services.base import TelemetryService
 from racing.common.canonical import DomainName, FuelState, Provenance, SessionType
 from racing.common.games import is_refueling_allowed
 from racing.common.race_math import lap_fraction
@@ -142,56 +138,22 @@ def _timed_laps_remaining(time_left_s: float, lap_s: float, lap_fraction: float)
     return round(rest_of_lap + extra, 2)
 
 
-class FuelService:
+class FuelService(TelemetryService):
     """Computes current fuel load, burn rate per lap, range, and race-distance margin."""
-
-    def __init__(
-        self,
-        repo: RaceRepository,
-        *,
-        clock: Callable[[], float] = time.time,
-        stale_threshold_s: float = 5.0,
-    ) -> None:
-        self._repo = repo
-        self._clock = clock
-        self._stale_threshold_s = float(stale_threshold_s)
 
     def get_fuel_status(self) -> ToolResult:
         """Return fuel in tank, burn per lap, remaining laps, and race finish margin."""
-        session = self._repo.active_session()
-        if session is None:
-            return ToolResult.unavailable("No active telemetry session")
-
-        now = self._clock()
-        caps = enrich_capabilities(session.capabilities)
-        if caps.get("fuel.fuel_in_tank_kg", Provenance.UNAVAILABLE) == Provenance.UNAVAILABLE:
-            health = telemetry_health(self._repo, now, self._stale_threshold_s)
-            return ToolResult.unavailable(
-                "Game does not expose fuel level telemetry",
-                data_age=health["data_age_s"],
-            )
-
-        fuel_snap = self._repo.current(DomainName.FUEL, session.id)
-        if (
-            fuel_snap is None
-            or fuel_snap.state is None
-            or fuel_snap.state.fuel_in_tank_kg is None
-        ):
-            health = telemetry_health(
-                self._repo,
-                now,
-                self._stale_threshold_s,
-                fuel_snap.updated_at if fuel_snap is not None else None,
-            )
-            return ToolResult.unavailable(
-                "No fuel telemetry received yet",
-                data_age=health["data_age_s"],
-            )
-
-        fuel: FuelState = fuel_snap.state
-        health = telemetry_health(
-            self._repo, now, self._stale_threshold_s, fuel_snap.updated_at
+        read = self._read(
+            DomainName.FUEL,
+            capability="fuel.fuel_in_tank_kg",
+            unsupported="Game does not expose fuel level telemetry",
+            missing="No fuel telemetry received yet",
+            ready=lambda s: s.fuel_in_tank_kg is not None,
         )
+        if isinstance(read, ToolResult):
+            return read
+        session, health = read.session, read.health
+        fuel: FuelState = read.state
         own_snap = self._repo.current(DomainName.OWN_CAR, session.id)
         sess_snap = self._repo.current(DomainName.SESSION, session.id)
 

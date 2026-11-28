@@ -11,7 +11,7 @@ from racing.app.harness.repositories.base import (
     SubscriptionRecord,
     SubscriptionRepository,
 )
-from racing.app.harness.services.capabilities import enrich_capabilities
+from racing.app.harness.services.health import enrich_capabilities
 from racing.common.canonical import DomainName, FlagType, Provenance, SafetyCarStatus, SessionType
 from racing.common.events.catalog import (
     EVENT_CATALOG,

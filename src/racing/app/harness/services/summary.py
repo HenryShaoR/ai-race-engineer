@@ -7,14 +7,11 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from racing.app.harness.records import ToolResult
 from racing.app.harness.repositories.base import RaceRepository
-from racing.app.harness.services.capabilities import (
-    enrich_capabilities,
-    telemetry_health,
-)
 from racing.app.harness.services.ers import ErsService
 from racing.app.harness.services.events import EventQueryService
 from racing.app.harness.services.fuel import FuelService
 from racing.app.harness.services.gap import GapService
+from racing.app.harness.services.health import enrich_capabilities, telemetry_health
 from racing.app.harness.services.tyres import TyreService
 from racing.common.canonical import DomainName, Provenance
 

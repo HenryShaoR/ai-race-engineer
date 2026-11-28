@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-import time
-from typing import Any, Callable
+from typing import Any
 
 from racing.app.harness.records import ToolResult
-from racing.app.harness.repositories.base import RaceRepository
-from racing.app.harness.services.capabilities import (
-    enrich_capabilities,
-    latest_telemetry_timestamp,
-    telemetry_health,
-)
+from racing.app.harness.services.base import TelemetryService
+from racing.app.harness.services.health import enrich_capabilities, latest_telemetry_timestamp, telemetry_health
 from racing.common.canonical import DomainName, Provenance
 
 
@@ -25,19 +20,8 @@ def _clamp_pct(ratio: float) -> float:
     return round(max(0.0, min(100.0, ratio * 100.0)), 1)
 
 
-class ErsService:
+class ErsService(TelemetryService):
     """Computes player ERS battery, deploy allowance, harvested energy, and overtake status."""
-
-    def __init__(
-        self,
-        repo: RaceRepository,
-        *,
-        clock: Callable[[], float] = time.time,
-        stale_threshold_s: float = 5.0,
-    ) -> None:
-        self._repo = repo
-        self._clock = clock
-        self._stale_threshold_s = float(stale_threshold_s)
 
     def get_ers_status(self) -> ToolResult:
         """Return player ERS state of charge, deploy mode, and lap harvest/deploy breakdown."""

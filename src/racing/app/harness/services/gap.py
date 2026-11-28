@@ -3,15 +3,10 @@
 from __future__ import annotations
 
 import re
-import time
-from typing import Any, Callable
+from typing import Any
 
 from racing.app.harness.records import ToolResult
-from racing.app.harness.repositories.base import RaceRepository
-from racing.app.harness.services.capabilities import (
-    enrich_capabilities,
-    telemetry_health,
-)
+from racing.app.harness.services.base import TelemetryService
 from racing.common.canonical import DomainName, DriverStanding, OwnCarState, Provenance, SessionState, StandingsState
 
 _POS_PATTERN = re.compile(r"^p?(\d+)$", re.IGNORECASE)
@@ -104,19 +99,8 @@ def _resolve_player_entry(
     return sorted_entries[0] if sorted_entries else None
 
 
-class GapService:
+class GapService(TelemetryService):
     """Computes leaderboard slices and relative gaps/pace between player and target cars."""
-
-    def __init__(
-        self,
-        repo: RaceRepository,
-        *,
-        clock: Callable[[], float] = time.time,
-        stale_threshold_s: float = 5.0,
-    ) -> None:
-        self._repo = repo
-        self._clock = clock
-        self._stale_threshold_s = float(stale_threshold_s)
 
     def get_leaderboard(
         self,
@@ -128,40 +112,17 @@ class GapService:
         if top_n <= 0 or around_player < 0:
             raise ValueError("top_n must be positive and around_player must be non-negative")
 
-        session = self._repo.active_session()
-        if session is None:
-            return ToolResult.unavailable("No active telemetry session")
-
-        now = self._clock()
-        caps = enrich_capabilities(session.capabilities)
-        if caps.get("standings.entries", Provenance.UNAVAILABLE) == Provenance.UNAVAILABLE:
-            health = telemetry_health(self._repo, now, self._stale_threshold_s)
-            return ToolResult.unavailable(
-                "Game does not expose standings telemetry",
-                data_age=health["data_age_s"],
-            )
-
-        standings_snap = self._repo.current(DomainName.STANDINGS, session.id)
-        if (
-            standings_snap is None
-            or standings_snap.state is None
-            or not standings_snap.state.entries
-        ):
-            health = telemetry_health(
-                self._repo,
-                now,
-                self._stale_threshold_s,
-                standings_snap.updated_at if standings_snap is not None else None,
-            )
-            return ToolResult.unavailable(
-                "No standings telemetry received yet",
-                data_age=health["data_age_s"],
-            )
-
-        standings: StandingsState = standings_snap.state
-        health = telemetry_health(
-            self._repo, now, self._stale_threshold_s, standings_snap.updated_at
+        read = self._read(
+            DomainName.STANDINGS,
+            capability="standings.entries",
+            unsupported="Game does not expose standings telemetry",
+            missing="No standings telemetry received yet",
+            ready=lambda s: bool(s.entries),
         )
+        if isinstance(read, ToolResult):
+            return read
+        session, health = read.session, read.health
+        standings: StandingsState = read.state
         own_snap = self._repo.current(DomainName.OWN_CAR, session.id)
         sess_snap = self._repo.current(DomainName.SESSION, session.id)
         own_car = own_snap.state if own_snap is not None else None
@@ -249,40 +210,17 @@ class GapService:
         car_index: int | None = None,
     ) -> ToolResult:
         """Return gap and recent lap-pace comparison to a specific car or relative slot."""
-        session = self._repo.active_session()
-        if session is None:
-            return ToolResult.unavailable("No active telemetry session")
-
-        now = self._clock()
-        caps = enrich_capabilities(session.capabilities)
-        if caps.get("standings.entries", Provenance.UNAVAILABLE) == Provenance.UNAVAILABLE:
-            health = telemetry_health(self._repo, now, self._stale_threshold_s)
-            return ToolResult.unavailable(
-                "Game does not expose standings telemetry",
-                data_age=health["data_age_s"],
-            )
-
-        standings_snap = self._repo.current(DomainName.STANDINGS, session.id)
-        if (
-            standings_snap is None
-            or standings_snap.state is None
-            or not standings_snap.state.entries
-        ):
-            health = telemetry_health(
-                self._repo,
-                now,
-                self._stale_threshold_s,
-                standings_snap.updated_at if standings_snap is not None else None,
-            )
-            return ToolResult.unavailable(
-                "No standings telemetry received yet",
-                data_age=health["data_age_s"],
-            )
-
-        standings: StandingsState = standings_snap.state
-        health = telemetry_health(
-            self._repo, now, self._stale_threshold_s, standings_snap.updated_at
+        read = self._read(
+            DomainName.STANDINGS,
+            capability="standings.entries",
+            unsupported="Game does not expose standings telemetry",
+            missing="No standings telemetry received yet",
+            ready=lambda s: bool(s.entries),
         )
+        if isinstance(read, ToolResult):
+            return read
+        session, health = read.session, read.health
+        standings: StandingsState = read.state
         own_snap = self._repo.current(DomainName.OWN_CAR, session.id)
         sess_snap = self._repo.current(DomainName.SESSION, session.id)
         own_car = own_snap.state if own_snap is not None else None
