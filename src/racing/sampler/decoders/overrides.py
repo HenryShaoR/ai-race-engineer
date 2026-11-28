@@ -6,14 +6,14 @@ that need state across ticks, or fields that must be able to become None). It de
 - ``channels``: the slot channels whose update triggers it;
 - ``provides``: the canonical fields it sets. They count as native capabilities, and their
   domains' freshness follows the triggering channels;
-- ``refreshes``: the domains whose freshness follows those channels, when not every provided
-  domain should (an override fed by a second source that sets freshness itself).
+- ``freshness``: which channels refresh which domains, when that is not simply every provided
+  domain from every trigger channel (``{}`` for an override that sets freshness itself).
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, ClassVar, Generic, TypeVar
+from typing import Any, ClassVar, Generic, Mapping, TypeVar
 
 from racing.common.canonical import CanonicalFrame
 from racing.sampler.buffers.base import RawSnapshot
@@ -26,7 +26,7 @@ class FrameOverride(ABC, Generic[V]):
 
     channels: ClassVar[frozenset[str]] = frozenset()
     provides: ClassVar[tuple[str, ...]] = ()
-    refreshes: ClassVar[tuple[str, ...] | None] = None  # None: the provided fields' domains
+    freshness: ClassVar[Mapping[str, tuple[str, ...]] | None] = None  # None: derived
 
     def triggered_by(self, changed: set[str]) -> bool:
         return bool(self.channels & changed)
@@ -48,7 +48,9 @@ def freshness_channels(overrides: list[FrameOverride[Any]]) -> dict[str, tuple[s
     """Domain -> channels whose update refreshes it, from the overrides' declarations."""
     out: dict[str, set[str]] = {}
     for override in overrides:
-        refreshed = override.refreshes if override.refreshes is not None else domains(override.provides)
-        for domain in refreshed:
-            out.setdefault(domain, set()).update(override.channels)
+        declared = override.freshness
+        if declared is None:
+            declared = {domain: tuple(override.channels) for domain in domains(override.provides)}
+        for domain, channels in declared.items():
+            out.setdefault(domain, set()).update(channels)
     return {d: tuple(sorted(chs)) for d, chs in out.items()}

@@ -19,7 +19,7 @@ by one, and outside the racing part of a race the classified leaderboard is used
 from __future__ import annotations
 
 import logging
-from typing import Any, Mapping
+from typing import Any, ClassVar, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -139,7 +139,7 @@ class AppOverride(FrameOverride[Any]):
 
     channels = frozenset({APP_CHANNEL, "graphics", "physics"})
     provides = APP_NATIVE_FIELDS
-    refreshes = ()
+    freshness: ClassVar[Mapping[str, tuple[str, ...]]] = {}
 
     def __init__(self, session_types: Mapping[int, SessionType]) -> None:
         self.session_types = session_types
