@@ -616,7 +616,7 @@ class F1DecoderAndUdpTests(unittest.TestCase):
             )
         )
         self.assertEqual(f_ev25.native_events[0].payload, {"reason": 1})
-        self.assertEqual(f_ev25.native_events[1].payload, {"vehicle_index": 4, "stop_time_s": 5.25})
+        self.assertEqual(f_ev25.native_events[1].payload, {"vehicle_index": 4, "stop_time_s": 5.25, "is_player": False})
 
         # F1 26 PMEN, PMDI, OVEN, OVDI events and EventSink mapping
         dec26 = F1_26_SPEC.build_decoder()
@@ -715,6 +715,51 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         # Red is never held back behind a yellow
         step(280.0, FlagType.YELLOW)
         self.assertEqual(step(280.5, FlagType.RED), ["red_flag"])
+
+    def test_f1_formation_yellow_is_not_a_hazard_and_lights_out_starts_the_race(self) -> None:
+        from racing.sampler.buffers.base import RawEvent
+
+        decoder = F1_25_SPEC.build_decoder()
+        rule = FlagRule(debounce_samples=1)
+        tracker = ContextTracker()
+        seq = [0]
+
+        def step(ts: float, *, events: tuple[str, ...] = (), **packet_kw):
+            no_zones = packet_kw.get("marshal_zones") == []
+            pkts = _sample_f1_packets(lap=1, **packet_kw)
+            if no_zones:  # the helper substitutes a default zone for an empty list
+                pkts["f1.session"] = F1_25_SPEC.pack_session_packet(
+                    session_uid=999, track_id=11, session_type=15, total_laps=53, track_length_m=5793,
+                    safety_car_status=packet_kw.get("safety_car", 0), marshal_zones=[], rain_pct=0,
+                )
+            seq[0] += 10
+            slots = {ch: RawSlot(ch, d, ts, seq[0] + i) for i, (ch, d) in enumerate(pkts.items())}
+            raw_events = tuple(
+                RawEvent("f1.event", F1_25_SPEC.pack_event_packet(code), ts, seq[0] + 9) for code in events
+            )
+            frame = decoder.decode(RawSnapshot(ts, slots, raw_events))
+            return frame, [e for e in rule.evaluate(frame, tracker.update(frame))]
+
+        # Recorded F1 26 race: LGOT before the formation lap, player FIA flag yellow (3) through
+        # the formation lap with all marshal zones green, then start lights and lights out.
+        f, evs = step(26.35, events=("LGOT",), fia_flag=3, safety_car=0, marshal_zones=[])
+        self.assertNotEqual(f.flags.flag, FlagType.YELLOW)  # no marshal zones yet
+        self.assertEqual(evs, [])
+        f, evs = step(27.43, fia_flag=3, safety_car=3, marshal_zones=[(0.0, 1), (0.5, 1)])
+        self.assertNotEqual(f.flags.flag, FlagType.YELLOW)
+        self.assertEqual(evs, [])
+        f, evs = step(120.0, fia_flag=3, safety_car=3, marshal_zones=[(0.0, 1), (0.5, 3)])
+        self.assertEqual(f.flags.flag, FlagType.YELLOW)  # a real hazard still comes through zones
+        step(150.0, fia_flag=3, safety_car=3, marshal_zones=[(0.0, 1), (0.5, 1)])
+        step(204.7, fia_flag=0, safety_car=0, marshal_zones=[(0.0, 0)])
+        _, evs = step(205.5, events=("STLG",), fia_flag=0, safety_car=0, marshal_zones=[(0.0, 0)])
+        self.assertNotIn("green_flag", [e.event_type for e in evs])
+        _, evs = step(210.66, events=("LGOT",), fia_flag=0, safety_car=0, marshal_zones=[(0.0, 0)])
+        starts = [e for e in evs if e.event_type == "green_flag"]
+        self.assertEqual(len(starts), 1)
+        self.assertTrue(starts[0].payload["race_start"])
+        _, evs = step(260.0, events=("STLG", "LGOT"), fia_flag=0, safety_car=0, marshal_zones=[(0.0, 0)])
+        self.assertNotIn("green_flag", [e.event_type for e in evs])  # only one race start
 
     def test_green_after_formation_is_race_start_and_after_red_is_restart(self) -> None:
         from racing.common.canonical import CanonicalFrame, FlagsState, OwnCarState, SafetyCarStatus

@@ -335,6 +335,20 @@ class AccDecoderTests(unittest.TestCase):
         self.assertIn("10 second stop-and-go", prompt)
         self.assertNotIn("NO time penalty", prompt)
 
+    def test_drive_through_clearing_is_served_but_dsq_never_is(self) -> None:
+        dec = _Decode()
+        dec(0.0, static=acc_static(), graphics=acc_graphics(packet_id=1))
+        g = AccGraphics.from_buffer_copy(acc_graphics(packet_id=2))
+        g.penalty = 7  # drive-through for pit speeding
+        self.assertEqual(dec(10.0, graphics=bytes(g)).native_events[0].code, "PENA")
+        g.packetId, g.penalty = 3, 0
+        served = dec(80.0, graphics=bytes(g)).native_events
+        self.assertEqual([e.code for e in served], ["DTSV"])
+        g.packetId, g.penalty = 4, 11  # DSQ
+        dec(90.0, graphics=bytes(g))
+        g.packetId, g.penalty = 5, 0
+        self.assertEqual(dec(95.0, graphics=bytes(g)).native_events, [])
+
     def test_session_index_changes_uid(self) -> None:
         dec = _Decode()
         race1 = dec(0.0, static=acc_static(), graphics=acc_graphics(packet_id=1, session_index=0)).session.session_uid

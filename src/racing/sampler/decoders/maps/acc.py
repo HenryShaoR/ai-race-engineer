@@ -282,7 +282,13 @@ class AccSpec(AcSpec):
         """Emit a PENA native event whenever a new non-zero penalty becomes active."""
         code = int(curr.penalty)
         prev_code = int(prev.penalty) if prev is not None else 0
-        if code == 0 or code == prev_code:
+        if code == prev_code:
+            return []
+        if code == 0:
+            served = ACC_PENALTIES.get(prev_code, ("", "", "", None))[0]
+            if served in ("drive_through", "stop_go"):
+                native = "DTSV" if served == "drive_through" else "SGSV"
+                return [NativeEvent(code=native, timestamp_s=ts, payload={"penalty_type": prev_code, "is_player": True})]
             return []
         payload = describe_acc_penalty(code, float(curr.penaltyTime))
         payload["lap"] = int(curr.completedLaps) + 1

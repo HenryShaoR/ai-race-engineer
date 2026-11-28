@@ -193,6 +193,16 @@ EVENT_CATALOG: dict[str, EventTypeSpec] = {
         required_capabilities=("session.session_type",),
         default_ttl_s=30.0,
     ),
+    "penalty_served": EventTypeSpec(
+        event_type="penalty_served",
+        description="Player served a drive-through or stop-and-go penalty.",
+        priority=2,
+        critical=False,
+        mutable=True,
+        default_subscribed=_session_defaults(race=True, qualifying=True, practice=False),
+        required_capabilities=("session.session_type",),
+        default_ttl_s=30.0,
+    ),
     "drs_state_changed": EventTypeSpec(
         event_type="drs_state_changed",
         description="DRS enabled or disabled by race control.",

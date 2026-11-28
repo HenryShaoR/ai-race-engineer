@@ -42,6 +42,7 @@ DEFAULT_LLM_RESPOND_TYPES: frozenset[str] = frozenset(
     {
         "race_finished",
         "penalty_issued",
+        "penalty_served",
         "tyre_wear_warning",
         "weather_change",
         "drs_state_changed",
@@ -326,7 +327,13 @@ class EventPolicy:
 
         mandatory_or_critical = is_mandatory(event.type) or bool(event.critical)
         paired_clear = self._is_paired_clear(event.type)
-        if not mandatory_or_critical and not paired_clear:
+        # A penalty that must be served or changes the result is never throttled (F1 can send a
+        # warning and a time penalty 10 ms apart); warnings and lap invalidations still are.
+        binding_penalty = event.type == "penalty_issued" and event.payload.get("category") in (
+            "penalty",
+            "disqualification",
+        )
+        if not mandatory_or_critical and not paired_clear and not binding_penalty:
             last_type_ts = self._last_spoken_by_type.get(event.type)
             if (
                 last_type_ts is not None

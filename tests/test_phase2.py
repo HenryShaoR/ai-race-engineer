@@ -1167,7 +1167,7 @@ class FullRaceDatabaseTests(unittest.TestCase):
                     assert caps_res.data is not None
                     self.assertEqual(caps_res.data["counts"]["native"], 73)
                     self.assertEqual(len(caps_res.data["available_tools"]), 14)
-                    self.assertEqual(len(caps_res.data["supported_event_types"]), 21)
+                    self.assertEqual(len(caps_res.data["supported_event_types"]), 22)
                     self.assertEqual(caps_res.data["telemetry"]["heartbeat_status"], "stopped")
                     self.assertTrue(caps_res.data["telemetry"]["telemetry_stale"])
 
@@ -1254,7 +1254,7 @@ class FullRaceDatabaseTests(unittest.TestCase):
                     ev_types = harness.call("get_event_types")
                     self.assertTrue(ev_types.available)
                     assert ev_types.data is not None
-                    self.assertEqual(ev_types.data["count"], 21)
+                    self.assertEqual(ev_types.data["count"], 22)
 
                     sub_dmg = harness.call("subscribe", {"event_type": "car_damage"})
                     self.assertTrue(sub_dmg.available)

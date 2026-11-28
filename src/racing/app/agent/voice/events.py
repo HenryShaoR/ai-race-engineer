@@ -214,6 +214,13 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
             lines.append("The driver is disqualified from the session; say so plainly and calmly.")
         lines.append(f"Inform the driver clearly and concisely. Event: {ev_json}")
         return " ".join(lines)
+    if event.type == "penalty_served":
+        kind = "stop-and-go" if event.payload.get("penalty") == "stop_go" else "drive-through"
+        return (
+            f"{header} The driver has served the {kind} penalty (lap {event.lap}). Confirm it is "
+            "done in one short line; do not mention any other penalty unless asked. "
+            f"Event: {ev_json}"
+        )
     if event.type == "drs_state_changed":
         native_code = str(event.payload.get("native_code") or "").upper()
         if native_code in {"PMEN", "PMDI"}:

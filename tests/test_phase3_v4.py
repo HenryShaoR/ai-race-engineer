@@ -720,6 +720,58 @@ class EventPolicyTests(unittest.TestCase):
         self.assertIn("NO time penalty", prompt)
         self.assertIn("only a warning", prompt)
 
+    def test_binding_penalty_is_never_throttled_but_warnings_are(self) -> None:
+        clock = _FakeClock(287.33)
+        policy = EventPolicy(clock=clock)
+        warning = _event(
+            "penalty_issued", created_at=287.33, valid_until=None, dedupe_key="w", payload={"category": "warning", "is_player": True}
+        )
+        self.assertEqual(policy.decide(warning).action, EventAction.INJECT_AND_RESPOND)
+        clock.advance(0.01)  # recorded F1 26: time penalty 10 ms after a warning
+        penalty = _event(
+            "penalty_issued",
+            created_at=287.34,
+            valid_until=None,
+            dedupe_key="p",
+            payload={"category": "penalty", "penalty_seconds": 3, "is_player": True},
+        )
+        self.assertEqual(policy.decide(penalty).action, EventAction.INJECT_AND_RESPOND)
+        clock.advance(0.5)
+        second_warning = _event(
+            "penalty_issued", created_at=287.84, valid_until=None, dedupe_key="w2", payload={"category": "warning", "is_player": True}
+        )
+        self.assertEqual(policy.decide(second_warning).action, EventAction.DROP)
+
+    def test_f1_drive_through_served_becomes_penalty_served(self) -> None:
+        from racing.app.agent.voice.events import format_proactive_event_prompt
+        from racing.sampler.sinks.events import _map_native_event
+
+        ev = F1_25_SPEC.decode_event(
+            RawEvent(channel="f1.event", data=F1_25_SPEC.pack_event_packet("DTSV"), timestamp_s=292.36, seq=1)
+        )
+        assert ev is not None
+        mapped = _map_native_event(ev, 1)
+        assert mapped is not None
+        self.assertEqual((mapped.event_type, mapped.payload["penalty"]), ("penalty_served", "drive_through"))
+        self.assertEqual(
+            EventPolicy(clock=_FakeClock(292.36)).decide(_event("penalty_served", created_at=292.36, valid_until=None, payload=mapped.payload)).action,
+            EventAction.INJECT_AND_RESPOND,
+        )
+        prompt = format_proactive_event_prompt(
+            _event("penalty_served", payload=mapped.payload), harness=None  # type: ignore[arg-type]
+        )
+        self.assertIn("served the drive-through", prompt)
+        ai = F1_25_SPEC.decode_event(
+            RawEvent(
+                channel="f1.event",
+                data=F1_25_SPEC.pack_event_packet("SGSV", details=bytes([4]) + bytes(4), player_car_index=0),
+                timestamp_s=300.0,
+                seq=2,
+            )
+        )
+        assert ai is not None
+        self.assertIsNone(_map_native_event(ai, 1))  # another car's stop-go
+
     def test_f1_pena_time_penalty_exposes_penalty_seconds(self) -> None:
         from racing.app.agent.voice.events import format_proactive_event_prompt
 

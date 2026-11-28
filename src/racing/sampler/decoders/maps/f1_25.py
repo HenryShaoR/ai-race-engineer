@@ -370,7 +370,7 @@ class F125Spec:
         code = raw_event.data[offset : offset + 4].decode("ascii", errors="replace")
         details = raw_event.data[offset + 4 :]
         payload = self._decode_event_details(code, details)
-        if code in ("PENA", "FTLP") and "vehicle_index" in payload:
+        if code in ("PENA", "FTLP", "SGSV") and "vehicle_index" in payload:
             payload["is_player"] = int(payload["vehicle_index"]) == int(header.player_car_index)
         return NativeEvent(
             code=code,
@@ -387,8 +387,14 @@ class F125Spec:
         if "f1.session" in changed_channels or "f1.car_status" in changed_channels:
             flags = frame.flags or FlagsState()
             zone_flags: list[FlagType] = []
+            formation_lap = False
             if "f1.session" in raw.slots:
                 sess = self.parse_session_packet(raw.slots["f1.session"].data)
+                # Formation lap, or the session's first packets before marshal zones exist (the
+                # formation status arrives ~1 s after the player's formation yellow).
+                formation_lap = (
+                    sess.get("safety_car") == SafetyCarStatus.FORMATION or not sess["marshal_zones"]
+                )
                 zones = sess["marshal_zones"]
                 zone_flags = [flag for _start, flag in zones]
                 sector_flags: list[FlagType] = [FlagType.NONE, FlagType.NONE, FlagType.NONE]
@@ -408,6 +414,10 @@ class F125Spec:
                 car = self._player_car(status_parsed)
                 if car is not None:
                     fia_flag = _ZONE_FLAGS.get(int(car[16]), FlagType.NONE)
+            if formation_lap and fia_flag == FlagType.YELLOW:
+                # F1 shows the player a yellow for the whole formation lap (no overtaking).
+                # Hazard yellows still come through the marshal zones.
+                fia_flag = FlagType.NONE
 
             if fia_flag != FlagType.NONE:
                 flags.flag = fia_flag

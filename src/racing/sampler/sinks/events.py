@@ -48,8 +48,27 @@ def _map_native_event(native: NativeEvent, lap: int | None) -> EmittedEvent | No
             lap=native.payload.get("lap", lap),
             created_at=native.timestamp_s,
             valid_until=native.timestamp_s + spec.default_ttl_s if spec.default_ttl_s else None,
-            dedupe_key=f"native:PENA:{native.timestamp_s:.3f}",
+            dedupe_key=f"native:PENA:{native.timestamp_s:.3f}:{native.payload.get('penalty_type')}",
             payload={"native_code": native.code, **native.payload},
+        )
+    if native.code in ("DTSV", "SGSV"):
+        # F1: drive-through / stop-go served by the player (DTSV has no details, SGSV carries
+        # vehicle_index). ACC emits the same codes when its active penalty clears.
+        if native.payload.get("is_player") is False:
+            return None
+        spec = EVENT_CATALOG["penalty_served"]
+        return EmittedEvent(
+            event_type="penalty_served",
+            priority=spec.priority,
+            lap=lap,
+            created_at=native.timestamp_s,
+            valid_until=native.timestamp_s + spec.default_ttl_s if spec.default_ttl_s else None,
+            dedupe_key=f"native:{native.code}:{native.timestamp_s:.3f}",
+            payload={
+                "native_code": native.code,
+                "penalty": "drive_through" if native.code == "DTSV" else "stop_go",
+                **native.payload,
+            },
         )
     if native.code in ("DRSE", "DRSD", "OVEN", "OVDI", "PMEN", "PMDI"):
         spec = EVENT_CATALOG["drs_state_changed"]

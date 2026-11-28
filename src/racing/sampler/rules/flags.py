@@ -82,6 +82,8 @@ class FlagRule(EventRule):
         self.clear_hold_s = max(0.0, float(clear_hold_s))
         self._clear_since: float | None = None
         self._formation_seen: bool = False
+        self._start_lights_seen: bool = False
+        self._race_started: bool = False
         self._active_flag: FlagType = FlagType.NONE
         self._candidate_flag: FlagType | None = None
         self._flag_streak: int = 0
@@ -99,6 +101,8 @@ class FlagRule(EventRule):
         self._announced_lap = {}
         self._clear_since = None
         self._formation_seen = False
+        self._start_lights_seen = False
+        self._race_started = False
         self._active_sc = SafetyCarStatus.NONE
         self._candidate_sc = None
         self._sc_streak = 0
@@ -113,6 +117,21 @@ class FlagRule(EventRule):
         emitted: list[EmittedEvent] = []
         if frame.flags.safety_car == SafetyCarStatus.FORMATION:
             self._formation_seen = True
+        if lap is not None and lap >= 2:
+            self._formation_seen = False  # the race is clearly running; no late "race start"
+
+        # F1: start lights (STLG) then lights out (LGOT). An LGOT without start lights before
+        # it (F1 also sends one before the formation lap) is not the race start.
+        for native in frame.native_events:
+            if native.code == "STLG":
+                self._start_lights_seen = True
+            elif native.code == "LGOT" and self._start_lights_seen and not self._race_started:
+                self._start_lights_seen = False
+                self._formation_seen = False
+                self._race_started = True
+                emitted.append(
+                    self._green_event(frame.timestamp_s, lap, {"cleared": "start_lights", "race_start": True})
+                )
 
         self._evaluate_flag(frame.flags, frame.timestamp_s, lap, emitted)
         self._evaluate_safety_car(frame.flags.safety_car, frame.timestamp_s, lap, emitted)
@@ -180,7 +199,13 @@ class FlagRule(EventRule):
                 )
             )
         elif curr_flag == FlagType.GREEN and (
-            prev_flag in _YELLOWS or prev_flag == FlagType.RED or self._formation_seen
+            prev_flag in _YELLOWS
+            or prev_flag == FlagType.RED
+            or (
+                self._formation_seen
+                and not self._race_started
+                and flags.safety_car != SafetyCarStatus.FORMATION
+            )
         ):
             if prev_flag in _YELLOWS or prev_flag == FlagType.RED:
                 payload: dict[str, Any] = {"cleared": prev_flag.value}
@@ -188,6 +213,7 @@ class FlagRule(EventRule):
                     payload["restart"] = True
             else:  # first green after the formation lap / grid: the race has started
                 payload = {"cleared": "formation", "race_start": True}
+                self._race_started = True
             self._formation_seen = False
             out.append(
                 EmittedEvent(
@@ -228,6 +254,18 @@ class FlagRule(EventRule):
                     payload={"flag": "chequered"},
                 )
             )
+
+    def _green_event(self, ts: float, lap: int | None, payload: dict[str, Any]) -> EmittedEvent:
+        return EmittedEvent(
+            event_type="green_flag",
+            priority=EVENT_CATALOG["green_flag"].priority,
+            lap=lap,
+            created_at=ts,
+            valid_until=_ttl_for("green_flag", ts),
+            dedupe_key=f"flag:green:{lap}",
+            payload=payload,
+            expire_types=("yellow_flag",),
+        )
 
     def _announce_once(self, flag: FlagType, ts: float, lap: int | None, out: list[EmittedEvent]) -> None:
         """Emit a once-per-lap flag event (blue flickers while being lapped and white stays up
