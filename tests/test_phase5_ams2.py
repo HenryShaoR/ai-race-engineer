@@ -48,7 +48,7 @@ def block(cars: list[dict] | None = None, **kw: Any) -> bytes:
     base = dict(mVersion=14, mGameState=2, mSessionState=5, mRaceState=2, mViewedParticipantIndex=0,
                 mTranslatedTrackLocation="Interlagos", mTranslatedTrackVariation="GP", mTrackLength=4309.0,
                 mCarName="Formula Vintage", mLapsInEvent=10, mFuelLevel=0.5, mFuelCapacity=100.0,
-                mSpeed=50.0, mRpm=9000.0, mGear=5, mBrakeBias=0.56, mAmbientTemperature=24.0,
+                mSpeed=50.0, mRpm=9000.0, mGear=5, mBrakeBias=0.44, mAmbientTemperature=24.0,
                 mTrackTemperature=31.0, mTractionControlSetting=-1, mAntiLockSetting=-1, mBestLapTime=-1.0,
                 mCurrentSector1Time=-1.0, mCurrentSector2Time=-1.0, mYellowFlagState=0, mHighestFlagColour=1)
     base.update(kw)

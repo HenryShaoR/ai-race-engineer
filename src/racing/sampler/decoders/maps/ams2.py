@@ -342,7 +342,9 @@ class Ams2Spec:
             "own_car.rpm": FieldSpec(CHANNEL, sm_x(lambda s: int(s.mRpm)), min_val=0, max_val=25000),
             "own_car.pit_limiter": FieldSpec(CHANNEL, sm_x(lambda s: bool(int(s.mCarFlags) & CAR_SPEED_LIMITER))),
             "own_car.brake_bias_pct": FieldSpec(
-                CHANNEL, sm_x(lambda s: round(float(s.mBrakeBias) * 100.0, 1) if 0.0 < float(s.mBrakeBias) < 1.0 else None),
+                # mBrakeBias is the rear share: 0.45 live with 55 % front shown in game.
+                CHANNEL, sm_x(lambda s: round((1.0 - float(s.mBrakeBias)) * 100.0, 1)
+                              if 0.0 < float(s.mBrakeBias) < 1.0 else None),
                 min_val=1.0, max_val=99.0),
             "own_car.tc_level": FieldSpec(
                 CHANNEL, sm_x(lambda s: int(s.mTractionControlSetting) if int(s.mTractionControlSetting) >= 0 else None),
@@ -375,7 +377,7 @@ class Ams2Spec:
             m[f"tyres.{c}.inner_temp_c"] = FieldSpec(
                 CHANNEL, sm_x(lambda s, i=i: round(float(s.mTyreCarcassTemp[i]) - KELVIN, 1)
                               if float(s.mTyreCarcassTemp[i]) > 1.0 else None), min_val=-20.0, max_val=250.0)
-            m[f"tyres.{c}.pressure_psi"] = FieldSpec(  # kPa live (~180 on slicks), despite the header
+            m[f"tyres.{c}.pressure_psi"] = FieldSpec(  # kPa live (180 = 1.80 bar in game), despite the header
                 CHANNEL, sm_x(lambda s, i=i: round(float(s.mAirPressure[i]) / KPA_PER_PSI, 2) or None),
                 min_val=5.0, max_val=60.0)
             m[f"tyres.{c}.brake_temp_c"] = FieldSpec(
