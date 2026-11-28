@@ -1475,9 +1475,26 @@
     "fuel": {
      "available": true,
      "burn_per_lap_kg": 0.75,
+     "energy": {
+      "available": true,
+      "energy_margin_laps": 61.3,
+      "energy_per_lap_pct": 1.485,
+      "energy_per_lap_provenance": "derived",
+      "energy_remaining_laps": 63.41,
+      "energy_sample_laps": 2,
+      "energy_saving_needed": false,
+      "reason": null,
+      "units": {
+       "level": "% of allowance",
+       "range": "laps",
+       "use": "%/lap"
+      },
+      "virtual_energy_pct": 94.16
+     },
      "fuel_in_tank_kg": 57.082,
      "fuel_remaining_laps": 76.11,
      "fuel_saving_needed": false,
+     "limiting_resource": "energy",
      "margin_laps": 74.0,
      "pit_needed_for_fuel": false,
      "refueling_allowed": true,

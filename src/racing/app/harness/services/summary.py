@@ -112,6 +112,9 @@ class RaceSummaryService:
                 "fuel_saving_needed": fuel_res.data["fuel_saving_needed"],
                 "pit_needed_for_fuel": fuel_res.data["pit_needed_for_fuel"],
             }
+            if "energy" in fuel_res.data:  # LMU: virtual energy, often the binding limit
+                fuel_section["energy"] = fuel_res.data["energy"]
+                fuel_section["limiting_resource"] = fuel_res.data["limiting_resource"]
         else:
             fuel_section = {"available": False, "reason": fuel_res.reason}
 
