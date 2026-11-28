@@ -52,31 +52,8 @@ class LapRule(EventRule):
         self._pending_player_ftlp_ts = None
 
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
-
-        for ev in frame.native_events:
-            if ev.code != NativeCode.FASTEST_LAP:
-                continue
-            raw_s = ev.payload.get("lap_time_s")
-            if not isinstance(raw_s, (int, float)) or raw_s <= 0:
-                continue
-            ftlp_ms = int(round(float(raw_s) * 1000.0))
-            if ev.payload.get("is_player") is True:
-                self._pending_player_ftlp_ms = ftlp_ms
-                self._pending_player_ftlp_ts = frame.timestamp_s
-            else:
-                self._saw_other_car_lap = True
-                self._record_session_fastest(ftlp_ms, frame.game_time_s)
-
-        if frame.standings is not None:
-            p_idx = frame.standings.player_car_index
-            for entry in frame.standings.entries:
-                if p_idx is not None and entry.car_index == p_idx:
-                    continue
-                for t_ms in (entry.best_lap_ms, entry.last_lap_ms):
-                    if t_ms is not None and t_ms > 0:
-                        self._saw_other_car_lap = True
-                        self._record_session_fastest(t_ms, frame.game_time_s)
-
+        self._observe_fastest_lap_events(frame)
+        self._observe_other_cars(frame)
         if not ctx.lap_changed or ctx.completed_lap_number is None:
             return []
 
@@ -84,53 +61,20 @@ class LapRule(EventRule):
         lap_number = int(raw["lap_number"])
         lap_time_ms = raw["lap_time_ms"]
         is_valid = bool(raw["is_valid"])
+        timed = is_valid and lap_time_ms is not None and lap_time_ms > 0
 
         prior = [entry for entry in self._laps if entry["lap_number"] != lap_number]
-        prev_lap_time_ms = (
-            prior[-1]["lap_time_ms"]
-            if (prior and prior[-1]["lap_time_ms"] is not None and prior[-1]["lap_time_ms"] > 0)
-            else None
-        )
-        prior_valid_times = [
-            entry["lap_time_ms"]
-            for entry in prior
-            if entry["is_valid"] and entry["lap_time_ms"] is not None and entry["lap_time_ms"] > 0
-        ]
+        prev_lap_time_ms = _positive(prior[-1]["lap_time_ms"]) if prior else None
+        prior_valid_times = [e["lap_time_ms"] for e in prior if e["is_valid"] and _positive(e["lap_time_ms"])]
         prior_best_valid_ms = min(prior_valid_times) if prior_valid_times else None
-
-        is_personal_best = bool(
-            is_valid
-            and lap_time_ms is not None
-            and lap_time_ms > 0
-            and (prior_best_valid_ms is None or lap_time_ms < prior_best_valid_ms)
-        )
+        is_personal_best = bool(timed and (prior_best_valid_ms is None or lap_time_ms < prior_best_valid_ms))
         best_valid_ms = lap_time_ms if is_personal_best else prior_best_valid_ms
-
-        prior_session_fastest_ms = self._current_session_fastest_ms()
-        ftlp_matched = bool(
-            self._pending_player_ftlp_ms is not None
-            and self._pending_player_ftlp_ts is not None
-            and (frame.timestamp_s - self._pending_player_ftlp_ts) <= 2.0
-            and lap_time_ms is not None
-            and abs(lap_time_ms - self._pending_player_ftlp_ms) <= 50
-        )
-        beats_field = bool(
-            self._saw_other_car_lap
-            and (
-                prior_session_fastest_ms is None
-                or (lap_time_ms is not None and lap_time_ms < prior_session_fastest_ms)
-            )
-        )
         is_session_fastest = bool(
-            is_valid
-            and lap_time_ms is not None
-            and lap_time_ms > 0
-            and prev_lap_time_ms is not None
-            and (ftlp_matched or beats_field)
+            timed and prev_lap_time_ms is not None and self._fastest_in_session(frame, lap_time_ms)
         )
         self._pending_player_ftlp_ms = None
         self._pending_player_ftlp_ts = None
-        if is_valid and lap_time_ms is not None and lap_time_ms > 0:
+        if timed:
             self._record_session_fastest(lap_time_ms, frame.game_time_s)
 
         self._laps = prior + [
@@ -173,3 +117,47 @@ class LapRule(EventRule):
                 payload=payload,
             )
         ]
+
+    def _observe_fastest_lap_events(self, frame: CanonicalFrame) -> None:
+        """The game's own fastest-lap events: the player's waits for the lap, others' set the field best."""
+        for ev in frame.native_events:
+            if ev.code != NativeCode.FASTEST_LAP:
+                continue
+            raw_s = ev.payload.get("lap_time_s")
+            if not isinstance(raw_s, (int, float)) or raw_s <= 0:
+                continue
+            ftlp_ms = int(round(float(raw_s) * 1000.0))
+            if ev.payload.get("is_player") is True:
+                self._pending_player_ftlp_ms = ftlp_ms
+                self._pending_player_ftlp_ts = frame.timestamp_s
+            else:
+                self._saw_other_car_lap = True
+                self._record_session_fastest(ftlp_ms, frame.game_time_s)
+
+    def _observe_other_cars(self, frame: CanonicalFrame) -> None:
+        if frame.standings is None:
+            return
+        p_idx = frame.standings.player_car_index
+        for entry in frame.standings.entries:
+            if p_idx is not None and entry.car_index == p_idx:
+                continue
+            for t_ms in (entry.best_lap_ms, entry.last_lap_ms):
+                if t_ms is not None and t_ms > 0:
+                    self._saw_other_car_lap = True
+                    self._record_session_fastest(t_ms, frame.game_time_s)
+
+    def _fastest_in_session(self, frame: CanonicalFrame, lap_time_ms: int) -> bool:
+        """The game flagged this lap as the fastest, or it beats every lap other cars have set."""
+        ftlp_matched = (
+            self._pending_player_ftlp_ms is not None
+            and self._pending_player_ftlp_ts is not None
+            and (frame.timestamp_s - self._pending_player_ftlp_ts) <= 2.0
+            and abs(lap_time_ms - self._pending_player_ftlp_ms) <= 50
+        )
+        field_best = self._current_session_fastest_ms()
+        beats_field = self._saw_other_car_lap and (field_best is None or lap_time_ms < field_best)
+        return ftlp_matched or beats_field
+
+
+def _positive(ms: int | None) -> int | None:
+    return ms if (ms is not None and ms > 0) else None
