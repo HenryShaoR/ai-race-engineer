@@ -504,6 +504,7 @@
   {
    "capabilities": {
     "flags.flag": "native",
+    "flags.marshal_zones": "unavailable",
     "flags.safety_car": "native",
     "flags.sector_flags": "native",
     "fuel.fuel_capacity_kg": "native",
@@ -521,14 +522,24 @@
     "own_car.drs_allowed": "unavailable",
     "own_car.engine_map": "native",
     "own_car.ers_deploy_mode": "unavailable",
+    "own_car.ers_deployed_this_lap_j": "unavailable",
+    "own_car.ers_harvest_limit_per_lap_j": "unavailable",
+    "own_car.ers_harvested_mguh_j": "unavailable",
+    "own_car.ers_harvested_mguk_j": "unavailable",
+    "own_car.ers_max_deploy_per_lap_j": "unavailable",
+    "own_car.ers_max_store_energy_j": "unavailable",
+    "own_car.ers_store_energy_j": "unavailable",
     "own_car.gear": "native",
     "own_car.in_pits": "native",
     "own_car.lap_distance_m": "native",
     "own_car.last_lap_invalid": "unavailable",
     "own_car.last_lap_time_ms": "native",
     "own_car.mandatory_pit_done": "native",
+    "own_car.overtake_active": "unavailable",
+    "own_car.overtake_available": "unavailable",
     "own_car.pit_limiter": "native",
     "own_car.position": "native",
+    "own_car.regulations_2026": "unavailable",
     "own_car.rpm": "native",
     "own_car.sector": "native",
     "own_car.sector1_time_ms": "native",
@@ -610,7 +621,7 @@
     "counts": {
      "derived": 1,
      "native": 56,
-     "unavailable": 19
+     "unavailable": 30
     },
     "fields": {
      "derived": {
@@ -691,6 +702,9 @@
       ]
      },
      "unavailable": {
+      "flags": [
+       "flags.marshal_zones"
+      ],
       "fuel": [
        "fuel.fuel_margin_laps",
        "fuel.virtual_energy_pct"
@@ -699,7 +713,17 @@
        "own_car.drs_active",
        "own_car.drs_allowed",
        "own_car.ers_deploy_mode",
+       "own_car.ers_deployed_this_lap_j",
+       "own_car.ers_harvest_limit_per_lap_j",
+       "own_car.ers_harvested_mguh_j",
+       "own_car.ers_harvested_mguk_j",
+       "own_car.ers_max_deploy_per_lap_j",
+       "own_car.ers_max_store_energy_j",
+       "own_car.ers_store_energy_j",
        "own_car.last_lap_invalid",
+       "own_car.overtake_active",
+       "own_car.overtake_available",
+       "own_car.regulations_2026",
        "own_car.wing_damage_fl_pct",
        "own_car.wing_damage_fr_pct"
       ],

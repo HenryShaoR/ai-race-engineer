@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
 from enum import Enum
-from typing import Any
+from typing import Any, get_type_hints
 
 from racing.common.serde import Serde
 
@@ -292,3 +292,33 @@ class CanonicalFrame(Serde):
     def field_provenance(self, field_path: str) -> Provenance:
         """Return explicit provenance for a canonical field, defaulting to unavailable."""
         return self.provenance.get(field_path, Provenance.UNAVAILABLE)
+
+
+# Frame attributes that hold a domain; each domain's leaf fields are canonical fields.
+DOMAINS = ("session", "standings", "own_car", "fuel", "tyres", "weather", "flags")
+
+
+def _leaf_paths(prefix: str, cls: type) -> list[str]:
+    hints = get_type_hints(cls)
+    out = []
+    for f in fields(cls):
+        hint = hints[f.name]
+        if isinstance(hint, type) and is_dataclass(hint):
+            out += _leaf_paths(f"{prefix}.{f.name}", hint)  # nested record, e.g. tyres.fl
+        else:
+            out.append(f"{prefix}.{f.name}")
+    return out
+
+
+def _canonical_field_paths() -> tuple[str, ...]:
+    hints = get_type_hints(CanonicalFrame)
+    out: list[str] = []
+    for domain in DOMAINS:
+        (cls,) = [a for a in hints[domain].__args__ if a is not type(None)]
+        out += _leaf_paths(domain, cls)
+    return tuple(out)
+
+
+# Every canonical field path ("own_car.speed_kph", "tyres.fl.wear_pct", ...); a decoder's
+# capabilities give each one a provenance.
+CANONICAL_FIELDS: tuple[str, ...] = _canonical_field_paths()

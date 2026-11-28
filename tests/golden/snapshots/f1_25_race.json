@@ -809,6 +809,7 @@
     "own_car.engine_map": "native",
     "own_car.ers_deploy_mode": "native",
     "own_car.ers_deployed_this_lap_j": "native",
+    "own_car.ers_harvest_limit_per_lap_j": "unavailable",
     "own_car.ers_harvested_mguh_j": "native",
     "own_car.ers_harvested_mguk_j": "native",
     "own_car.ers_max_deploy_per_lap_j": "native",
@@ -820,8 +821,11 @@
     "own_car.last_lap_invalid": "unavailable",
     "own_car.last_lap_time_ms": "native",
     "own_car.mandatory_pit_done": "unavailable",
+    "own_car.overtake_active": "unavailable",
+    "own_car.overtake_available": "unavailable",
     "own_car.pit_limiter": "native",
     "own_car.position": "native",
+    "own_car.regulations_2026": "unavailable",
     "own_car.rpm": "native",
     "own_car.sector": "native",
     "own_car.sector1_time_ms": "native",
@@ -904,7 +908,7 @@
     "counts": {
      "derived": 0,
      "native": 73,
-     "unavailable": 10
+     "unavailable": 14
     },
     "fields": {
      "derived": {},
@@ -1003,8 +1007,12 @@
       ],
       "own_car": [
        "own_car.best_lap_time_ms",
+       "own_car.ers_harvest_limit_per_lap_j",
        "own_car.last_lap_invalid",
-       "own_car.mandatory_pit_done"
+       "own_car.mandatory_pit_done",
+       "own_car.overtake_active",
+       "own_car.overtake_available",
+       "own_car.regulations_2026"
       ],
       "session": [
        "session.additional_laps"

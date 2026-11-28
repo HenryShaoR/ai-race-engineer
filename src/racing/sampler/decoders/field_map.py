@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Mapping
 
 from racing.common.canonical import (
+    CANONICAL_FIELDS,
     CanonicalFrame,
     FlagsState,
     FuelState,
@@ -22,7 +23,7 @@ from racing.common.canonical import (
     WeatherState,
 )
 from racing.sampler.buffers.base import RawEvent, RawSnapshot
-from racing.sampler.decoders.base import ALL_CANONICAL_FIELDS, GameDecoder
+from racing.sampler.decoders.base import GameDecoder
 
 ExtractorFn = Callable[[bytes, Mapping[str, Any]], Any]
 TransformFn = Callable[[Any], Any]
@@ -111,7 +112,7 @@ class FieldMapDecoder(GameDecoder):
         *,
         game_id: str,
         field_map: Mapping[str, FieldSpec],
-        all_fields: Iterable[str] = ALL_CANONICAL_FIELDS,
+        all_fields: Iterable[str] = CANONICAL_FIELDS,
         event_decoder: EventDecoderFn | None = None,
         overrides: Iterable[OverrideFn] = (),
         override_channels: Mapping[str, tuple[str, ...]] | None = None,
