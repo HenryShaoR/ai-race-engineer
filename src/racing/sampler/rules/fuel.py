@@ -6,6 +6,7 @@ from typing import Any
 
 from racing.common.canonical import CanonicalFrame, SessionType
 from racing.common.events.catalog import EventType
+from racing.common.race_math import lap_fraction, race_laps_remaining
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 
@@ -64,24 +65,8 @@ class FuelRule(EventRule):
             and frame.own_car is not None
             and frame.own_car.current_lap is not None
         ):
-            curr_lap = frame.own_car.current_lap
-            total_laps = frame.session.total_laps
-            if curr_lap > total_laps:
-                race_rem = 0.0
-            else:
-                lap_dist = frame.own_car.lap_distance_m
-                track_len = frame.session.track_length_m
-                lap_frac = (
-                    min(1.0, max(0.0, lap_dist / track_len))
-                    if (
-                        lap_dist is not None
-                        and track_len is not None
-                        and track_len > 0.0
-                    )
-                    else 0.0
-                )
-                race_rem = max(0.0, (total_laps - curr_lap + 1) - lap_frac)
-            margin = remaining - race_rem
+            fraction = lap_fraction(frame.own_car.lap_distance_m, frame.session.track_length_m)
+            margin = remaining - race_laps_remaining(frame.session.total_laps, frame.own_car.current_lap, fraction)
 
         if remaining is None and margin is None:
             return []

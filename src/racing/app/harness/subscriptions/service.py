@@ -19,6 +19,7 @@ from racing.common.events.catalog import (
     get_preset_for_session,
     is_mandatory,
 )
+from racing.common.race_math import lap_fraction, race_laps_remaining
 
 _SIMPLE_FLAG_EVENTS: dict[str, FlagType] = {
     "blue_flag": FlagType.BLUE,
@@ -211,25 +212,8 @@ class SubscriptionService:
                         and own_car is not None
                         and own_car.current_lap is not None
                     ):
-                        if own_car.current_lap > sess_state.total_laps:
-                            race_rem = 0.0
-                        else:
-                            lap_dist = own_car.lap_distance_m
-                            track_len = sess_state.track_length_m
-                            lap_frac = (
-                                min(1.0, max(0.0, lap_dist / track_len))
-                                if (
-                                    lap_dist is not None
-                                    and track_len is not None
-                                    and track_len > 0.0
-                                )
-                                else 0.0
-                            )
-                            race_rem = max(
-                                0.0,
-                                (sess_state.total_laps - own_car.current_lap + 1) - lap_frac,
-                            )
-                        margin = rem - race_rem
+                        fraction = lap_fraction(own_car.lap_distance_m, sess_state.track_length_m)
+                        margin = rem - race_laps_remaining(sess_state.total_laps, own_car.current_lap, fraction)
 
                 if margin is not None:
                     if margin >= 0.0:

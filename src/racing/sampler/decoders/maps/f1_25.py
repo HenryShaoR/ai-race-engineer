@@ -20,6 +20,7 @@ from racing.common.canonical import (
     StandingsState,
 )
 from racing.common.config import SamplerConfig
+from racing.common.race_math import lap_fraction, race_laps_remaining
 from racing.sampler.buffers.base import RawEvent, RawSnapshot, TelemetryBuffer
 from racing.sampler.decoders.components.game_clock import GameClock, SlotTiming
 from racing.sampler.decoders.field_map import VIEW_KEY, FieldMapDecoder, FieldSpec
@@ -885,18 +886,9 @@ class FuelOverride(FrameOverride[F1Packets]):
             player_finished = lap_car is not None and int(lap_car[26]) >= 3
             curr_lap = frame.own_car.current_lap if frame.own_car is not None else None
             if curr_lap is not None:
-                if player_finished or curr_lap > sess.total_laps:
-                    race_laps_remaining = 0.0
-                else:
-                    lap_dist = frame.own_car.lap_distance_m if frame.own_car is not None else None
-                    track_len = sess.track_length_m
-                    lap_frac = (
-                        min(1.0, max(0.0, lap_dist / track_len))
-                        if lap_dist is not None and track_len is not None and track_len > 0.0
-                        else 0.0
-                    )
-                    race_laps_remaining = max(0.0, (sess.total_laps - curr_lap + 1) - lap_frac)
-                fuel.fuel_remaining_laps = round(max(0.0, race_laps_remaining + raw_mfd), 4)
+                fraction = lap_fraction(frame.own_car.lap_distance_m, sess.track_length_m)
+                laps_left = 0.0 if player_finished else race_laps_remaining(sess.total_laps, curr_lap, fraction)
+                fuel.fuel_remaining_laps = round(max(0.0, laps_left + raw_mfd), 4)
         else:
             fuel.fuel_margin_laps = None
             fuel.fuel_remaining_laps = max(0.0, raw_mfd)

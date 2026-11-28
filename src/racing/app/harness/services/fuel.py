@@ -15,6 +15,8 @@ from racing.app.harness.services.capabilities import (
 )
 from racing.common.canonical import DomainName, FuelState, Provenance, SessionType
 from racing.common.games import is_refueling_allowed
+from racing.common.race_math import lap_fraction
+from racing.common.race_math import race_laps_remaining as race_laps_left
 
 
 def _derive_burn_from_laps(laps: list[LapRecord]) -> tuple[float | None, int]:
@@ -220,14 +222,7 @@ class FuelService:
         race_completed = False
         race_laps_remaining: float | None = None
         race_laps_source: str | None = None
-        lap_fraction = 0.0
-        if (
-            own_car is not None
-            and own_car.lap_distance_m is not None
-            and track_length_m is not None
-            and track_length_m > 0.0
-        ):
-            lap_fraction = min(1.0, max(0.0, own_car.lap_distance_m / track_length_m))
+        fraction = lap_fraction(own_car.lap_distance_m if own_car is not None else None, track_length_m)
         if total_laps is not None and total_laps > 0 and current_lap is not None:
             race_laps_source = "lap_count"
             race_completed = session.ended_at is not None or any(
@@ -236,9 +231,7 @@ class FuelService:
             if race_completed:
                 race_laps_remaining = 0.0
             else:
-                race_laps_remaining = round(
-                    max(0.0, (total_laps - current_lap + 1) - lap_fraction), 2
-                )
+                race_laps_remaining = round(race_laps_left(total_laps, current_lap, fraction), 2)
         elif (
             session.session_type == SessionType.RACE
             and sess_state is not None
@@ -249,7 +242,7 @@ class FuelService:
             lap_s = _reference_lap_s(laps)
             if lap_s is not None and lap_s > 0.0:
                 race_laps_remaining = _timed_laps_remaining(
-                    float(sess_state.session_time_left_s), lap_s, lap_fraction
+                    float(sess_state.session_time_left_s), lap_s, fraction
                 ) + float(sess_state.additional_laps or 0)
                 race_laps_source = "timed_estimate"
 
