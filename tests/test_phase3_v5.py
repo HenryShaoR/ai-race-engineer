@@ -967,13 +967,12 @@ class TurnBasedConfigAndFactoryTests(unittest.TestCase):
                     load_config(bad_path)
 
     def test_repo_config_yaml_loads_cleanly(self) -> None:
-        cfg_path = Path(__file__).resolve().parents[1] / "config.yaml"
-        if cfg_path.exists():
-            cfg = load_config(cfg_path)
-            self.assertEqual(cfg.voice.strategy, "realtime")
-            self.assertIsNotNone(cfg.voice.providers.gemini.api_key)
-            self.assertEqual(cfg.voice.realtime.voice, "Sadaltager")
-            self.assertEqual(cfg.voice.turn_based.llm.provider, "gemini")
+        example_path = Path(__file__).resolve().parents[1] / "config.example.yaml"
+        cfg = load_config(example_path)
+        self.assertEqual(cfg.voice.strategy, "realtime")
+        self.assertIsNone(cfg.voice.providers.gemini.api_key)
+        self.assertEqual(cfg.voice.realtime.voice, "Orus")
+        self.assertEqual(cfg.voice.turn_based.llm.provider, "gemini")
 
 
 if __name__ == "__main__":
