@@ -92,8 +92,6 @@ class PitRule(EventRule):
         return (int(total_laps) if total_laps is not None and total_laps > 0 else None), None
 
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
-        if ctx.session_changed or ctx.rewound:
-            self.reset()
         if not ctx.pit_entry and not ctx.pit_exit:
             return []
 

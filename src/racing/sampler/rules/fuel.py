@@ -37,13 +37,13 @@ class FuelRule(EventRule):
         self._streak = 0
         self._reconcile_after_rewind = False
 
+    def on_rewind(self, to_game_time_s: float | None) -> None:
+        # Keep the thresholds already announced; re-check them against the rewound fuel level.
+        self._pending_key = None
+        self._streak = 0
+        self._reconcile_after_rewind = True
+
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
-        if ctx.session_changed:
-            self.reset()
-        elif ctx.rewound:
-            self._pending_key = None
-            self._streak = 0
-            self._reconcile_after_rewind = True
         if frame.fuel is None:
             return []
 

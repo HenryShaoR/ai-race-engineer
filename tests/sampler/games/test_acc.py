@@ -270,7 +270,7 @@ class OncePerLapFlagTests(unittest.TestCase):
         got: list[str] = []
         for i, flag in enumerate([FlagType.WHITE, FlagType.BLUE, FlagType.WHITE, FlagType.BLUE, FlagType.WHITE]):
             frame = CanonicalFrame(timestamp_s=float(i), own_car=OwnCarState(current_lap=3), flags=FlagsState(flag=flag))
-            got += [e.event_type for e in rule.evaluate(frame, tracker.update(frame))]
+            got += [e.event_type for e in rule.observe(frame, tracker.update(frame))]
         self.assertEqual(got, ["last_lap", "blue_flag"])
 
 

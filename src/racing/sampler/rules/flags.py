@@ -178,8 +178,6 @@ class FlagRule(EventRule):
         self._announced_lap = {}
 
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
-        if ctx.session_changed or ctx.rewound:
-            self.reset()
         if frame.flags is None:
             return []
         lap = frame.own_car.current_lap if frame.own_car is not None else None

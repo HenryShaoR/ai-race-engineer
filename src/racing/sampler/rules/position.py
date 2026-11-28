@@ -29,14 +29,14 @@ class PositionRule(EventRule):
         self._saw_pit_since_confirm = False
         self._after_flashback = False
 
+    def on_rewind(self, to_game_time_s: float | None) -> None:
+        # Keep the confirmed position; the next change is checked against it as after a flashback.
+        self._candidate_pos = None
+        self._candidate_since_ts = None
+        self._saw_pit_since_confirm = False
+        self._after_flashback = True
+
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
-        if ctx.session_changed:
-            self.reset()
-        elif ctx.rewound:
-            self._candidate_pos = None
-            self._candidate_since_ts = None
-            self._saw_pit_since_confirm = False
-            self._after_flashback = True
         if frame.own_car is None or frame.own_car.position is None or frame.own_car.position <= 0:
             return []
 

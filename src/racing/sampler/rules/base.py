@@ -51,7 +51,25 @@ class EmittedEvent:
 
 
 class EventRule(ABC):
-    """Stateless or stateful detector comparing frames to emit canonical events."""
+    """Detector comparing frames to emit canonical events.
+
+    The sink calls ``observe``: on a new session the rule ``reset``s, after a flashback it
+    gets ``on_rewind`` (by default a reset too), then it ``evaluate``s the frame.
+    """
+
+    def observe(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
+        if ctx.session_changed:
+            self.reset()
+        elif ctx.rewound:
+            self.on_rewind(ctx.rewind_to_game_time_s)
+        return self.evaluate(frame, ctx)
+
+    def reset(self) -> None:
+        """Forget per-session state."""
+
+    def on_rewind(self, to_game_time_s: float | None) -> None:
+        """The game went back to ``to_game_time_s``: forget what happened after it."""
+        self.reset()
 
     @abstractmethod
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:

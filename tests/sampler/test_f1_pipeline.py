@@ -674,22 +674,22 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
 
         # Single yellow glitch -> NO event
         f1 = make_frame(1.0, 10, 3)
-        self.assertEqual(rule.evaluate(f1, tracker.update(f1)), [])
+        self.assertEqual(rule.observe(f1, tracker.update(f1)), [])
         f2 = make_frame(1.1, 20, 0)
-        self.assertEqual(rule.evaluate(f2, tracker.update(f2)), [])
+        self.assertEqual(rule.observe(f2, tracker.update(f2)), [])
 
         # Two consecutive yellow samples -> emits yellow_flag
         f3 = make_frame(1.2, 30, 3)
-        self.assertEqual(rule.evaluate(f3, tracker.update(f3)), [])
+        self.assertEqual(rule.observe(f3, tracker.update(f3)), [])
         f4 = make_frame(1.3, 40, 3)
-        ev_yellow = rule.evaluate(f4, tracker.update(f4))
+        ev_yellow = rule.observe(f4, tracker.update(f4))
         self.assertEqual([e.event_type for e in ev_yellow], ["yellow_flag"])
 
         # Two consecutive green samples -> emits green_flag and expires yellow_flag
         f5 = make_frame(2.0, 50, 1)
-        self.assertEqual(rule.evaluate(f5, tracker.update(f5)), [])
+        self.assertEqual(rule.observe(f5, tracker.update(f5)), [])
         f6 = make_frame(2.1, 60, 1)
-        ev_green = rule.evaluate(f6, tracker.update(f6))
+        ev_green = rule.observe(f6, tracker.update(f6))
         self.assertEqual([e.event_type for e in ev_green], ["green_flag"])
         self.assertEqual(ev_green[0].expire_types, ("yellow_flag",))
 
@@ -701,7 +701,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
 
         def step(ts: float, flag: FlagType) -> list[str]:
             frame = CanonicalFrame(timestamp_s=ts, own_car=OwnCarState(current_lap=2), flags=FlagsState(flag=flag))
-            return [e.event_type for e in rule.evaluate(frame, tracker.update(frame))]
+            return [e.event_type for e in rule.observe(frame, tracker.update(frame))]
 
         got: list[str] = []
         # ACC-style flicker while cars pass a stopped car: yellow, short green gaps, yellow again
@@ -742,7 +742,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 RawEvent("f1.event", F1_25_PACKETS.pack_event_packet(code), ts, seq[0] + 9) for code in events
             )
             frame = decoder.decode(RawSnapshot(ts, slots, raw_events))
-            return frame, [e for e in rule.evaluate(frame, tracker.update(frame))]
+            return frame, [e for e in rule.observe(frame, tracker.update(frame))]
 
         # Recorded F1 26 race: LGOT before the formation lap, player FIA flag yellow (3) through
         # the formation lap with all marshal zones green, then start lights and lights out.
@@ -775,7 +775,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             frame = CanonicalFrame(
                 timestamp_s=ts, own_car=OwnCarState(current_lap=1), flags=FlagsState(flag=flag, safety_car=sc)
             )
-            return rule.evaluate(frame, tracker.update(frame))
+            return rule.observe(frame, tracker.update(frame))
 
         self.assertEqual(step(0.0, FlagType.NONE, SafetyCarStatus.FORMATION), [])
         start = step(43.5, FlagType.GREEN)
@@ -800,7 +800,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             seq[0] += 10
             slots = {ch: RawSlot(ch, d, ts, seq[0] + i) for i, (ch, d) in enumerate(pkts.items())}
             frame = decoder.decode(RawSnapshot(ts, slots))
-            return [e.event_type for e in rule.evaluate(frame, tracker.update(frame))], frame
+            return [e.event_type for e in rule.observe(frame, tracker.update(frame))], frame
 
         # A blue marshal zone alone is not a player blue flag.
         _, zone_frame = step(0.5, 2, 0, zones=[(0.0, 2), (0.5, 1)])
@@ -828,7 +828,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 own_car=OwnCarState(current_lap=5),
                 flags=FlagsState(flag=flag),
             )
-            got += [e.event_type for e in rule.evaluate(frame, tracker.update(frame))]
+            got += [e.event_type for e in rule.observe(frame, tracker.update(frame))]
         self.assertEqual(got, ["last_lap", "orange_flag", "black_flag"])
         self.assertTrue(is_mandatory("black_flag"))
         self.assertTrue(EVENT_CATALOG["orange_flag"].critical)
@@ -890,7 +890,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             )
             slots = {ch: RawSlot(ch, data, ts, seq + i) for i, (ch, data) in enumerate(pkts.items())}
             f = decoder.decode(RawSnapshot(ts, slots))
-            return [e.event_type for e in rule.evaluate(f, tracker.update(f))]
+            return [e.event_type for e in rule.observe(f, tracker.update(f))]
 
         # Practice session: m_fuelRemainingLaps represents total tank laps -> crosses 5.0 and 3.0
         self.assertEqual(eval_fuel(1.0, 10, 4.8, session_type=1, total_laps=0), [])
@@ -2087,7 +2087,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                 native_events=list(native_events),
                 rewind=RewindInfo(from_game_time_s=ts, to_game_time_s=rewind_to) if rewind_to is not None else None,
             )
-            return rule.evaluate(frame, tracker.update(frame))
+            return rule.observe(frame, tracker.update(frame))
 
         # Lap 1 start & end -> no prev_lap_time_ms on Lap 1 so not session fastest
         self.assertEqual(_eval(10.0, 1, 0), [])
@@ -2165,7 +2165,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                     else None
                 ),
             )
-            return rule.evaluate(frame, tracker.update(frame))
+            return rule.observe(frame, tracker.update(frame))
 
         # Baseline established at P10
         self.assertEqual(_eval(1.0, 10), [])
@@ -2401,10 +2401,10 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
 
         rule = FlagRule(debounce_samples=2)
         tracker = ContextTracker()
-        self.assertEqual(rule.evaluate(f1, tracker.update(f1)), [])
+        self.assertEqual(rule.observe(f1, tracker.update(f1)), [])
         slots2 = {ch: RawSlot(ch, data, 10.5, i + 10) for i, (ch, data) in enumerate(pkts.items())}
         f2 = dec.decode(RawSnapshot(10.5, slots2))
-        evs = rule.evaluate(f2, tracker.update(f2))
+        evs = rule.observe(f2, tracker.update(f2))
         self.assertEqual([e.event_type for e in evs], ["yellow_flag"])
         payload = evs[0].payload
         self.assertEqual(payload["flag"], "yellow")
@@ -2496,7 +2496,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
                     else None
                 ),
             )
-            return rule.evaluate(frame, tracker.update(frame))
+            return rule.observe(frame, tracker.update(frame))
 
         # Initial tick starting in pits emits nothing (no False -> True transition)
         self.assertEqual(
@@ -2741,7 +2741,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             }
             slots = {ch: RawSlot(ch, d, float(idx), idx * 10 + j) for j, (ch, d) in enumerate(pkts.items())}
             fr = dec26.decode(RawSnapshot(float(idx), slots))
-            emitted.extend(e.event_type for e in rule.evaluate(fr, tracker.update(fr)))
+            emitted.extend(e.event_type for e in rule.observe(fr, tracker.update(fr)))
         self.assertEqual(emitted, [])
 
 

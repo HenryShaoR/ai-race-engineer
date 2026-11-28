@@ -32,27 +32,26 @@ class LapRule(EventRule):
         if curr is None or lap_ms < curr:
             self._fastest_history.append((game_time_s, int(lap_ms)))
 
+    def reset(self) -> None:
+        self._laps.clear()
+        self._fastest_history.clear()
+        self._saw_other_car_lap = False
+        self._pending_player_ftlp_ms = None
+        self._pending_player_ftlp_ts = None
+
+    def on_rewind(self, to_game_time_s: float | None) -> None:
+        """Keep the laps (and session-best history) completed before the rewind target."""
+        if to_game_time_s is None:
+            return
+        self._laps = [
+            entry for entry in self._laps
+            if entry["completed_game_time_s"] is not None and entry["completed_game_time_s"] <= to_game_time_s
+        ]
+        self._fastest_history = [(gt, ms) for gt, ms in self._fastest_history if gt is not None and gt <= to_game_time_s]
+        self._pending_player_ftlp_ms = None
+        self._pending_player_ftlp_ts = None
+
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
-        if ctx.session_changed:
-            self._laps.clear()
-            self._fastest_history.clear()
-            self._saw_other_car_lap = False
-            self._pending_player_ftlp_ms = None
-            self._pending_player_ftlp_ts = None
-        if ctx.rewound and ctx.rewind_to_game_time_s is not None:
-            self._laps = [
-                entry
-                for entry in self._laps
-                if entry["completed_game_time_s"] is not None
-                and entry["completed_game_time_s"] <= ctx.rewind_to_game_time_s
-            ]
-            self._fastest_history = [
-                (gt, ms)
-                for gt, ms in self._fastest_history
-                if gt is not None and gt <= ctx.rewind_to_game_time_s
-            ]
-            self._pending_player_ftlp_ms = None
-            self._pending_player_ftlp_ts = None
 
         for ev in frame.native_events:
             if ev.code != NativeCode.FASTEST_LAP:

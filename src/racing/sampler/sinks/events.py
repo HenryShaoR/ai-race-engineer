@@ -51,7 +51,7 @@ class EventSink(Sink):
             )
             self._pending_lap_backfill = False
 
-        emitted: list[EmittedEvent] = [ev for rule in self.rules for ev in rule.evaluate(frame, ctx)]
+        emitted: list[EmittedEvent] = [ev for rule in self.rules for ev in rule.observe(frame, ctx)]
         emitted = self.finish.process(emitted, frame, ctx)
         if any(ev.event_type == EventType.FLASHBACK and ev.lap is None for ev in emitted):
             self._pending_lap_backfill = True
