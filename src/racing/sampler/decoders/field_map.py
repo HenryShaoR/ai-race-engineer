@@ -23,8 +23,11 @@ from racing.common.canonical import (
 from racing.sampler.buffers.base import RawEvent, RawSnapshot
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.components.game_clock import GameClock
+from racing.sampler.decoders.overrides import FrameOverride, freshness_channels
 
 ExtractorFn = Callable[[bytes, Mapping[str, Any]], Any]
+# Parse-cache key under which the tick's view is available to extractors (see view_field).
+VIEW_KEY = "view"
 TransformFn = Callable[[Any], Any]
 EventDecoderFn = Callable[[RawEvent], NativeEvent | None]
 OverrideFn = Callable[[RawSnapshot, CanonicalFrame, set[str]], None]
@@ -39,6 +42,16 @@ class FieldSpec:
     transform: TransformFn | None = None
     min_val: float | None = None
     max_val: float | None = None
+
+
+def view_field(fn: Callable[[Any], Any]) -> ExtractorFn:
+    """Extractor reading the tick's parsed view instead of the raw slot bytes."""
+
+    def extract(_payload: bytes, cache: Mapping[str, Any]) -> Any:
+        view = cache.get(VIEW_KEY)
+        return fn(view) if view is not None else None
+
+    return extract
 
 
 def _ensure_domain(frame: CanonicalFrame, domain: str, game_id: str) -> Any:
@@ -100,7 +113,7 @@ class FieldMapDecoder(GameDecoder):
         field_map: Mapping[str, FieldSpec],
         all_fields: Iterable[str] = CANONICAL_FIELDS,
         event_decoder: EventDecoderFn | None = None,
-        overrides: Iterable[OverrideFn] = (),
+        overrides: Iterable[OverrideFn | FrameOverride[Any]] = (),
         override_channels: Mapping[str, tuple[str, ...]] | None = None,
         native_override_fields: Iterable[str] = (),
         extra_channels: Iterable[str] = (),
@@ -110,9 +123,14 @@ class FieldMapDecoder(GameDecoder):
         self.field_map = dict(field_map)
         self._all_fields = tuple(all_fields)
         self._event_decoder = event_decoder
-        self._overrides = list(overrides)
-        self._override_channels = dict(override_channels or {})
-        self._native_override_fields = set(native_override_fields)
+        self._overrides = [o for o in overrides if not isinstance(o, FrameOverride)]
+        self._frame_overrides = [o for o in overrides if isinstance(o, FrameOverride)]
+        self._override_channels = {**freshness_channels(self._frame_overrides), **(override_channels or {})}
+        self._native_override_fields = set(native_override_fields) | {
+            f for o in self._frame_overrides for f in o.provides
+        }
+        # The tick's parsed view (see prepare); None when the snapshot holds nothing usable.
+        self.view: Any = None
         self._extra_channels = set(extra_channels)
         self._clock = clock
 
@@ -134,7 +152,26 @@ class FieldMapDecoder(GameDecoder):
     def capabilities(self) -> dict[str, Provenance]:
         return dict(self._capabilities)
 
+    def prepare(self, raw: RawSnapshot) -> tuple[RawSnapshot, Any]:
+        """Hook: filter the snapshot and parse it once into a view for extractors and overrides.
+
+        The default keeps the snapshot and has no view.
+        """
+        return raw, None
+
+    def derive_events(self, view: Any, frame: CanonicalFrame) -> list[NativeEvent]:
+        """Hook: native events derived from the view (state changes the game reports no event for)."""
+        return []
+
     def decode(self, raw: RawSnapshot) -> CanonicalFrame:
+        raw, self.view = self.prepare(raw)
+        self._parsed_cache[VIEW_KEY] = self.view
+        frame = self._decode_snapshot(raw)
+        if self.view is not None:
+            frame.native_events.extend(self.derive_events(self.view, frame))
+        return frame
+
+    def _decode_snapshot(self, raw: RawSnapshot) -> CanonicalFrame:
         events = self._decode_raw_events(raw)
         changed = self._changed_channels(raw)
         reading = self._clock.observe(raw.slots, changed, events) if self._clock is not None else None
@@ -182,6 +219,10 @@ class FieldMapDecoder(GameDecoder):
     def _apply_overrides(self, raw: RawSnapshot, frame: CanonicalFrame, active: set[str]) -> None:
         for override in self._overrides:
             override(raw, frame, active)
+        if self.view is not None:
+            for frame_override in self._frame_overrides:
+                if frame_override.triggered_by(active):
+                    frame_override.apply(self.view, raw, frame)
         for domain, channels in self._override_channels.items():
             timestamps = [raw.slots[ch].timestamp_s for ch in channels if ch in raw.slots and ch in active]
             if timestamps:

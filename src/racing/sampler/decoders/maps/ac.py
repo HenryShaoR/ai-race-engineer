@@ -169,7 +169,7 @@ class AcDecoder(FieldMapDecoder):
             slots["graphics"] = self._consistent_graphics(slots["graphics"], raw.timestamp_s)
         if slots != raw.slots:
             raw = RawSnapshot(timestamp_s=raw.timestamp_s, slots=slots, events=raw.events)
-        frame = super().decode(raw)
+        frame = self._decode_snapshot(raw)
 
         current = slots.get("graphics")
         if self._graphics_event_fn is not None and current is not None:

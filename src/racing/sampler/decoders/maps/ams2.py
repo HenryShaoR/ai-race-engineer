@@ -271,7 +271,7 @@ class Ams2Decoder(FieldMapDecoder):
         self.sm = sm
         self._parsed_cache[CACHE_KEY] = sm
         snapshot = raw if sm is not None else RawSnapshot(timestamp_s=raw.timestamp_s, slots={}, events=raw.events)
-        frame = super().decode(snapshot)
+        frame = self._decode_snapshot(snapshot)
         if sm is not None and frame.session is not None:
             frame.native_events.extend(self._event_fn(sm, frame, raw.timestamp_s))
         return frame

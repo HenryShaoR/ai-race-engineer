@@ -156,7 +156,7 @@ class Rf2Decoder(FieldMapDecoder):
             view = parse_view(layout, scoring.data if scoring else None, telemetry.data if telemetry else None)
         self.view = view
         self._parsed_cache[VIEW_KEY] = view
-        frame = super().decode(RawSnapshot(timestamp_s=raw.timestamp_s, slots=logical, events=raw.events))
+        frame = self._decode_snapshot(RawSnapshot(timestamp_s=raw.timestamp_s, slots=logical, events=raw.events))
         if view is not None and self._event_fn is not None:
             frame.native_events.extend(self._event_fn(view, frame, raw.timestamp_s))
         return frame
