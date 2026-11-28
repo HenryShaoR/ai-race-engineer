@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -50,15 +50,15 @@ from racing.common.units import (
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
-from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
+from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
 from racing.sampler.decoders.maps.rf2_structs import (
     RF2_PLUGIN_LAYOUT,
     Rf2Layout,
     Rf2View,
     parse_view,
 )
+from racing.sampler.decoders.overrides import FrameOverride
 
-VIEW_KEY = "rf2.view"
 SCORING, TELEMETRY = "scoring", "telemetry"
 
 PHASE_FORMATION, PHASE_COUNTDOWN, PHASE_GREEN = 3, 4, 5
@@ -106,65 +106,6 @@ class _SessionTracker(SessionUidTracker[float]):
 
     def observe(self, et: float) -> None:
         self._last_et = et
-
-
-class Rf2Decoder(FieldMapDecoder):
-    """FieldMapDecoder over the logical ``scoring`` / ``telemetry`` channels.
-
-    ``channel_map`` maps logical channels to recorded/live slot channels; a slot may serve
-    both (LMU's single ``LMU_Data`` block). Each tick the snapshot is parsed once into an
-    ``Rf2View`` that the field extractors read from the parse cache.
-    """
-
-    def __init__(
-        self,
-        *,
-        layouts: Mapping[str, tuple[Rf2Layout, Mapping[str, str]]],
-        view_overrides: Iterable[ViewOverrideFn] = (),
-        event_fn: ViewEventFn | None = None,
-        **kwargs: Any,
-    ) -> None:
-        overrides = [self._wrap(fn) for fn in view_overrides]
-        super().__init__(overrides=overrides, **kwargs)
-        # source name -> (layout, logical channel -> slot channel); first source present wins
-        self._layouts = dict(layouts)
-        self._event_fn = event_fn
-        self.view: Rf2View | None = None
-
-    def _wrap(self, fn: ViewOverrideFn) -> Callable[[RawSnapshot, CanonicalFrame, set[str]], None]:
-        def override(raw: RawSnapshot, frame: CanonicalFrame, changed: set[str]) -> None:
-            if self.view is not None:
-                fn(self.view, raw, frame, changed)
-        return override
-
-    def decode(self, raw: RawSnapshot) -> CanonicalFrame:
-        logical: dict[str, RawSlot] = {}
-        layout: Rf2Layout | None = None
-        for candidate, channels in self._layouts.values():
-            if channels[SCORING] in raw.slots:
-                layout = candidate
-                for name, slot_channel in channels.items():
-                    slot = raw.slots.get(slot_channel)
-                    if slot is not None:
-                        logical[name] = RawSlot(channel=name, data=slot.data,
-                                                timestamp_s=slot.timestamp_s, seq=slot.seq)
-                break
-        view = None
-        if layout is not None:
-            scoring = logical.get(SCORING)
-            telemetry = logical.get(TELEMETRY)
-            view = parse_view(layout, scoring.data if scoring else None, telemetry.data if telemetry else None)
-        self.view = view
-        self._parsed_cache[VIEW_KEY] = view
-        frame = self._decode_snapshot(RawSnapshot(timestamp_s=raw.timestamp_s, slots=logical, events=raw.events))
-        if view is not None and self._event_fn is not None:
-            frame.native_events.extend(self._event_fn(view, frame, raw.timestamp_s))
-        return frame
-
-
-Extractor = Callable[[bytes, Mapping[str, Any]], Any]
-ViewOverrideFn = Callable[[Rf2View, RawSnapshot, CanonicalFrame, set[str]], None]
-ViewEventFn = Callable[[Rf2View, CanonicalFrame, float], list[NativeEvent]]
 
 
 class PenaltyTracker:
@@ -245,37 +186,21 @@ class PenaltyTracker:
         return out
 
 
-def _view(cache: Mapping[str, Any]) -> Rf2View | None:
-    return cache.get(VIEW_KEY)
+def info_x(fn: Callable[[Any], Any]) -> ExtractorFn:
+    return view_field(lambda v: fn(v.info))
 
 
-def info_x(fn: Callable[[Any], Any]) -> Extractor:
-    def extract(_payload: bytes, cache: Mapping[str, Any]) -> Any:
-        view = _view(cache)
-        return fn(view.info) if view is not None else None
-    return extract
+def player_x(fn: Callable[[Any], Any]) -> ExtractorFn:
+    return view_field(lambda v: fn(v.player) if v.player is not None else None)
 
 
-def player_x(fn: Callable[[Any], Any]) -> Extractor:
-    def extract(_payload: bytes, cache: Mapping[str, Any]) -> Any:
-        view = _view(cache)
-        return fn(view.player) if view is not None and view.player is not None else None
-    return extract
+def view_x(fn: Callable[[Rf2View], Any]) -> ExtractorFn:
+    """Extractor over the whole view, for fields that need the player."""
+    return view_field(lambda v: fn(v) if v.player is not None else None)
 
 
-def view_x(fn: Callable[[Rf2View], Any]) -> Extractor:
-    def extract(_payload: bytes, cache: Mapping[str, Any]) -> Any:
-        view = _view(cache)
-        return fn(view) if view is not None and view.player is not None else None
-    return extract
-
-
-def telem_x(fn: Callable[[Any], Any]) -> Extractor:
-    def extract(_payload: bytes, cache: Mapping[str, Any]) -> Any:
-        view = _view(cache)
-        tel = view.player_telemetry if view is not None else None
-        return fn(tel) if tel is not None else None
-    return extract
+def telem_x(fn: Callable[[Any], Any]) -> ExtractorFn:
+    return view_field(lambda v: fn(v.player_telemetry) if v.player_telemetry is not None else None)
 
 
 def _count_flag_invalid(player: Any) -> bool | None:
@@ -323,9 +248,168 @@ def _total_laps(info: Any) -> int | None:
     return laps if 0 < laps < 10000 else None  # INT32_MAX in timed sessions
 
 
-@dataclass
-class _OverrideState:
-    session: _SessionTracker
+# ---------------------------------------------------------------------- overrides
+
+
+def resolve_flags(view: Rf2View) -> FlagsState:
+    info, player = view.info, view.player
+    phase = int(info.mGamePhase)
+    fcy = phase == PHASE_FCY or int(info.mYellowFlagState) in FCY_STATES
+    racing = phase in (PHASE_GREEN, PHASE_FCY)
+    sectors = tuple(
+        FlagType.YELLOW if int(s) == SECTOR_YELLOW and racing else (FlagType.GREEN if racing else FlagType.NONE)
+        for s in info.mSectorFlag
+    )
+    flag = FlagType.NONE
+    if phase == PHASE_STOPPED:
+        flag = FlagType.RED
+    elif phase == PHASE_OVER and session_type_for(int(info.mSession)) == SessionType.RACE:
+        flag = FlagType.CHEQUERED
+    elif fcy or FlagType.YELLOW in sectors:
+        flag = FlagType.YELLOW
+    elif player is not None and int(player.mFlag) == FLAG_BLUE:
+        flag = FlagType.BLUE
+    elif racing:
+        flag = FlagType.GREEN
+    safety_car = SafetyCarStatus.NONE
+    if fcy:
+        safety_car = SafetyCarStatus.FULL
+    elif phase in (PHASE_FORMATION, PHASE_COUNTDOWN):
+        safety_car = SafetyCarStatus.FORMATION
+    return FlagsState(flag=flag, safety_car=safety_car, sector_flags=sectors)  # type: ignore[arg-type]
+
+
+def standings(view: Rf2View) -> StandingsState:
+    """Every classified car, with the game's own gaps."""
+    entries: list[DriverStanding] = []
+    for v in sorted((v for v in view.vehicles if int(v.mPlace) > 0), key=lambda v: int(v.mPlace)):
+        tel = view.telemetry.get(int(v.mID))
+        leader = int(v.mPlace) == 1
+        gap_leader = float(v.mTimeBehindLeader)
+        gap_next = float(v.mTimeBehindNext)
+        entries.append(DriverStanding(
+            car_index=int(v.mID),
+            driver_name=cstr(v.mDriverName) or None,
+            position=int(v.mPlace),
+            current_lap=int(v.mTotalLaps) + 1,
+            lap_distance_m=round(float(v.mLapDist), 1),
+            last_lap_ms=seconds_to_ms(v.mLastLapTime),
+            best_lap_ms=seconds_to_ms(v.mBestLapTime),
+            gap_to_leader_s=0.0 if leader else (round(gap_leader, 3) if gap_leader >= 0.0 else None),
+            gap_to_car_ahead_s=None if leader else (round(gap_next, 3) if gap_next >= 0.0 else None),
+            in_pits=bool(v.mInPits),
+            tyre_compound=(cstr(tel.mFrontTireCompoundName) or None) if tel is not None else None,
+            pit_stops=int(v.mNumPitstops),
+            sector=canonical_sector(v.mSector),
+        ))
+    player = int(view.player.mID) if view.player is not None else None
+    return StandingsState(player_car_index=player, entries=entries)
+
+
+class _ScoringOverride(FrameOverride[Rf2View]):
+    """Overrides read the scoring block, once the game has loaded a session."""
+
+    channels = frozenset({SCORING})
+
+    def applies(self, view: Rf2View) -> bool:
+        return bool(cstr(view.info.mTrackName))
+
+
+class SessionOverride(_ScoringOverride):
+    provides = ("session.session_uid",)
+
+    def __init__(self, game_id: str) -> None:
+        self.game_id = game_id
+        self.tracker = _SessionTracker(game_id)
+
+    def apply(self, view: Rf2View, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        key = (cstr(view.info.mTrackName), int(view.info.mSession))
+        uid = self.tracker.update(key, float(view.info.mCurrentET), raw.timestamp_s)
+        if frame.session is None:
+            frame.session = SessionState(game_id=self.game_id, session_uid=uid)
+        frame.session.session_uid = uid
+
+
+class FlagsOverride(_ScoringOverride):
+    provides = ("flags.flag", "flags.safety_car", "flags.sector_flags")
+
+    def apply(self, view: Rf2View, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        frame.flags = resolve_flags(view)
+
+
+class StandingsOverride(_ScoringOverride):
+    provides = ("standings.player_car_index", "standings.entries")
+
+    def apply(self, view: Rf2View, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        frame.standings = standings(view)
+
+
+class TimingOverride(_ScoringOverride):
+    """Own lap and sector times and lap validity, which must be able to become None (an
+    untimed lap, a new lap's sectors, a new session's best)."""
+
+    provides = (
+        "own_car.last_lap_time_ms",
+        "own_car.best_lap_time_ms",
+        "own_car.sector1_time_ms",
+        "own_car.sector2_time_ms",
+        "own_car.current_lap_invalid",
+        "own_car.last_lap_invalid",
+    )
+
+    def apply(self, view: Rf2View, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        player = view.player
+        if player is None:
+            return
+        own = frame.own_car = frame.own_car or OwnCarState()
+        own.last_lap_time_ms = seconds_to_ms(player.mLastLapTime)
+        own.best_lap_time_ms = seconds_to_ms(player.mBestLapTime)
+        s1, s2 = float(player.mCurSector1), float(player.mCurSector2)
+        own.sector1_time_ms = seconds_to_ms(s1)
+        own.sector2_time_ms = seconds_to_ms(s2 - s1) if s1 > 0.0 and s2 > 0.0 else None
+        own.current_lap_invalid = _count_flag_invalid(player)
+        own.last_lap_invalid = _last_lap_invalid(player)
+
+
+class Rf2Decoder(FieldMapDecoder):
+    """FieldMapDecoder over the logical ``scoring`` / ``telemetry`` channels.
+
+    ``layouts`` maps each accepted source to its layout and its logical -> slot channels; a slot
+    may serve both (LMU's single ``LMU_Data`` block), and the first source present wins.
+    """
+
+    def __init__(
+        self,
+        *,
+        layouts: Mapping[str, tuple[Rf2Layout, Mapping[str, str]]],
+        penalties: PenaltyTracker,
+        track_limits: Callable[[Rf2View], tuple[float, float | None] | None],
+        game_id: str,
+        **kwargs: Any,
+    ) -> None:
+        overrides = [SessionOverride(game_id), FlagsOverride(), StandingsOverride(), TimingOverride()]
+        super().__init__(overrides=overrides, game_id=game_id, **kwargs)
+        self._layouts = dict(layouts)
+        self._penalties = penalties
+        self._track_limits = track_limits
+
+    def prepare(self, raw: RawSnapshot) -> tuple[RawSnapshot, Rf2View | None]:
+        for layout, channels in self._layouts.values():
+            if channels[SCORING] not in raw.slots:
+                continue
+            logical = {
+                name: RawSlot(channel=name, data=slot.data, timestamp_s=slot.timestamp_s, seq=slot.seq)
+                for name, slot_channel in channels.items()
+                if (slot := raw.slots.get(slot_channel)) is not None
+            }
+            scoring, telemetry = logical.get(SCORING), logical.get(TELEMETRY)
+            view = parse_view(layout, scoring.data if scoring else None, telemetry.data if telemetry else None)
+            return RawSnapshot(timestamp_s=raw.timestamp_s, slots=logical, events=raw.events), view
+        return RawSnapshot(timestamp_s=raw.timestamp_s, slots={}, events=raw.events), None
+
+    def derive_events(self, view: Rf2View, frame: CanonicalFrame) -> list[NativeEvent]:
+        uid = frame.session.session_uid if frame.session is not None else None
+        return self._penalties.events(view, uid or None, frame.timestamp_s, self._track_limits(view))
 
 
 @dataclass(frozen=True)
@@ -408,7 +492,7 @@ class Rf2FamilySpec:
             ),
         }
         for i, c in enumerate(CORNERS):
-            def wheel(fn: Callable[[Any], Any], idx: int = i) -> Extractor:
+            def wheel(fn: Callable[[Any], Any], idx: int = i) -> ExtractorFn:
                 return telem_x(lambda t: fn(t.mWheels[idx]))
 
             m[f"tyres.{c}.wear_pct"] = FieldSpec(TELEMETRY, wheel(_wear_pct), min_val=0.0, max_val=100.0)
@@ -425,120 +509,7 @@ class Rf2FamilySpec:
             )
         return m
 
-    # ------------------------------------------------------------------ flags
-
-    def resolve_flags(self, view: Rf2View) -> FlagsState:
-        info, player = view.info, view.player
-        phase = int(info.mGamePhase)
-        fcy = phase == PHASE_FCY or int(info.mYellowFlagState) in FCY_STATES
-        racing = phase in (PHASE_GREEN, PHASE_FCY)
-        sectors = tuple(
-            FlagType.YELLOW if int(s) == SECTOR_YELLOW and racing else (FlagType.GREEN if racing else FlagType.NONE)
-            for s in info.mSectorFlag
-        )
-        flag = FlagType.NONE
-        if phase == PHASE_STOPPED:
-            flag = FlagType.RED
-        elif phase == PHASE_OVER and session_type_for(int(info.mSession)) == SessionType.RACE:
-            flag = FlagType.CHEQUERED
-        elif fcy or FlagType.YELLOW in sectors:
-            flag = FlagType.YELLOW
-        elif player is not None and int(player.mFlag) == FLAG_BLUE:
-            flag = FlagType.BLUE
-        elif racing:
-            flag = FlagType.GREEN
-        safety_car = SafetyCarStatus.NONE
-        if fcy:
-            safety_car = SafetyCarStatus.FULL
-        elif phase in (PHASE_FORMATION, PHASE_COUNTDOWN):
-            safety_car = SafetyCarStatus.FORMATION
-        return FlagsState(flag=flag, safety_car=safety_car, sector_flags=sectors)  # type: ignore[arg-type]
-
-
-    def standings(self, view: Rf2View) -> StandingsState:
-        entries: list[DriverStanding] = []
-        for v in sorted((v for v in view.vehicles if int(v.mPlace) > 0), key=lambda v: int(v.mPlace)):
-            tel = view.telemetry.get(int(v.mID))
-            leader = int(v.mPlace) == 1
-            gap_leader = float(v.mTimeBehindLeader)
-            gap_next = float(v.mTimeBehindNext)
-            entries.append(DriverStanding(
-                car_index=int(v.mID),
-                driver_name=cstr(v.mDriverName) or None,
-                position=int(v.mPlace),
-                current_lap=int(v.mTotalLaps) + 1,
-                lap_distance_m=round(float(v.mLapDist), 1),
-                last_lap_ms=seconds_to_ms(v.mLastLapTime),
-                best_lap_ms=seconds_to_ms(v.mBestLapTime),
-                gap_to_leader_s=0.0 if leader else (round(gap_leader, 3) if gap_leader >= 0.0 else None),
-                gap_to_car_ahead_s=None if leader else (round(gap_next, 3) if gap_next >= 0.0 else None),
-                in_pits=bool(v.mInPits),
-                tyre_compound=(cstr(tel.mFrontTireCompoundName) or None) if tel is not None else None,
-                pit_stops=int(v.mNumPitstops),
-                sector=canonical_sector(v.mSector),
-            ))
-        player = int(view.player.mID) if view.player is not None else None
-        return StandingsState(player_car_index=player, entries=entries)
-
-
-    # ------------------------------------------------------------------ overrides
-
-    # Own-car timing that must be able to become None (an untimed lap, a new lap's sectors, a
-    # new session's best): the field map keeps the previous value when an extractor returns None.
-    TIMING_FIELDS = (
-        "own_car.last_lap_time_ms",
-        "own_car.best_lap_time_ms",
-        "own_car.sector1_time_ms",
-        "own_car.sector2_time_ms",
-        "own_car.current_lap_invalid",
-        "own_car.last_lap_invalid",
-    )
-
-    def apply_timing(self, player: Any, own: OwnCarState) -> None:
-        own.last_lap_time_ms = seconds_to_ms(player.mLastLapTime)
-        own.best_lap_time_ms = seconds_to_ms(player.mBestLapTime)
-        s1, s2 = float(player.mCurSector1), float(player.mCurSector2)
-        own.sector1_time_ms = seconds_to_ms(s1)
-        own.sector2_time_ms = seconds_to_ms(s2 - s1) if s1 > 0.0 and s2 > 0.0 else None
-        own.current_lap_invalid = _count_flag_invalid(player)
-        own.last_lap_invalid = _last_lap_invalid(player)
-
-    def native_override_fields(self) -> tuple[str, ...]:
-        return (
-            *self.TIMING_FIELDS,
-            "session.session_uid",
-            "standings.player_car_index",
-            "standings.entries",
-            "flags.flag",
-            "flags.safety_car",
-            "flags.sector_flags",
-        )
-
-    def override_channels(self) -> dict[str, tuple[str, ...]]:
-        return {"session": (SCORING,), "standings": (SCORING,), "flags": (SCORING,), "own_car": (SCORING,)}
-
-    def build_overrides(self, state: _OverrideState) -> list[ViewOverrideFn]:
-        game_id = self.game_id
-
-        def override(view: Rf2View, raw: RawSnapshot, frame: CanonicalFrame, changed: set[str]) -> None:
-            if SCORING not in changed:
-                return
-            track = cstr(view.info.mTrackName)
-            if not track:
-                return  # the game has not loaded a session yet
-            uid = state.session.update((track, int(view.info.mSession)), float(view.info.mCurrentET), raw.timestamp_s)
-            if frame.session is None:
-                frame.session = SessionState(game_id=game_id, session_uid=uid)
-            frame.session.session_uid = uid
-            frame.flags = self.resolve_flags(view)
-            frame.standings = self.standings(view)
-            if view.player is not None:
-                frame.own_car = frame.own_car or OwnCarState()
-                self.apply_timing(view.player, frame.own_car)
-
-        return [override]
-
-    # ------------------------------------------------------------------ events
+    # ------------------------------------------------------------------ penalties and factory
 
     def stopped_pit_states(self) -> frozenset[int]:
         return frozenset(k for k, v in self.pit_states.items() if v == "stopped")
@@ -547,27 +518,13 @@ class Rf2FamilySpec:
         """(points, points per penalty) where the game exports track-limit points (LMU)."""
         return None
 
-    def build_event_fn(self) -> ViewEventFn:
-        tracker = PenaltyTracker(self.stopped_pit_states())
-
-        def events(view: Rf2View, frame: CanonicalFrame, ts: float) -> list[NativeEvent]:
-            uid = frame.session.session_uid if frame.session is not None else None
-            return tracker.events(view, uid or None, ts, self.track_limits(view))
-
-        return events
-
-    # ------------------------------------------------------------------ factory
-
     def build_decoder(self) -> Rf2Decoder:
-        state = _OverrideState(session=_SessionTracker(self.game_id))
         return Rf2Decoder(
             layouts=self.sources(),
-            view_overrides=self.build_overrides(state),
-            event_fn=self.build_event_fn(),
+            penalties=PenaltyTracker(self.stopped_pit_states()),
+            track_limits=self.track_limits,
             game_id=self.game_id,
             field_map=self.build_field_map(),
-            override_channels=self.override_channels(),
-            native_override_fields=self.native_override_fields(),
         )
 
 
