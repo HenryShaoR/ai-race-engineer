@@ -155,13 +155,18 @@ class AccExtendsAcTests(unittest.TestCase):
             "standings.entries",
             "own_car.current_lap_invalid",
             "own_car.lap_distance_m",
-            "own_car.brake_bias_pct",
             "session.track_length_m",
             "tyres.fl.wear_pct",
             "tyres.fl.surface_temp_c",
         ):
             self.assertEqual(caps[field_path], Provenance.UNAVAILABLE, field_path)
-        for field_path in ("flags.sector_flags", "own_car.position", "tyres.fl.brake_pad_mm", "weather.rain_pct"):
+        for field_path in (
+            "flags.sector_flags",
+            "own_car.position",
+            "own_car.brake_bias_pct",
+            "tyres.fl.brake_pad_mm",
+            "weather.rain_pct",
+        ):
             self.assertEqual(caps[field_path], Provenance.NATIVE, field_path)
 
 
@@ -178,7 +183,7 @@ class AccDecoderTests(unittest.TestCase):
         self.assertEqual((car.position, car.tc_level, car.abs_level, car.engine_map), (20, 6, 6, "map 1"))
         self.assertTrue(car.mandatory_pit_done)
         self.assertIsNone(car.lap_distance_m)
-        self.assertIsNone(car.brake_bias_pct)
+        self.assertEqual(car.brake_bias_pct, 58.0)  # raw 0.75 + verified 720S Evo offset (-17)
         self.assertIsNone(car.last_lap_time_ms)
         self.assertAlmostEqual(f.fuel.fuel_in_tank_kg, 61.78 * 0.75, places=2)
         self.assertEqual(f.fuel.fuel_capacity_kg, 90.0)
@@ -189,6 +194,15 @@ class AccDecoderTests(unittest.TestCase):
         self.assertEqual((f.weather.weather_condition, f.weather.rain_pct, f.weather.track_grip), ("dry", 0.0, "optimum"))
         wet = dec(31.0, graphics=acc_graphics(packet_id=2, rain=3, grip=4))
         self.assertEqual((wet.weather.weather_condition, wet.weather.track_grip), ("medium_rain", "damp"))
+
+    def test_brake_bias_unknown_car_is_not_guessed(self) -> None:
+        st = AccStatic.from_buffer_copy(acc_static())
+        for i in range(len(st.carModel)):
+            st.carModel[i] = 0
+        _set_wstr(st.carModel, "some_new_gt3")
+        dec = _Decode()
+        f = dec(1.0, static=bytes(st), physics=acc_physics(packet_id=1), graphics=acc_graphics(packet_id=1))
+        self.assertIsNone(f.own_car.brake_bias_pct)
 
     def test_zero_physics_block_does_not_pin_fuel_at_zero(self) -> None:
         dec = _Decode()

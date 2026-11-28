@@ -5,7 +5,9 @@ Verified against ACC 1.7 (sm 1.9). Differences from AC seen in the recordings:
   track length and lap distance are unavailable.
 - graphics.isValidLap stays 1 even when the lap time is deleted -> lap validity unavailable
   (comes later from the UDP broadcast API).
-- physics.brakeBias is reported with a per-car offset -> unavailable until verified per car.
+- physics.brakeBias needs a per-car offset to match the in-car display (720S GT3 Evo: raw 0.75
+  shown as 58 %). Only verified offsets are listed in ACC_BRAKE_BIAS_OFFSETS; other cars report
+  no brake bias rather than a wrong one.
 - The player's own flag never shows yellow; yellows come from GlobalYellow / GlobalYellow1..3.
 - graphics.lastSectorTime is the cumulative split (AC: the sector's own time).
 - The player's own white flag (4) means "slow car ahead" (seen on lap 1 right after sector
@@ -19,12 +21,22 @@ Verified against ACC 1.7 (sm 1.9). Differences from AC seen in the recordings:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+import logging
+from typing import Any, Callable, Mapping
 
-from racing.common.canonical import FlagsState, FlagType, NativeEvent, SessionType
+from racing.common.canonical import CanonicalFrame, FlagsState, FlagType, NativeEvent, OwnCarState, SessionType
+from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.decoders.field_map import FieldSpec
-from racing.sampler.decoders.maps.ac import AC_FLAGS, AC_SESSION_TYPES, CORNERS, AcSpec
-from racing.sampler.decoders.maps.ac_structs import ACC_STRUCTS, wstr
+from racing.sampler.decoders.maps.ac import AC_FLAGS, AC_SESSION_TYPES, CORNERS, AcSpec, _DecoderState
+from racing.sampler.decoders.maps.ac_structs import ACC_STRUCTS, parse_block, wstr
+
+logger = logging.getLogger("racing.sampler.acc")
+
+# carModel -> percentage points added to physics.brakeBias * 100 to match the in-car display.
+# Add a car only after checking it against the display (raw value from `record probe`).
+ACC_BRAKE_BIAS_OFFSETS: dict[str, float] = {
+    "mclaren_720s_gt3_evo": -17.0,  # raw 0.75 -> 58 % (verified in game)
+}
 
 ACC_SESSION_TYPES: dict[int, SessionType] = {
     **AC_SESSION_TYPES,
@@ -112,7 +124,7 @@ ACC_TRACK_GRIP: dict[int, str] = {
 ACC_REMOVED_FIELDS: frozenset[str] = frozenset(
     {
         "session.track_length_m",
-        "own_car.brake_bias_pct",
+        "own_car.brake_bias_pct",  # needs a per-car offset: set by the brake_bias override
         *(f"tyres.{c}.wear_pct" for c in CORNERS),
         *(f"tyres.{c}.surface_temp_c" for c in CORNERS),
     }
@@ -159,7 +171,37 @@ class AccSpec(AcSpec):
 
     def native_override_fields(self) -> tuple[str, ...]:
         base = tuple(f for f in super().native_override_fields() if f != "own_car.lap_distance_m")
-        return (*base, "flags.sector_flags")
+        return (*base, "flags.sector_flags", "own_car.brake_bias_pct")
+
+    def override_channels(self) -> dict[str, tuple[str, ...]]:
+        channels = super().override_channels()
+        channels["own_car"] = ("graphics", "physics")
+        return channels
+
+    def build_overrides(
+        self, state: _DecoderState
+    ) -> list[Callable[[RawSnapshot, CanonicalFrame, set[str]], None]]:
+        p_struct = self.structs["physics"]
+        s_struct = self.structs["static"]
+        unknown_logged: set[str] = set()
+
+        def brake_bias(raw: RawSnapshot, frame: CanonicalFrame, changed: set[str]) -> None:
+            if "physics" not in raw.slots or "static" not in raw.slots or not ({"physics", "static"} & changed):
+                return
+            car = wstr(parse_block(s_struct, raw.slots["static"].data).carModel)
+            offset = ACC_BRAKE_BIAS_OFFSETS.get(car)
+            if offset is None:
+                if car and car not in unknown_logged:
+                    unknown_logged.add(car)
+                    logger.info("No verified brake bias offset for ACC car %r; brake bias unavailable", car)
+                return
+            raw_bias = float(parse_block(p_struct, raw.slots["physics"].data).brakeBias)
+            if raw_bias <= 0.0:
+                return
+            frame.own_car = frame.own_car or OwnCarState()
+            frame.own_car.brake_bias_pct = round(raw_bias * 100.0 + offset, 1)
+
+        return [*super().build_overrides(state), brake_bias]
 
     def lap_distance_m(self, graphics: Any, static: Any | None) -> float | None:
         return None
