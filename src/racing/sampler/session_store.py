@@ -18,19 +18,12 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from racing.common.canonical import CanonicalFrame, Provenance, SessionType
+from racing.common.db import UPSERT_HEARTBEAT
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.sinks.base import WriteBatch
 
 logger = logging.getLogger("racing.sampler")
 
-_UPSERT_HEARTBEAT = """
-    INSERT INTO heartbeat (id, updated_at, game_id, status)
-    VALUES (1, ?, ?, ?)
-    ON CONFLICT (id) DO UPDATE SET
-        updated_at = excluded.updated_at,
-        game_id    = excluded.game_id,
-        status     = excluded.status
-"""
 _END_SESSION = "UPDATE sessions SET ended_at = COALESCE(ended_at, ?) WHERE id = ?"
 
 
@@ -98,7 +91,7 @@ class SessionStore:
             batch.add(_END_SESSION, (ended_at, self.session_id))
 
     def heartbeat(self, batch: WriteBatch, *, status: str, now: float) -> None:
-        batch.add(_UPSERT_HEARTBEAT, (now, self.game_id, status))
+        batch.add(UPSERT_HEARTBEAT, (now, self.game_id, status))
 
     # ------------------------------------------------------------------ steps
 

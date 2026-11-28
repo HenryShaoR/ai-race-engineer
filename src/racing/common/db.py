@@ -106,3 +106,22 @@ def apply_migrations(
         newly_applied.append(version)
 
     return newly_applied
+
+
+# Statements several writers share (sampler sinks, SessionStore, the DB simulator).
+UPSERT_CURRENT_STATE = """
+    INSERT INTO current_state (session_id, domain, payload, updated_at, seq)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (session_id, domain) DO UPDATE SET
+        payload    = excluded.payload,
+        updated_at = excluded.updated_at,
+        seq        = excluded.seq
+"""
+UPSERT_HEARTBEAT = """
+    INSERT INTO heartbeat (id, updated_at, game_id, status)
+    VALUES (1, ?, ?, ?)
+    ON CONFLICT (id) DO UPDATE SET
+        updated_at = excluded.updated_at,
+        game_id    = excluded.game_id,
+        status     = excluded.status
+"""

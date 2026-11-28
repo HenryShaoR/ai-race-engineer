@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from racing.common.canonical import CanonicalFrame, DomainName
+from racing.common.db import UPSERT_CURRENT_STATE
 from racing.sampler.context import FrameContext
 from racing.sampler.sinks.base import Sink, WriteBatch
 
@@ -43,13 +44,6 @@ class CurrentStateSink(Sink):
             payload = json.dumps(domain_obj.to_dict(), separators=(",", ":"))
             updated_at = frame.freshness.get(domain.value, frame.timestamp_s)
             batch.add(
-                """
-                INSERT INTO current_state (session_id, domain, payload, updated_at, seq)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (session_id, domain) DO UPDATE SET
-                    payload    = excluded.payload,
-                    updated_at = excluded.updated_at,
-                    seq        = excluded.seq
-                """,
+                UPSERT_CURRENT_STATE,
                 (ctx.session_id, domain.value, payload, updated_at, self._seq),
             )
