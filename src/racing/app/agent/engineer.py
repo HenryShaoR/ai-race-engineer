@@ -218,8 +218,6 @@ class RaceEngineerAgent:
         if event.type == "flashback":
             self.scheduler.drop_queued_proactive()
         if decision.action == EventAction.SPEAK_FIXED:
-            if decision.also_inject_context:
-                await self.backend.event_turn(event, respond=False)
             await self.scheduler.submit_fixed_callout(event)
         elif decision.action == EventAction.INJECT_AND_RESPOND:
             await self.scheduler.submit_proactive_turn(event)

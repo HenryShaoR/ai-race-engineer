@@ -293,7 +293,6 @@ class EventPolicyTests(unittest.TestCase):
             clock.advance(15.0)
             dec = policy.decide(_event(ev_type, created_at=clock.now, valid_until=clock.now + 20.0))
             self.assertEqual(dec.action, EventAction.SPEAK_FIXED, msg=ev_type)
-            self.assertFalse(dec.also_inject_context, msg=ev_type)
 
         for ev_type in (
             "race_finished",
@@ -305,7 +304,6 @@ class EventPolicyTests(unittest.TestCase):
             clock.advance(15.0)
             dec = policy.decide(_event(ev_type, created_at=clock.now, valid_until=clock.now + 20.0))
             self.assertEqual(dec.action, EventAction.INJECT_AND_RESPOND, msg=ev_type)
-            self.assertFalse(dec.also_inject_context, msg=ev_type)
 
         clock.advance(15.0)
         self.assertEqual(
