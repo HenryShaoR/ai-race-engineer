@@ -33,6 +33,11 @@ class ShmBlockSpec:
     name: str
     size: int
     counter_offset: int | None = 0
+    # Seqlock writer (our AC app): the counter is odd while a write is in progress, so a
+    # copy taken with an odd counter is torn even if the counter did not change.
+    seqlock: bool = False
+    # Shown once when the mapping is missing (default: the game is not running yet).
+    missing_hint: str | None = None
 
 
 def _default_opener(name: str, min_size: int) -> Block:
@@ -143,7 +148,7 @@ class ShmBuffer(TelemetryBuffer):
                 before = struct.unpack_from("<i", data, spec.counter_offset)[0]
                 after_raw = block.read(spec.counter_offset + 4)
                 after = struct.unpack_from("<i", after_raw, spec.counter_offset)[0]
-                if before == after:
+                if before == after and not (spec.seqlock and before % 2):
                     return data
                 self.torn_reads += 1
         except Exception:
@@ -166,7 +171,7 @@ class ShmBuffer(TelemetryBuffer):
         except FileNotFoundError:
             if channel not in self._missing_logged:
                 self._missing_logged.add(channel)
-                logger.info("Shared memory %s not found (game not running yet?)", spec.name)
+                logger.info("Shared memory %s not found (%s)", spec.name, spec.missing_hint or "game not running yet?")
             return None
         except ValueError as exc:  # mapping smaller than the struct: wrong game or layout change
             logger.error("Cannot use %s: %s", spec.name, exc)
