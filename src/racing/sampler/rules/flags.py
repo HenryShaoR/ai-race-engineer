@@ -55,6 +55,14 @@ def _yellow_location_details(flags: FlagsState) -> dict[str, Any]:
     return details
 
 
+_ONCE_PER_LAP: dict[FlagType, str] = {
+    FlagType.BLUE: "blue_flag",
+    FlagType.WHITE: "last_lap",
+    FlagType.BLACK: "black_flag",
+    FlagType.ORANGE: "orange_flag",
+}
+
+
 class FlagRule(EventRule):
     """Emits flag and safety-car transitions after consecutive sample debouncing."""
 
@@ -63,8 +71,8 @@ class FlagRule(EventRule):
         self._active_flag: FlagType = FlagType.NONE
         self._candidate_flag: FlagType | None = None
         self._flag_streak: int = 0
-        self._blue_announced_lap: int | None = None
-        self._blue_announced: bool = False
+        # event_type -> lap it was last announced on (once-per-lap flags)
+        self._announced_lap: dict[str, int | None] = {}
 
         self._active_sc: SafetyCarStatus = SafetyCarStatus.NONE
         self._candidate_sc: SafetyCarStatus | None = None
@@ -74,8 +82,7 @@ class FlagRule(EventRule):
         self._active_flag = FlagType.NONE
         self._candidate_flag = None
         self._flag_streak = 0
-        self._blue_announced_lap = None
-        self._blue_announced = False
+        self._announced_lap = {}
         self._active_sc = SafetyCarStatus.NONE
         self._candidate_sc = None
         self._sc_streak = 0
@@ -162,27 +169,16 @@ class FlagRule(EventRule):
                     expire_types=("yellow_flag",),
                 )
             )
-        elif curr_flag == FlagType.BLUE:
-            # Blue flags flicker on/off while being lapped; announce at most once per lap.
-            if self._blue_announced and self._blue_announced_lap == lap:
+        elif curr_flag in _ONCE_PER_LAP:
+            # Blue flickers while being lapped and white stays up for the whole final lap, so
+            # interruptions by other flags must not re-announce them within the same lap.
+            event_type = _ONCE_PER_LAP[curr_flag]
+            if event_type in self._announced_lap and self._announced_lap[event_type] == lap:
                 return
-            self._blue_announced = True
-            self._blue_announced_lap = lap
-            out.append(
-                self._simple_flag_event("blue_flag", ts, lap, f"flag:blue:{lap}", {"flag": "blue"})
-            )
-        elif curr_flag == FlagType.WHITE:
-            out.append(
-                self._simple_flag_event("last_lap", ts, lap, f"flag:white:{lap}", {"flag": "white"})
-            )
-        elif curr_flag == FlagType.BLACK:
-            out.append(
-                self._simple_flag_event("black_flag", ts, lap, f"flag:black:{lap}", {"flag": "black"})
-            )
-        elif curr_flag == FlagType.ORANGE:
+            self._announced_lap[event_type] = lap
             out.append(
                 self._simple_flag_event(
-                    "orange_flag", ts, lap, f"flag:orange:{lap}", {"flag": "orange"}
+                    event_type, ts, lap, f"flag:{curr_flag.value}:{lap}", {"flag": curr_flag.value}
                 )
             )
         elif curr_flag == FlagType.CHEQUERED:

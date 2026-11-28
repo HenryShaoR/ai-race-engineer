@@ -18,7 +18,7 @@ import hashlib
 from typing import Any, Callable, Mapping
 
 from racing.common.canonical import CanonicalFrame, FlagsState, FlagType, OwnCarState, SessionState, SessionType
-from racing.sampler.buffers.base import RawSnapshot
+from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
 from racing.sampler.decoders.maps.ac_structs import AC_STRUCTS, parse_block, wstr
@@ -116,24 +116,70 @@ class _DecoderState:
 
 
 class AcDecoder(FieldMapDecoder):
-    """FieldMapDecoder that ignores physics/graphics while the game is off or in a replay."""
+    """FieldMapDecoder that ignores blocks the game has not (or no longer) filled in.
 
-    def __init__(self, *, graphics_struct: type[ctypes.Structure], **kwargs: Any) -> None:
+    - physics/graphics are dropped unless graphics.status is live or paused (off and replay
+      blocks hold stale or garbage data);
+    - physics is dropped while all four tyre pressures are 0: ACC publishes an all-zero
+      physics block before the car is loaded and while shutting down, and decoding it would
+      pin fuel at 0 through the "fuel never rises outside the pits" sanity check;
+    - a graphics update where the sector index wraps to 0 but completedLaps has not moved yet is
+      held back (for at most ``lap_wrap_hold_s``). ACC resets the sector and lap timer one frame
+      before it increments completedLaps and iLastTime, and that half-updated frame would look
+      like a finished lap with a stale lap time.
+    """
+
+    lap_wrap_hold_s = 1.0
+
+    def __init__(
+        self,
+        *,
+        graphics_struct: type[ctypes.Structure],
+        physics_struct: type[ctypes.Structure],
+        **kwargs: Any,
+    ) -> None:
         super().__init__(**kwargs)
         self._graphics_struct = graphics_struct
+        self._physics_struct = physics_struct
+        self._accepted_graphics: RawSlot | None = None
+        self._hold_since: float | None = None
 
     def decode(self, raw: RawSnapshot) -> CanonicalFrame:
         graphics = raw.slots.get("graphics")
         live = graphics is not None and int(
             parse_block(self._graphics_struct, graphics.data).status
         ) in _LIVE_STATUSES
-        if not live:
-            raw = RawSnapshot(
-                timestamp_s=raw.timestamp_s,
-                slots={ch: s for ch, s in raw.slots.items() if ch == "static"},
-                events=raw.events,
-            )
+        physics = raw.slots.get("physics")
+        physics_ready = physics is not None and any(
+            p > 0.0 for p in parse_block(self._physics_struct, physics.data).wheelsPressure
+        )
+        keep = {"static"} | ({"graphics"} if live else set()) | ({"physics"} if live and physics_ready else set())
+        slots = {ch: s for ch, s in raw.slots.items() if ch in keep}
+        if "graphics" in slots:
+            slots["graphics"] = self._consistent_graphics(slots["graphics"], raw.timestamp_s)
+        if slots != raw.slots:
+            raw = RawSnapshot(timestamp_s=raw.timestamp_s, slots=slots, events=raw.events)
         return super().decode(raw)
+
+    def _consistent_graphics(self, slot: RawSlot, ts: float) -> RawSlot:
+        accepted = self._accepted_graphics
+        if accepted is not None and accepted.seq != slot.seq:
+            prev = parse_block(self._graphics_struct, accepted.data)
+            curr = parse_block(self._graphics_struct, slot.data)
+            wrapped_early = (
+                int(prev.currentSectorIndex) > 0
+                and int(curr.currentSectorIndex) == 0
+                and int(curr.completedLaps) == int(prev.completedLaps)
+                and int(curr.session) == int(prev.session)
+            )
+            if wrapped_early:
+                if self._hold_since is None:
+                    self._hold_since = ts
+                if ts - self._hold_since < self.lap_wrap_hold_s:
+                    return accepted
+        self._hold_since = None
+        self._accepted_graphics = slot
+        return slot
 
 
 @dataclass(frozen=True)
@@ -267,6 +313,10 @@ class AcSpec:
     def apply_flags(self, graphics: Any, flags: FlagsState) -> None:
         flags.flag = self.resolve_flag(graphics)
 
+    def sector2_time(self, last_sector_ms: int | None, sector1_ms: int | None) -> int | None:
+        """AC reports lastSectorTime per sector."""
+        return last_sector_ms
+
     def lap_distance_m(self, graphics: Any, static: Any | None) -> float | None:
         if static is None or static.trackSPlineLength <= 0:
             return None
@@ -305,7 +355,7 @@ class AcSpec:
                 elif idx == 1 and state.last_sector_index == 0:
                     state.sector1_ms = last
                 elif idx == 2 and state.last_sector_index == 1:
-                    state.sector2_ms = last
+                    state.sector2_ms = self.sector2_time(last, state.sector1_ms)
                 state.last_sector_index = idx
             own.sector1_time_ms = state.sector1_ms
             own.sector2_time_ms = state.sector2_ms
@@ -322,6 +372,7 @@ class AcSpec:
         state = _DecoderState(session=_SessionTracker(self.game_id))
         return AcDecoder(
             graphics_struct=self.structs["graphics"],
+            physics_struct=self.structs["physics"],
             game_id=self.game_id,
             field_map=self.build_field_map(),
             overrides=self.build_overrides(state),

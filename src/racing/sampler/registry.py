@@ -11,6 +11,7 @@ from racing.sampler.buffers.shm import ShmBuffer
 from racing.sampler.buffers.udp import UdpBuffer
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.maps.ac import AC_SPEC, AcSpec
+from racing.sampler.decoders.maps.acc import ACC_SPEC
 from racing.sampler.decoders.maps.f1 import (
     F1AutoDecoder,
     F1_25_SPEC,
@@ -49,7 +50,7 @@ class GameRegistry:
 
 
 def default_registry() -> GameRegistry:
-    """Build the default GameRegistry populated with Phase 1 games."""
+    """Build the default GameRegistry: F1 over UDP, AC and ACC over shared memory."""
     registry = GameRegistry()
     for game_id, decoder_fn in (
         ("f1", F1AutoDecoder),
@@ -67,7 +68,7 @@ def default_registry() -> GameRegistry:
                 ),
             )
         )
-    for spec in (AC_SPEC,):
+    for spec in (AC_SPEC, ACC_SPEC):
         registry.register(shm_profile(spec))
     return registry
 
