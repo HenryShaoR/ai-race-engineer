@@ -218,7 +218,6 @@ class AccDecoderTests(unittest.TestCase):
         dec = _Decode()
         dec(0.0, static=acc_static(), graphics=acc_graphics(packet_id=1))
         cases = [
-            ({"GlobalRed": 1}, 0, FlagType.RED),
             ({"GlobalGreen": 1}, 7, FlagType.GREEN),
             ({"GlobalYellow": 1, "GlobalYellow2": 1}, 0, FlagType.YELLOW),  # own flag never yellow
             ({"GlobalYellow": 1, "GlobalYellow2": 1}, 1, FlagType.YELLOW),  # yellow outranks blue
@@ -232,6 +231,8 @@ class AccDecoderTests(unittest.TestCase):
         for i, (globals_, own, expected) in enumerate(cases):
             f = dec(1.0 + i, graphics=acc_graphics(packet_id=10 + i, flag=own, global_flags=globals_))
             self.assertEqual(f.flags.flag, expected, (globals_, own))
+        red = dec(40.0, graphics=acc_graphics(packet_id=98, completed_laps=2, global_flags={"GlobalRed": 1}))
+        self.assertEqual(red.flags.flag, FlagType.RED)  # mid-race red is a real red flag
         f = dec(50.0, graphics=acc_graphics(packet_id=99, global_flags={"GlobalYellow": 1, "GlobalYellow2": 1}))
         self.assertEqual(f.flags.sector_flags, (FlagType.NONE, FlagType.YELLOW, FlagType.NONE))
         f = dec(51.0, graphics=acc_graphics(packet_id=100, global_flags={"GlobalGreen": 1}))
@@ -258,6 +259,18 @@ class AccDecoderTests(unittest.TestCase):
         dec(500.1, graphics=acc_graphics(packet_id=5, completed_laps=3, sector=0))
         late = dec(501.2, graphics=acc_graphics(packet_id=6, completed_laps=3, sector=0))
         self.assertEqual(late.own_car.sector, 1)
+
+    def test_start_procedure_red_is_formation_not_red_flag(self) -> None:
+        from racing.common.canonical import SafetyCarStatus
+
+        dec = _Decode()
+        grid = dec(0.15, static=acc_static(), graphics=acc_graphics(packet_id=1, global_flags={"GlobalRed": 1}))
+        self.assertEqual(grid.flags.flag, FlagType.NONE)
+        self.assertEqual(grid.flags.safety_car, SafetyCarStatus.FORMATION)
+        go = dec(43.53, graphics=acc_graphics(packet_id=2, flag=7, global_flags={"GlobalGreen": 1}))
+        self.assertEqual((go.flags.flag, go.flags.safety_car), (FlagType.GREEN, SafetyCarStatus.NONE))
+        practice = dec(50.0, graphics=acc_graphics(packet_id=3, session=0, global_flags={"GlobalRed": 1}))
+        self.assertEqual(practice.flags.flag, FlagType.RED)
 
     def test_own_white_is_slow_car_not_last_lap(self) -> None:
         dec = _Decode()
@@ -404,7 +417,10 @@ class AccEndToEndTests(unittest.TestCase):
                 self.assertEqual([tuple(r) for r in laps], [(1, 145592), (2, 126442), (3, 92202)])
                 events = [(r[0], json.loads(r[1])) for r in conn.execute("SELECT type, payload FROM events ORDER BY id")]
                 types = [t for t, _ in events]
-                for expected in ("red_flag", "yellow_flag", "green_flag", "blue_flag", "last_lap",
+                self.assertNotIn("red_flag", types)  # grid / formation red lights are not a red flag
+                race_start = next(p for t, p in events if t == "green_flag")
+                self.assertTrue(race_start.get("race_start"))
+                for expected in ("yellow_flag", "green_flag", "blue_flag", "last_lap",
                                  "race_finished", "pit_entry", "pit_exit", "position_changed"):
                     self.assertIn(expected, types)
                 self.assertEqual(types.count("lap_completed"), 3)

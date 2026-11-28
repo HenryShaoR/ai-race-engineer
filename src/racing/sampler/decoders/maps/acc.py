@@ -10,6 +10,9 @@ Verified against ACC 1.7 (sm 1.9). Differences from AC seen in the recordings:
   no brake bias rather than a wrong one.
 - The player's own flag never shows yellow; yellows come from GlobalYellow / GlobalYellow1..3.
 - graphics.lastSectorTime is the cumulative split (AC: the sector's own time).
+- GlobalRed is set during the start procedure (grid and formation lap) until the race goes
+  green. In a race before the first lap is completed it is decoded as a formation
+  (safety_car=formation, flag none) instead of a red flag; later it is a real red flag.
 - The player's own white flag (4) means "slow car ahead" (seen on lap 1 right after sector
   yellows); the last-lap white is GlobalWhite only.
 - graphics.penalty holds the active penalty (ACC_PENALTY_TYPE; 11 = DSQ for pit speeding was
@@ -24,7 +27,15 @@ from dataclasses import dataclass, field
 import logging
 from typing import Any, Callable, Mapping
 
-from racing.common.canonical import CanonicalFrame, FlagsState, FlagType, NativeEvent, OwnCarState, SessionType
+from racing.common.canonical import (
+    CanonicalFrame,
+    FlagsState,
+    FlagType,
+    NativeEvent,
+    OwnCarState,
+    SafetyCarStatus,
+    SessionType,
+)
 from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.decoders.field_map import FieldSpec
 from racing.sampler.decoders.maps.ac import AC_FLAGS, AC_SESSION_TYPES, CORNERS, AcSpec, _DecoderState
@@ -171,7 +182,7 @@ class AccSpec(AcSpec):
 
     def native_override_fields(self) -> tuple[str, ...]:
         base = tuple(f for f in super().native_override_fields() if f != "own_car.lap_distance_m")
-        return (*base, "flags.sector_flags", "own_car.brake_bias_pct")
+        return (*base, "flags.sector_flags", "flags.safety_car", "own_car.brake_bias_pct")
 
     def override_channels(self) -> dict[str, tuple[str, ...]]:
         channels = super().override_channels()
@@ -222,7 +233,7 @@ class AccSpec(AcSpec):
             graphics.GlobalYellow or graphics.GlobalYellow1 or graphics.GlobalYellow2 or graphics.GlobalYellow3
         )
         if graphics.GlobalRed:
-            return FlagType.RED
+            return FlagType.NONE if self.in_start_procedure(graphics) else FlagType.RED
         if graphics.GlobalChequered or own == FlagType.CHEQUERED:
             return FlagType.CHEQUERED
         if own in (FlagType.BLACK, FlagType.ORANGE, FlagType.PENALTY):
@@ -247,8 +258,19 @@ class AccSpec(AcSpec):
         payload["lap"] = int(curr.completedLaps) + 1
         return [NativeEvent(code="PENA", timestamp_s=ts, payload=payload)]
 
+    def in_start_procedure(self, graphics: Any) -> bool:
+        """Red lights on the grid / formation lap of a race, before any lap is completed."""
+        return (
+            bool(graphics.GlobalRed)
+            and self.session_types.get(int(graphics.session)) == SessionType.RACE
+            and int(graphics.completedLaps) == 0
+        )
+
     def apply_flags(self, graphics: Any, flags: FlagsState) -> None:
         flags.flag = self.resolve_flag(graphics)
+        flags.safety_car = (
+            SafetyCarStatus.FORMATION if self.in_start_procedure(graphics) else SafetyCarStatus.NONE
+        )
         clear = FlagType.GREEN if graphics.GlobalGreen else FlagType.NONE
         flags.sector_flags = tuple(  # type: ignore[assignment]
             FlagType.YELLOW if y else clear

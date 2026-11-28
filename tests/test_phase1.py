@@ -716,6 +716,30 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         step(280.0, FlagType.YELLOW)
         self.assertEqual(step(280.5, FlagType.RED), ["red_flag"])
 
+    def test_green_after_formation_is_race_start_and_after_red_is_restart(self) -> None:
+        from racing.common.canonical import CanonicalFrame, FlagsState, OwnCarState, SafetyCarStatus
+
+        rule = FlagRule(debounce_samples=1)
+        tracker = ContextTracker()
+
+        def step(ts: float, flag: FlagType, sc: SafetyCarStatus = SafetyCarStatus.NONE):
+            frame = CanonicalFrame(
+                timestamp_s=ts, own_car=OwnCarState(current_lap=1), flags=FlagsState(flag=flag, safety_car=sc)
+            )
+            return rule.evaluate(frame, tracker.update(frame))
+
+        self.assertEqual(step(0.0, FlagType.NONE, SafetyCarStatus.FORMATION), [])
+        start = step(43.5, FlagType.GREEN)
+        self.assertEqual([e.event_type for e in start], ["green_flag"])
+        self.assertEqual(start[0].payload, {"cleared": "formation", "race_start": True})
+        self.assertEqual(step(60.0, FlagType.NONE), [])
+        self.assertEqual(step(61.0, FlagType.GREEN), [])  # later greens without a hazard: silent
+
+        self.assertEqual([e.event_type for e in step(100.0, FlagType.RED)], ["red_flag"])
+        restart = step(200.0, FlagType.GREEN)
+        self.assertEqual(restart[0].payload, {"cleared": "red", "restart": True})
+        self.assertEqual(restart[0].expire_types, ("yellow_flag", "red_flag"))
+
     def test_f1_blue_flag_from_player_fia_flag_once_per_lap(self) -> None:
         decoder = F1_25_SPEC.build_decoder()
         rule = FlagRule(debounce_samples=2)

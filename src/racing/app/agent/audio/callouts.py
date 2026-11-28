@@ -188,6 +188,10 @@ class CalloutLibrary:
         """Return a short radio phrase describing a fixed callout event."""
         if event.type == "yellow_flag" and "sector" in event.payload:
             return f"Yellow flag sector {event.payload['sector']}."
+        if event.type == "green_flag" and event.payload.get("race_start"):
+            return "Green flag, race is on. Go, go, go."
+        if event.type == "green_flag" and event.payload.get("restart"):
+            return "Green flag, race restarted."
         return DEFAULT_CALLOUT_PHRASES.get(event.type, f"Event {event.type}.")
 
     def missing_wav_files(self) -> list[str]:

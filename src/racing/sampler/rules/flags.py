@@ -81,6 +81,7 @@ class FlagRule(EventRule):
         self.debounce_samples = max(1, int(debounce_samples))
         self.clear_hold_s = max(0.0, float(clear_hold_s))
         self._clear_since: float | None = None
+        self._formation_seen: bool = False
         self._active_flag: FlagType = FlagType.NONE
         self._candidate_flag: FlagType | None = None
         self._flag_streak: int = 0
@@ -97,6 +98,7 @@ class FlagRule(EventRule):
         self._flag_streak = 0
         self._announced_lap = {}
         self._clear_since = None
+        self._formation_seen = False
         self._active_sc = SafetyCarStatus.NONE
         self._candidate_sc = None
         self._sc_streak = 0
@@ -109,6 +111,8 @@ class FlagRule(EventRule):
 
         lap = frame.own_car.current_lap if frame.own_car is not None else None
         emitted: list[EmittedEvent] = []
+        if frame.flags.safety_car == SafetyCarStatus.FORMATION:
+            self._formation_seen = True
 
         self._evaluate_flag(frame.flags, frame.timestamp_s, lap, emitted)
         self._evaluate_safety_car(frame.flags.safety_car, frame.timestamp_s, lap, emitted)
@@ -175,10 +179,16 @@ class FlagRule(EventRule):
                     payload=payload,
                 )
             )
-        elif curr_flag == FlagType.GREEN and prev_flag in (
-            FlagType.YELLOW,
-            FlagType.DOUBLE_YELLOW,
+        elif curr_flag == FlagType.GREEN and (
+            prev_flag in _YELLOWS or prev_flag == FlagType.RED or self._formation_seen
         ):
+            if prev_flag in _YELLOWS or prev_flag == FlagType.RED:
+                payload: dict[str, Any] = {"cleared": prev_flag.value}
+                if prev_flag == FlagType.RED:
+                    payload["restart"] = True
+            else:  # first green after the formation lap / grid: the race has started
+                payload = {"cleared": "formation", "race_start": True}
+            self._formation_seen = False
             out.append(
                 EmittedEvent(
                     event_type="green_flag",
@@ -187,8 +197,8 @@ class FlagRule(EventRule):
                     created_at=ts,
                     valid_until=_ttl_for("green_flag", ts),
                     dedupe_key=f"flag:green:{lap}",
-                    payload={"cleared": prev_flag.value},
-                    expire_types=("yellow_flag",),
+                    payload=payload,
+                    expire_types=("yellow_flag", "red_flag") if prev_flag == FlagType.RED else ("yellow_flag",),
                 )
             )
         elif curr_flag == FlagType.RED:
