@@ -221,7 +221,7 @@ class FieldMapDecoder(GameDecoder):
             override(raw, frame, active)
         if self.view is not None:
             for frame_override in self._frame_overrides:
-                if frame_override.triggered_by(active):
+                if frame_override.triggered_by(active) and frame_override.applies(self.view):
                     frame_override.apply(self.view, raw, frame)
         for domain, channels in self._override_channels.items():
             timestamps = [raw.slots[ch].timestamp_s for ch in channels if ch in raw.slots and ch in active]

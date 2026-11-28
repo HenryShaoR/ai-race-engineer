@@ -28,6 +28,10 @@ class FrameOverride(ABC, Generic[V]):
     def triggered_by(self, changed: set[str]) -> bool:
         return bool(self.channels & changed)
 
+    def applies(self, view: V) -> bool:
+        """False to skip this tick (e.g. the game has not loaded a session yet)."""
+        return True
+
     @abstractmethod
     def apply(self, view: V, raw: RawSnapshot, frame: CanonicalFrame) -> None:
         """Set this override's fields on ``frame``."""

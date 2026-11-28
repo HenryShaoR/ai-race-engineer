@@ -18,6 +18,7 @@ Built from the header layout and its documented units; live-only details are mar
 
 from __future__ import annotations
 
+import functools
 import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
@@ -45,7 +46,7 @@ from racing.common.units import (
 from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
-from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
+from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
 from racing.sampler.decoders.maps.ams2_structs import (
     SEQUENCE_OFFSET,
     SHARED_MEMORY_SIZE,
@@ -53,6 +54,7 @@ from racing.sampler.decoders.maps.ams2_structs import (
     Ams2SharedMemory,
     parse,
 )
+from racing.sampler.decoders.overrides import FrameOverride
 from racing.sampler.decoders.standings import (
     CarSample,
     LapValidityLatch,
@@ -63,7 +65,6 @@ logger = logging.getLogger("racing.sampler.ams2")
 
 CHANNEL = "data"
 BLOCK_NAME = "$pcars2$"
-CACHE_KEY = "ams2.sm"
 MISSING_HINT = (
     "$pcars2$ not found: in AMS2 set Options > System > Shared Memory to 'Project CARS 2' "
     "and apply (game updates can reset it; docs/setup/automobilista-2.md)"
@@ -82,6 +83,7 @@ SESSION_TYPES: Mapping[int, SessionType] = {
 }
 SESSION_FORMATION, SESSION_RACE = 4, 5
 RACE_STATE_FINISHED, RACE_STATE_DISQUALIFIED = 3, 4
+FLAG_CHEQUERED = 11
 FLAG_BLACK_WHITE = 8
 
 FLAGS: Mapping[int, FlagType] = {
@@ -239,23 +241,174 @@ class _PenaltyTracker:
         return out
 
 
-class Ams2Decoder(FieldMapDecoder):
-    """Parses the block once per tick and gates it on game state and layout version."""
+@dataclass
+class Ams2View:
+    """One tick's parsed block, with the player and the active cars resolved once."""
 
-    def __init__(self, *, overrides: list[Callable[[Ams2SharedMemory, RawSnapshot, CanonicalFrame], None]],
-                 event_fn: Callable[[Ams2SharedMemory, CanonicalFrame, float], list[NativeEvent]], **kwargs: Any) -> None:
-        super().__init__(overrides=[self._wrap(fn) for fn in overrides], **kwargs)
-        self._event_fn = event_fn
-        self.sm: Ams2SharedMemory | None = None
+    sm: Ams2SharedMemory
+    track: str | None
+    player_index: int | None
+
+    @property
+    def player(self) -> Any:
+        return self.sm.mParticipantInfo[self.player_index] if self.player_index is not None else None
+
+    @functools.cached_property
+    def cars(self) -> dict[int, CarSample]:
+        sm = self.sm
+        track_m = float(sm.mTrackLength)
+        count = max(0, min(int(sm.mNumParticipants), len(sm.mParticipantInfo)))
+        out: dict[int, CarSample] = {}
+        for i in range(count):
+            p = sm.mParticipantInfo[i]
+            if not p.mIsActive:
+                continue
+            spline = float(p.mCurrentLapDistance) / track_m if track_m > 0 else 0.0
+            out[i] = CarSample(
+                car_index=i,
+                position=int(p.mRacePosition),
+                laps=int(p.mLapsCompleted),
+                spline=min(max(spline, 0.0), 1.0),
+                last_ms=seconds_to_ms(sm.mLastLapTimes[i]),
+                best_ms=seconds_to_ms(sm.mFastestLapTimes[i]),
+                in_pits=int(sm.mPitModes[i]) != 0,
+                name=cstr(p.mName) or None,
+                current_invalid=bool(sm.mLapsInvalidated[i]),
+            )
+        return out
+
+    @property
+    def is_race(self) -> bool:
+        return SESSION_TYPES.get(int(self.sm.mSessionState)) == SessionType.RACE
+
+
+def sm_x(fn: Callable[[Ams2SharedMemory], Any]) -> ExtractorFn:
+    return view_field(lambda v: fn(v.sm))
+
+
+def player_x(fn: Callable[[Any], Any]) -> ExtractorFn:
+    return view_field(lambda v: fn(v.player) if v.player is not None else None)
+
+
+def resolve_flags(sm: Ams2SharedMemory) -> FlagsState:
+    yfs = int(sm.mYellowFlagState)
+    flag = FLAGS.get(int(sm.mHighestFlagColour), FlagType.NONE)
+    if yfs == YFS_RACE_HALT:
+        flag = FlagType.RED
+    elif yfs in FCY_STATES and flag not in (FlagType.RED, FlagType.CHEQUERED, FlagType.BLACK):
+        flag = FlagType.YELLOW
+    safety_car = SafetyCarStatus.NONE
+    if yfs in FCY_STATES:
+        safety_car = SafetyCarStatus.FULL
+    elif int(sm.mSessionState) == SESSION_FORMATION:
+        safety_car = SafetyCarStatus.FORMATION
+    return FlagsState(flag=flag, safety_car=safety_car)
+
+
+# ---------------------------------------------------------------------- overrides
+
+
+@dataclass
+class _State:
+    """Per-session state shared by the overrides; reset when the session uid changes."""
+
+    session: _SessionTracker = field(default_factory=lambda: _SessionTracker("ams2"))
+    standings: StandingsTracker = field(default_factory=StandingsTracker)
+    validity: LapValidityLatch = field(default_factory=LapValidityLatch)
+    uid: str | None = None
+
+
+class _Ams2Override(FrameOverride[Ams2View]):
+    channels = frozenset({CHANNEL})
+
+    def __init__(self, state: _State) -> None:
+        self.state = state
+
+    def applies(self, view: Ams2View) -> bool:
+        return view.track is not None  # nothing session-related before the track is loaded
+
+
+class SessionOverride(_Ams2Override):
+    provides = ("session.session_uid",)
+
+    def apply(self, view: Ams2View, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        sm, state = view.sm, self.state
+        laps = int(view.player.mLapsCompleted) if view.player is not None else 0
+        uid = state.session.update((view.track, cstr(sm.mCarName), int(sm.mSessionState)),
+                                   (int(sm.mGameState), laps), raw.timestamp_s)
+        if uid != state.uid:
+            state.uid = uid
+            state.standings.reset()
+            state.validity.reset()
+        if frame.session is None:
+            frame.session = SessionState(game_id="ams2", session_uid=uid)
+        frame.session.session_uid = uid
+
+
+class FlagsOverride(_Ams2Override):
+    provides = ("flags.flag", "flags.safety_car")
+
+    def apply(self, view: Ams2View, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        frame.flags = resolve_flags(view.sm)
+
+
+class StandingsOverride(_Ams2Override):
+    provides = ("standings.player_car_index", "standings.entries")
+
+    def apply(self, view: Ams2View, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        sm, tracker, cars = view.sm, self.state.standings, view.cars
+        slot = raw.slots[CHANNEL]
+        session_over = view.is_race and (
+            int(sm.mHighestFlagColour) == FLAG_CHEQUERED
+            or any(int(sm.mRaceStates[i]) == RACE_STATE_FINISHED for i in cars)
+        )
+        for car in cars.values():
+            tracker.observe(car, slot.seq, slot.timestamp_s, session_over=session_over)
+        tracker.prune(set(cars))
+        track_m = float(sm.mTrackLength) or None
+        frame.standings = StandingsState(player_car_index=view.player_index,
+                                         entries=tracker.entries(cars, track_m, view.is_race))
+
+
+class TimingOverride(_Ams2Override):
+    """Own lap and sector times (they must be able to become None) and latched lap validity."""
+
+    provides = (
+        "own_car.last_lap_time_ms",
+        "own_car.best_lap_time_ms",
+        "own_car.sector1_time_ms",
+        "own_car.sector2_time_ms",
+        "own_car.current_lap_invalid",
+        "own_car.last_lap_invalid",
+    )
+
+    def apply(self, view: Ams2View, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        sm, validity = view.sm, self.state.validity
+        own = frame.own_car or OwnCarState()
+        frame.own_car = own
+        own.last_lap_time_ms = seconds_to_ms(sm.mLastLapTime)
+        own.best_lap_time_ms = seconds_to_ms(sm.mBestLapTime)
+        own.sector1_time_ms = seconds_to_ms(sm.mCurrentSector1Time)
+        own.sector2_time_ms = seconds_to_ms(sm.mCurrentSector2Time)
+        me = view.cars.get(view.player_index) if view.player_index is not None else None
+        if me is not None:
+            validity.update(CarSample(car_index=me.car_index, position=me.position, laps=me.laps, spline=me.spline,
+                                      last_ms=own.last_lap_time_ms, current_invalid=bool(sm.mLapInvalidated)))
+            own.current_lap_invalid = validity.is_invalid(me.laps + 1)
+            own.last_lap_invalid = validity.is_invalid(me.laps) if me.laps > 0 else None
+
+
+class Ams2Decoder(FieldMapDecoder):
+    """Gates the block on layout version and game state and parses it once per tick."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        state = _State()
+        overrides = [SessionOverride(state), FlagsOverride(state), StandingsOverride(state), TimingOverride(state)]
+        super().__init__(overrides=overrides, **kwargs)
+        self._penalties = _PenaltyTracker()
         self._version_logged = False
 
-    def _wrap(self, fn: Callable[[Ams2SharedMemory, RawSnapshot, CanonicalFrame], None]) -> Any:
-        def override(raw: RawSnapshot, frame: CanonicalFrame, changed: set[str]) -> None:
-            if self.sm is not None and CHANNEL in changed:
-                fn(self.sm, raw, frame)
-        return override
-
-    def decode(self, raw: RawSnapshot) -> CanonicalFrame:
+    def prepare(self, raw: RawSnapshot) -> tuple[RawSnapshot, Ams2View | None]:
         slot = raw.slots.get(CHANNEL)
         sm = parse(slot.data) if slot is not None else None
         if sm is not None and int(sm.mVersion) != SHARED_MEMORY_VERSION:
@@ -268,40 +421,13 @@ class Ams2Decoder(FieldMapDecoder):
         if sm is not None and (int(sm.mGameState) not in LIVE_GAME_STATES or int(sm.mSessionState) == 0):
             # Session state 0 (invalid) flickers in while paused on the way back to the menus.
             sm = None
-        self.sm = sm
-        self._parsed_cache[CACHE_KEY] = sm
-        snapshot = raw if sm is not None else RawSnapshot(timestamp_s=raw.timestamp_s, slots={}, events=raw.events)
-        frame = self._decode_snapshot(snapshot)
-        if sm is not None and frame.session is not None:
-            frame.native_events.extend(self._event_fn(sm, frame, raw.timestamp_s))
-        return frame
+        if sm is None:
+            return RawSnapshot(timestamp_s=raw.timestamp_s, slots={}, events=raw.events), None
+        return raw, Ams2View(sm=sm, track=track_name(sm), player_index=player_index(sm))
 
-
-Extractor = Callable[[bytes, Mapping[str, Any]], Any]
-
-
-def sm_x(fn: Callable[[Ams2SharedMemory], Any]) -> Extractor:
-    def extract(_payload: bytes, cache: Mapping[str, Any]) -> Any:
-        sm = cache.get(CACHE_KEY)
-        return fn(sm) if sm is not None else None
-    return extract
-
-
-def player_x(fn: Callable[[Any], Any]) -> Extractor:
-    def extract(_payload: bytes, cache: Mapping[str, Any]) -> Any:
-        sm = cache.get(CACHE_KEY)
-        idx = player_index(sm) if sm is not None else None
-        return fn(sm.mParticipantInfo[idx]) if idx is not None else None
-    return extract
-
-
-@dataclass
-class _State:
-    session: _SessionTracker = field(default_factory=lambda: _SessionTracker("ams2"))
-    standings: StandingsTracker = field(default_factory=StandingsTracker)
-    validity: LapValidityLatch = field(default_factory=LapValidityLatch)
-    penalties: _PenaltyTracker = field(default_factory=_PenaltyTracker)
-    uid: str | None = None
+    def derive_events(self, view: Ams2View, frame: CanonicalFrame) -> list[NativeEvent]:
+        uid = frame.session.session_uid if frame.session is not None else None
+        return self._penalties.events(view.sm, uid, frame.timestamp_s) if uid else []
 
 
 @dataclass(frozen=True)
@@ -383,124 +509,8 @@ class Ams2Spec:
                 CHANNEL, sm_x(lambda s, i=i: round(float(s.mBrakeTempCelsius[i]), 1) or None), min_val=-20.0, max_val=1500.0)
         return m
 
-    # ------------------------------------------------------------------ overrides
-
-    TIMING_FIELDS = (
-        "own_car.last_lap_time_ms",
-        "own_car.best_lap_time_ms",
-        "own_car.sector1_time_ms",
-        "own_car.sector2_time_ms",
-        "own_car.current_lap_invalid",
-        "own_car.last_lap_invalid",
-    )
-
-    def native_override_fields(self) -> tuple[str, ...]:
-        return (*self.TIMING_FIELDS, "session.session_uid", "standings.player_car_index",
-                "standings.entries", "flags.flag", "flags.safety_car")
-
-    def resolve_flags(self, sm: Ams2SharedMemory) -> FlagsState:
-        yfs = int(sm.mYellowFlagState)
-        flag = FLAGS.get(int(sm.mHighestFlagColour), FlagType.NONE)
-        if yfs == YFS_RACE_HALT:
-            flag = FlagType.RED
-        elif yfs in FCY_STATES and flag not in (FlagType.RED, FlagType.CHEQUERED, FlagType.BLACK):
-            flag = FlagType.YELLOW
-        safety_car = SafetyCarStatus.NONE
-        if yfs in FCY_STATES:
-            safety_car = SafetyCarStatus.FULL
-        elif int(sm.mSessionState) == SESSION_FORMATION:
-            safety_car = SafetyCarStatus.FORMATION
-        return FlagsState(flag=flag, safety_car=safety_car)
-
-    def cars(self, sm: Ams2SharedMemory) -> dict[int, CarSample]:
-        track_m = float(sm.mTrackLength)
-        count = max(0, min(int(sm.mNumParticipants), len(sm.mParticipantInfo)))
-        out: dict[int, CarSample] = {}
-        for i in range(count):
-            p = sm.mParticipantInfo[i]
-            if not p.mIsActive:
-                continue
-            spline = float(p.mCurrentLapDistance) / track_m if track_m > 0 else 0.0
-            out[i] = CarSample(
-                car_index=i,
-                position=int(p.mRacePosition),
-                laps=int(p.mLapsCompleted),
-                spline=min(max(spline, 0.0), 1.0),
-                last_ms=seconds_to_ms(sm.mLastLapTimes[i]),
-                best_ms=seconds_to_ms(sm.mFastestLapTimes[i]),
-                in_pits=int(sm.mPitModes[i]) != 0,
-                name=cstr(p.mName) or None,
-                current_invalid=bool(sm.mLapsInvalidated[i]),
-            )
-        return out
-
-    def build_overrides(self, state: _State) -> list[Callable[[Ams2SharedMemory, RawSnapshot, CanonicalFrame], None]]:
-        game_id = self.game_id
-
-        def override(sm: Ams2SharedMemory, raw: RawSnapshot, frame: CanonicalFrame) -> None:
-            name = track_name(sm)
-            idx = player_index(sm)
-            if name is None:
-                return
-            laps = int(sm.mParticipantInfo[idx].mLapsCompleted) if idx is not None else 0
-            uid = state.session.update((name, cstr(sm.mCarName), int(sm.mSessionState)),
-                                       (int(sm.mGameState), laps), raw.timestamp_s)
-            if uid != state.uid:
-                state.uid = uid
-                state.standings.reset()
-                state.validity.reset()
-            if frame.session is None:
-                frame.session = SessionState(game_id=game_id, session_uid=uid)
-            frame.session.session_uid = uid
-            frame.flags = self.resolve_flags(sm)
-
-            slot = raw.slots[CHANNEL]
-            cars = self.cars(sm)
-            is_race = SESSION_TYPES.get(int(sm.mSessionState)) == SessionType.RACE
-            session_over = is_race and (
-                int(sm.mHighestFlagColour) == 11
-                or any(int(sm.mRaceStates[i]) == RACE_STATE_FINISHED for i in cars)
-            )
-            for car in cars.values():
-                state.standings.observe(car, slot.seq, slot.timestamp_s, session_over=session_over)
-            state.standings.prune(set(cars))
-            track_m = float(sm.mTrackLength) or None
-            frame.standings = StandingsState(player_car_index=idx,
-                                             entries=state.standings.entries(cars, track_m, is_race))
-
-            own = frame.own_car or OwnCarState()
-            frame.own_car = own
-            own.last_lap_time_ms = seconds_to_ms(sm.mLastLapTime)
-            own.best_lap_time_ms = seconds_to_ms(sm.mBestLapTime)
-            own.sector1_time_ms = seconds_to_ms(sm.mCurrentSector1Time)
-            own.sector2_time_ms = seconds_to_ms(sm.mCurrentSector2Time)
-            if idx is not None and idx in cars:
-                me = cars[idx]
-                state.validity.update(CarSample(
-                    car_index=idx, position=me.position, laps=me.laps, spline=me.spline,
-                    last_ms=own.last_lap_time_ms, current_invalid=bool(sm.mLapInvalidated)))
-                own.current_lap_invalid = state.validity.is_invalid(me.laps + 1)
-                own.last_lap_invalid = state.validity.is_invalid(me.laps) if me.laps > 0 else None
-
-
-        return [override]
-
     def build_decoder(self) -> Ams2Decoder:
-        state = _State()
-
-        def events(sm: Ams2SharedMemory, frame: CanonicalFrame, ts: float) -> list[NativeEvent]:
-            uid = frame.session.session_uid if frame.session is not None else None
-            return state.penalties.events(sm, uid, ts) if uid else []
-
-        return Ams2Decoder(
-            overrides=self.build_overrides(state),
-            event_fn=events,
-            game_id=self.game_id,
-            field_map=self.build_field_map(),
-            override_channels={"session": (CHANNEL,), "standings": (CHANNEL,), "flags": (CHANNEL,),
-                               "own_car": (CHANNEL,)},
-            native_override_fields=self.native_override_fields(),
-        )
+        return Ams2Decoder(game_id=self.game_id, field_map=self.build_field_map())
 
 
 AMS2_SPEC = Ams2Spec()
