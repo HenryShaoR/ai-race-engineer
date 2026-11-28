@@ -21,8 +21,9 @@ from racing.common.canonical import (
 )
 from racing.sampler.buffers.base import RawEvent, RawSnapshot
 from racing.sampler.decoders.components.game_clock import GameClock, SlotTiming
-from racing.sampler.decoders.field_map import FieldMapDecoder, FieldSpec
+from racing.sampler.decoders.field_map import VIEW_KEY, FieldMapDecoder, FieldSpec
 from racing.sampler.decoders.maps.f1_penalties import describe_penalty
+from racing.sampler.decoders.overrides import FrameOverride
 
 MAX_MARSHAL_ZONES = 21
 _FUEL_MIX_NAMES: dict[int, str] = {0: "lean", 1: "standard", 2: "rich", 3: "max"}
@@ -160,21 +161,38 @@ def _map_session_type(raw_type: int) -> SessionType:
     return SessionType.UNKNOWN
 
 
-def _cached_parse(
-    channel: str,
-    payload: bytes,
-    cache: Mapping[str, Any],
-    parser: Callable[[bytes], Any],
-) -> Any:
-    cache_dict = cache if isinstance(cache, dict) else None
-    if cache_dict is not None:
-        entry = cache_dict.get(channel)
+class F1Packets:
+    """The decoder's F1 view: parses each packet slot at most once per payload.
+
+    Extractors and overrides share it, so a packet read by several fields and overrides in a
+    tick is parsed once. It reads from the snapshot it is given, which is the one the game
+    clock has already filtered for stale (pre-flashback) slots.
+    """
+
+    def __init__(self, spec: F125Spec) -> None:
+        self.spec = spec
+        self._cache: dict[str, tuple[bytes, Any]] = {}
+
+    def parse(self, channel: str, payload: bytes) -> Any:
+        entry = self._cache.get(channel)
         if entry is not None and entry[0] is payload:
             return entry[1]
-    parsed = parser(payload)
-    if cache_dict is not None:
-        cache_dict[channel] = (payload, parsed)
-    return parsed
+        parsed = self.spec.parsers()[channel](payload)
+        self._cache[channel] = (payload, parsed)
+        return parsed
+
+    def get(self, raw: RawSnapshot, channel: str) -> Any | None:
+        slot = raw.slots.get(channel)
+        return self.parse(channel, slot.data) if slot is not None else None
+
+    def player(self, raw: RawSnapshot, channel: str) -> tuple[Any, ...] | None:
+        """The player's car entry of a per-car packet."""
+        parsed = self.get(raw, channel)
+        return self.spec._player_car(parsed) if parsed is not None else None
+
+
+def _cached_parse(channel: str, payload: bytes, cache: Mapping[str, Any]) -> Any:
+    return cache[VIEW_KEY].parse(channel, payload)
 
 
 def _combine_ms(ms_part: int, min_part: int) -> int:
@@ -406,109 +424,23 @@ class F125Spec:
             payload=payload,
         )
 
-    def _flags_and_standings_override(
-        self,
-        raw: RawSnapshot,
-        frame: CanonicalFrame,
-        changed_channels: set[str],
-    ) -> None:
-        if "f1.session" in changed_channels or "f1.car_status" in changed_channels:
-            flags = frame.flags or FlagsState()
-            zone_flags: list[FlagType] = []
-            formation_lap = False
-            if "f1.session" in raw.slots:
-                sess = self.parse_session_packet(raw.slots["f1.session"].data)
-                # Formation lap, or the session's first packets before marshal zones exist (the
-                # formation status arrives ~1 s after the player's formation yellow).
-                formation_lap = (
-                    sess.get("safety_car") == SafetyCarStatus.FORMATION or not sess["marshal_zones"]
-                )
-                zones = sess["marshal_zones"]
-                zone_flags = [flag for _start, flag in zones]
-                sector_flags: list[FlagType] = [FlagType.NONE, FlagType.NONE, FlagType.NONE]
-                for start, flag in zones:
-                    sec = min(2, max(0, int(start * 3.0)))
-                    if flag != FlagType.NONE:
-                        sector_flags[sec] = flag
-                flags.sector_flags = (sector_flags[0], sector_flags[1], sector_flags[2])
-                flags.marshal_zones = [
-                    MarshalZone(start_frac=round(float(start), 4), flag=flag)
-                    for start, flag in zones
-                ]
-
-            fia_flag = FlagType.NONE
-            if "f1.car_status" in raw.slots:
-                status_parsed = self.parse_car_status_packet(raw.slots["f1.car_status"].data)
-                car = self._player_car(status_parsed)
-                if car is not None:
-                    fia_flag = _ZONE_FLAGS.get(int(car[16]), FlagType.NONE)
-            if formation_lap and fia_flag == FlagType.YELLOW:
-                # F1 shows the player a yellow for the whole formation lap (no overtaking).
-                # Hazard yellows still come through the marshal zones.
-                fia_flag = FlagType.NONE
-
-            if fia_flag != FlagType.NONE:
-                flags.flag = fia_flag
-            elif FlagType.YELLOW in zone_flags:
-                flags.flag = FlagType.YELLOW
-            # Zone blue is not player-specific; a player blue flag comes from m_vehicleFiaFlags.
-            elif FlagType.GREEN in zone_flags:
-                flags.flag = FlagType.GREEN
-            else:
-                flags.flag = FlagType.NONE
-            frame.flags = flags
-
-        if {"f1.lap_data", "f1.participants", "f1.car_status"} & changed_channels:
-            if "f1.lap_data" not in raw.slots:
-                return
-            lap_parsed = self.parse_lap_data_packet(raw.slots["f1.lap_data"].data)
-            names: dict[int, str] = {}
-            if "f1.participants" in raw.slots:
-                names = self.parse_participants_packet(raw.slots["f1.participants"].data)["names"]
-            compounds: dict[int, str] = {}
-            if "f1.car_status" in raw.slots:
-                st_parsed = self.parse_car_status_packet(raw.slots["f1.car_status"].data)
-                for idx, car in enumerate(st_parsed["cars"]):
-                    compounds[idx] = _VISUAL_COMPOUNDS.get(int(car[14]), f"compound_{car[14]}")
-
-            entries: list[DriverStanding] = []
-            for idx, car in enumerate(lap_parsed["cars"]):
-                pos = int(car[13])
-                result_status = int(car[26])
-                if pos <= 0 or result_status in (0, 1):
-                    continue
-                delta_ahead_s = _combine_ms(car[6], car[7]) / 1000.0
-                delta_leader_s = _combine_ms(car[8], car[9]) / 1000.0
-                raw_sec = int(car[17])
-                entries.append(
-                    DriverStanding(
-                        car_index=idx,
-                        driver_name=names.get(idx) or f"Car {idx}",
-                        position=pos,
-                        current_lap=int(car[14]),
-                        lap_distance_m=float(car[10]),
-                        last_lap_ms=int(car[0]) or None,
-                        best_lap_ms=None,
-                        gap_to_leader_s=delta_leader_s if pos > 1 else 0.0,
-                        gap_to_car_ahead_s=delta_ahead_s if pos > 1 else 0.0,
-                        in_pits=int(car[15]) > 0,
-                        tyre_compound=compounds.get(idx),
-                        pit_stops=int(car[16]),
-                        sector=(raw_sec + 1) if 0 <= raw_sec <= 2 else None,
-                    )
-                )
-            entries.sort(key=lambda item: item.position)
-            frame.standings = StandingsState(
-                player_car_index=lap_parsed["header"].player_car_index,
-                entries=entries,
-            )
+    def parsers(self) -> dict[str, Callable[[bytes], Any]]:
+        """Packet slot channel -> parser."""
+        return {
+            "f1.session": self.parse_session_packet,
+            "f1.lap_data": self.parse_lap_data_packet,
+            "f1.participants": self.parse_participants_packet,
+            "f1.car_telemetry": self.parse_car_telemetry_packet,
+            "f1.car_status": self.parse_car_status_packet,
+            "f1.car_damage": self.parse_car_damage_packet,
+        }
 
     def build_field_map(self) -> dict[str, FieldSpec]:
         """Build the field map bound to this specification's struct parsers."""
 
         def session_field(key: str) -> Callable[[bytes, Mapping[str, Any]], Any]:
             def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                parsed = _cached_parse("f1.session", payload, cache, self.parse_session_packet)
+                parsed = _cached_parse("f1.session", payload, cache)
                 if key == "session_uid":
                     return str(parsed["header"].session_uid)
                 return parsed[key]
@@ -520,7 +452,7 @@ class F125Spec:
             transform: Callable[[Any], Any] | None = None,
         ) -> Callable[[bytes, Mapping[str, Any]], Any]:
             def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                parsed = _cached_parse("f1.lap_data", payload, cache, self.parse_lap_data_packet)
+                parsed = _cached_parse("f1.lap_data", payload, cache)
                 car = self._player_car(parsed)
                 if car is None:
                     return None
@@ -531,7 +463,7 @@ class F125Spec:
 
         def lap_sector_ms(ms_idx: int, min_idx: int) -> Callable[[bytes, Mapping[str, Any]], Any]:
             def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                parsed = _cached_parse("f1.lap_data", payload, cache, self.parse_lap_data_packet)
+                parsed = _cached_parse("f1.lap_data", payload, cache)
                 car = self._player_car(parsed)
                 if car is None:
                     return None
@@ -542,9 +474,7 @@ class F125Spec:
 
         def telemetry_field(index: int) -> Callable[[bytes, Mapping[str, Any]], Any]:
             def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                parsed = _cached_parse(
-                    "f1.car_telemetry", payload, cache, self.parse_car_telemetry_packet
-                )
+                parsed = _cached_parse("f1.car_telemetry", payload, cache)
                 car = self._player_car(parsed)
                 return car[index] if car is not None else None
 
@@ -555,9 +485,7 @@ class F125Spec:
             transform: Callable[[Any], Any] | None = None,
         ) -> Callable[[bytes, Mapping[str, Any]], Any]:
             def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                parsed = _cached_parse(
-                    "f1.car_status", payload, cache, self.parse_car_status_packet
-                )
+                parsed = _cached_parse("f1.car_status", payload, cache)
                 car = self._player_car(parsed)
                 if car is None:
                     return None
@@ -568,9 +496,7 @@ class F125Spec:
 
         def damage_field(index: int) -> Callable[[bytes, Mapping[str, Any]], Any]:
             def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                parsed = _cached_parse(
-                    "f1.car_damage", payload, cache, self.parse_car_damage_packet
-                )
+                parsed = _cached_parse("f1.car_damage", payload, cache)
                 car = self._player_car(parsed)
                 return car[index] if car is not None else None
 
@@ -792,89 +718,8 @@ class F125Spec:
             )
         return field_map
 
-    def _fuel_override(
-        self,
-        raw: RawSnapshot,
-        frame: CanonicalFrame,
-        changed_channels: set[str],
-    ) -> None:
-        if not ({"f1.car_status", "f1.lap_data", "f1.session"} & changed_channels):
-            return
-        if "f1.car_status" not in raw.slots:
-            return
-        status_parsed = self.parse_car_status_packet(raw.slots["f1.car_status"].data)
-        car = self._player_car(status_parsed)
-        if car is None:
-            return
-        raw_mfd = float(car[7])
-        if not (-20.0 <= raw_mfd <= 200.0):
-            return
-
-        sess = frame.session
-        if sess is None:
-            return
-
-        fuel = frame.fuel or FuelState()
-        if (
-            sess.session_type == SessionType.RACE
-            and sess.total_laps is not None
-            and sess.total_laps > 0
-        ):
-            fuel.fuel_margin_laps = raw_mfd
-            player_finished = False
-            if "f1.lap_data" in raw.slots:
-                lap_parsed = self.parse_lap_data_packet(raw.slots["f1.lap_data"].data)
-                lap_car = self._player_car(lap_parsed)
-                if lap_car is not None and int(lap_car[26]) >= 3:
-                    player_finished = True
-
-            curr_lap = frame.own_car.current_lap if frame.own_car is not None else None
-            if curr_lap is not None:
-                if player_finished or curr_lap > sess.total_laps:
-                    race_laps_remaining = 0.0
-                else:
-                    lap_dist = frame.own_car.lap_distance_m if frame.own_car is not None else None
-                    track_len = sess.track_length_m
-                    lap_frac = (
-                        min(1.0, max(0.0, lap_dist / track_len))
-                        if (
-                            lap_dist is not None
-                            and track_len is not None
-                            and track_len > 0.0
-                        )
-                        else 0.0
-                    )
-                    race_laps_remaining = max(
-                        0.0, (sess.total_laps - curr_lap + 1) - lap_frac
-                    )
-                fuel.fuel_remaining_laps = round(
-                    max(0.0, race_laps_remaining + raw_mfd), 4
-                )
-        else:
-            fuel.fuel_margin_laps = None
-            fuel.fuel_remaining_laps = max(0.0, raw_mfd)
-        frame.fuel = fuel
-
-    def overrides(self) -> list[Callable[[RawSnapshot, CanonicalFrame, set[str]], None]]:
-        return [self._flags_and_standings_override, self._fuel_override]
-
-    def override_channels(self) -> dict[str, tuple[str, ...]]:
-        return {
-            "flags": ("f1.session", "f1.car_status"),
-            "standings": ("f1.lap_data", "f1.participants", "f1.car_status"),
-            "fuel": ("f1.car_status",),
-        }
-
-    def native_override_fields(self) -> tuple[str, ...]:
-        return (
-            "flags.flag",
-            "flags.sector_flags",
-            "flags.marshal_zones",
-            "standings.player_car_index",
-            "standings.entries",
-            "fuel.fuel_remaining_laps",
-            "fuel.fuel_margin_laps",
-        )
+    def overrides(self) -> list[FrameOverride[F1Packets]]:
+        return [FlagsOverride(), StandingsOverride(), FuelOverride()]
 
     def extract_slot_timing(self, _channel: str, payload: bytes) -> SlotTiming | None:
         """Extract simulation timestamp and frame counters from an F1 packet header."""
@@ -888,31 +733,166 @@ class F125Spec:
             overall_frame_id=int(hdr.overall_frame_identifier),
         )
 
-    def build_decoder(self) -> FieldMapDecoder:
-        """Build a FieldMapDecoder configured for this F1 specification."""
-        return FieldMapDecoder(
+    def build_decoder(self) -> F1Decoder:
+        return F1Decoder(
+            packets=F1Packets(self),
             game_id=self.game_id,
             field_map=self.build_field_map(),
             event_decoder=self.decode_event,
             overrides=self.overrides(),
-            override_channels=self.override_channels(),
-            native_override_fields=self.native_override_fields(),
             clock=GameClock(self.extract_slot_timing),
         )
 
-    # ------------------------------------------------------------------
-    # Binary packet builders matching exact spec sizes
-    # ------------------------------------------------------------------
+
+class F1Decoder(FieldMapDecoder):
+    """FieldMapDecoder whose view is the shared F1Packets parse cache."""
+
+    def __init__(self, *, packets: F1Packets, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._packets = packets
+
+    def prepare(self, raw: RawSnapshot) -> tuple[RawSnapshot, F1Packets]:
+        return raw, self._packets
 
 
+# ---------------------------------------------------------------------- overrides
 
 
+def _zone_sector_flags(zones: list[tuple[float, FlagType]]) -> tuple[FlagType, FlagType, FlagType]:
+    """Per-sector flag: the last non-clear marshal zone flag in each third of the lap."""
+    sectors = [FlagType.NONE, FlagType.NONE, FlagType.NONE]
+    for start, flag in zones:
+        if flag != FlagType.NONE:
+            sectors[min(2, max(0, int(start * 3.0)))] = flag
+    return sectors[0], sectors[1], sectors[2]
 
 
+class FlagsOverride(FrameOverride[F1Packets]):
+    """Track flag from the player's FIA flag and the marshal zones; sector and zone flags."""
+
+    channels = frozenset({"f1.session", "f1.car_status"})
+    provides = ("flags.flag", "flags.sector_flags", "flags.marshal_zones")
+
+    def apply(self, view: F1Packets, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        flags = frame.flags or FlagsState()
+        zone_flags: list[FlagType] = []
+        formation_lap = False
+        sess = view.get(raw, "f1.session")
+        if sess is not None:
+            zones = sess["marshal_zones"]
+            # Formation lap, or the session's first packets before marshal zones exist (the
+            # formation status arrives ~1 s after the player's formation yellow).
+            formation_lap = sess.get("safety_car") == SafetyCarStatus.FORMATION or not zones
+            zone_flags = [flag for _start, flag in zones]
+            flags.sector_flags = _zone_sector_flags(zones)
+            flags.marshal_zones = [MarshalZone(start_frac=round(float(start), 4), flag=flag) for start, flag in zones]
+
+        car = view.player(raw, "f1.car_status")
+        fia_flag = _ZONE_FLAGS.get(int(car[16]), FlagType.NONE) if car is not None else FlagType.NONE
+        if formation_lap and fia_flag == FlagType.YELLOW:
+            # F1 shows the player a yellow for the whole formation lap (no overtaking).
+            # Hazard yellows still come through the marshal zones.
+            fia_flag = FlagType.NONE
+
+        if fia_flag != FlagType.NONE:
+            flags.flag = fia_flag
+        elif FlagType.YELLOW in zone_flags:
+            flags.flag = FlagType.YELLOW
+        # Zone blue is not player-specific; a player blue flag comes from m_vehicleFiaFlags.
+        elif FlagType.GREEN in zone_flags:
+            flags.flag = FlagType.GREEN
+        else:
+            flags.flag = FlagType.NONE
+        frame.flags = flags
 
 
+class StandingsOverride(FrameOverride[F1Packets]):
+    """Every classified car from lap data, with names and visual compounds."""
+
+    channels = frozenset({"f1.lap_data", "f1.participants", "f1.car_status"})
+    provides = ("standings.player_car_index", "standings.entries")
+
+    def apply(self, view: F1Packets, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        lap_parsed = view.get(raw, "f1.lap_data")
+        if lap_parsed is None:
+            return
+        participants = view.get(raw, "f1.participants")
+        names: dict[int, str] = participants["names"] if participants is not None else {}
+        status = view.get(raw, "f1.car_status")
+        compounds = {
+            idx: _VISUAL_COMPOUNDS.get(int(car[14]), f"compound_{car[14]}")
+            for idx, car in enumerate(status["cars"])
+        } if status is not None else {}
+
+        entries: list[DriverStanding] = []
+        for idx, car in enumerate(lap_parsed["cars"]):
+            pos = int(car[13])
+            result_status = int(car[26])
+            if pos <= 0 or result_status in (0, 1):
+                continue
+            raw_sec = int(car[17])
+            entries.append(
+                DriverStanding(
+                    car_index=idx,
+                    driver_name=names.get(idx) or f"Car {idx}",
+                    position=pos,
+                    current_lap=int(car[14]),
+                    lap_distance_m=float(car[10]),
+                    last_lap_ms=int(car[0]) or None,
+                    best_lap_ms=None,
+                    gap_to_leader_s=_combine_ms(car[8], car[9]) / 1000.0 if pos > 1 else 0.0,
+                    gap_to_car_ahead_s=_combine_ms(car[6], car[7]) / 1000.0 if pos > 1 else 0.0,
+                    in_pits=int(car[15]) > 0,
+                    tyre_compound=compounds.get(idx),
+                    pit_stops=int(car[16]),
+                    sector=(raw_sec + 1) if 0 <= raw_sec <= 2 else None,
+                )
+            )
+        entries.sort(key=lambda item: item.position)
+        frame.standings = StandingsState(player_car_index=lap_parsed["header"].player_car_index, entries=entries)
 
 
+class FuelOverride(FrameOverride[F1Packets]):
+    """Fuel margin from the MFD value (laps of fuel beyond the finish) and laps remaining."""
+
+    channels = frozenset({"f1.car_status", "f1.lap_data", "f1.session"})
+    provides = ("fuel.fuel_remaining_laps", "fuel.fuel_margin_laps")
+    freshness = {"fuel": ("f1.car_status",)}
+
+    def apply(self, view: F1Packets, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        car = view.player(raw, "f1.car_status")
+        if car is None:
+            return
+        raw_mfd = float(car[7])
+        if not (-20.0 <= raw_mfd <= 200.0):
+            return
+        sess = frame.session
+        if sess is None:
+            return
+
+        fuel = frame.fuel or FuelState()
+        if sess.session_type == SessionType.RACE and sess.total_laps is not None and sess.total_laps > 0:
+            fuel.fuel_margin_laps = raw_mfd
+            lap_car = view.player(raw, "f1.lap_data")
+            player_finished = lap_car is not None and int(lap_car[26]) >= 3
+            curr_lap = frame.own_car.current_lap if frame.own_car is not None else None
+            if curr_lap is not None:
+                if player_finished or curr_lap > sess.total_laps:
+                    race_laps_remaining = 0.0
+                else:
+                    lap_dist = frame.own_car.lap_distance_m if frame.own_car is not None else None
+                    track_len = sess.track_length_m
+                    lap_frac = (
+                        min(1.0, max(0.0, lap_dist / track_len))
+                        if lap_dist is not None and track_len is not None and track_len > 0.0
+                        else 0.0
+                    )
+                    race_laps_remaining = max(0.0, (sess.total_laps - curr_lap + 1) - lap_frac)
+                fuel.fuel_remaining_laps = round(max(0.0, race_laps_remaining + raw_mfd), 4)
+        else:
+            fuel.fuel_margin_laps = None
+            fuel.fuel_remaining_laps = max(0.0, raw_mfd)
+        frame.fuel = fuel
 
 
 F1_25_SPEC = F125Spec()

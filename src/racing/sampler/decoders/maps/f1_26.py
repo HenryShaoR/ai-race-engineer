@@ -7,7 +7,8 @@ from typing import Any, Callable
 
 from racing.common.canonical import CanonicalFrame, NativeCode, OwnCarState
 from racing.sampler.buffers.base import RawSnapshot
-from racing.sampler.decoders.maps.f1_25 import F125Spec
+from racing.sampler.decoders.maps.f1_25 import F1Packets, F125Spec
+from racing.sampler.decoders.overrides import FrameOverride
 
 PACKET_CAR_TELEMETRY_2 = 16
 
@@ -74,38 +75,37 @@ class F126Spec(F125Spec):
             return {}
         return super()._decode_event_details(code, details)
 
-    def _telemetry2_override(
-        self,
-        raw: RawSnapshot,
-        frame: CanonicalFrame,
-        changed_channels: set[str],
-    ) -> None:
-        if "f1.car_telemetry_2" not in raw.slots:
-            return
-        if not (changed_channels & {"f1.car_telemetry_2", "f1.car_status", "f1.car_telemetry"}):
-            return
-        parsed = self.parse_car_telemetry2_packet(raw.slots["f1.car_telemetry_2"].data)
-        car = self._player_car(parsed)
+    def parsers(self) -> dict[str, Callable[[bytes], Any]]:
+        return {**super().parsers(), "f1.car_telemetry_2": self.parse_car_telemetry2_packet}
+
+    def overrides(self) -> list[FrameOverride[F1Packets]]:
+        return [*super().overrides(), Telemetry2Override()]
+
+
+class Telemetry2Override(FrameOverride[F1Packets]):
+    """2026 regulations: Overtake Mode and active aero from the car telemetry 2 packet.
+
+    Under the 2025 rules (regulations_2026 false) the 2026-only fields are cleared and the
+    ``boost`` deploy mode is the old ``overtake``.
+    """
+
+    channels = frozenset({"f1.car_telemetry_2", "f1.car_status", "f1.car_telemetry"})
+    provides = ("own_car.overtake_available", "own_car.overtake_active", "own_car.regulations_2026")
+    freshness = {"own_car": ("f1.car_telemetry_2",)}
+
+    def apply(self, view: F1Packets, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        car = view.player(raw, "f1.car_telemetry_2")
         if car is None:
             return
-        telemetry2 = {
-            "active_aero_mode": int(car[0]),
-            "active_aero_available": bool(car[1]),
-            "active_aero_activation_distance": int(car[2]),
-            "overtake_available": bool(car[3]),
-            "overtake_active": bool(car[4]),
-            "overtake_activation_distance": int(car[5]),
-            "regulations_2026": bool(car[6]),
-            "driving_wrong_way": bool(car[7]),
-        }
+        aero_mode, aero_available, _aero_distance = int(car[0]), bool(car[1]), int(car[2])
+        overtake_available, overtake_active, regs_2026 = bool(car[3]), bool(car[4]), bool(car[6])
         own = frame.own_car or OwnCarState()
-        regs_2026 = telemetry2["regulations_2026"]
         own.regulations_2026 = regs_2026
         if regs_2026:
-            own.overtake_available = telemetry2["overtake_available"]
-            own.overtake_active = telemetry2["overtake_active"]
-            own.drs_allowed = telemetry2["overtake_available"] or telemetry2["active_aero_available"]
-            own.drs_active = telemetry2["overtake_active"] or (telemetry2["active_aero_mode"] == 1)
+            own.overtake_available = overtake_available
+            own.overtake_active = overtake_active
+            own.drs_allowed = overtake_available or aero_available
+            own.drs_active = overtake_active or aero_mode == 1
         else:
             own.overtake_available = None
             own.overtake_active = None
@@ -113,25 +113,6 @@ class F126Spec(F125Spec):
             if own.ers_deploy_mode == "boost":
                 own.ers_deploy_mode = "overtake"
         frame.own_car = own
-
-    def overrides(self) -> list[Callable[[RawSnapshot, CanonicalFrame, set[str]], None]]:
-        return [*super().overrides(), self._telemetry2_override]
-
-    def override_channels(self) -> dict[str, tuple[str, ...]]:
-        channels = super().override_channels()
-        channels["own_car"] = ("f1.car_telemetry_2",)
-        return channels
-
-    def native_override_fields(self) -> tuple[str, ...]:
-        return (
-            *super().native_override_fields(),
-            "own_car.overtake_available",
-            "own_car.overtake_active",
-            "own_car.regulations_2026",
-        )
-
-
-
 
 
 F1_26_SPEC = F126Spec()
