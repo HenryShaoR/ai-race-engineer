@@ -21,6 +21,7 @@ from racing.common.canonical import (
 )
 from racing.common.events.catalog import (
     EVENT_CATALOG,
+    EventType,
     get_preset_for_session,
     is_mandatory,
 )
@@ -177,15 +178,15 @@ class SubscriptionService:
         flags_snap = self._race_repo.current(DomainName.FLAGS, session_id=session.id)
         flags = flags_snap.state if flags_snap is not None else None
 
-        if event_type == "yellow_flag" and flags is not None:
+        if event_type == EventType.YELLOW_FLAG and flags is not None:
             if flags.flag in (FlagType.YELLOW, FlagType.DOUBLE_YELLOW) or any(
                 sf in (FlagType.YELLOW, FlagType.DOUBLE_YELLOW) for sf in flags.sector_flags
             ):
                 return True, f"Yellow flag currently active ({flags.flag.value})"
-        elif event_type == "red_flag" and flags is not None:
+        elif event_type == EventType.RED_FLAG and flags is not None:
             if flags.flag == FlagType.RED:
                 return True, "Red flag is currently active"
-        elif event_type == "green_flag" and flags is not None:
+        elif event_type == EventType.GREEN_FLAG and flags is not None:
             if flags.flag == FlagType.GREEN:
                 return True, "Green flag is currently active"
         elif event_type in _SIMPLE_FLAG_EVENTS and flags is not None:
@@ -194,7 +195,7 @@ class SubscriptionService:
         elif event_type == "race_finished":
             if (flags is not None and flags.flag == FlagType.CHEQUERED) or session.ended_at is not None:
                 return True, "Chequered flag / session finished is already active"
-        elif event_type == "safety_car" and flags is not None:
+        elif event_type == EventType.SAFETY_CAR and flags is not None:
             if flags.safety_car in (SafetyCarStatus.VIRTUAL, SafetyCarStatus.FULL):
                 return True, f"Safety car currently active ({flags.safety_car.value})"
         elif event_type == "low_fuel":
@@ -279,7 +280,7 @@ class SubscriptionService:
             own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
             if own_snap is not None and own_snap.state is not None and own_snap.state.drs_allowed is True:
                 return True, "DRS is currently enabled"
-        elif event_type in ("pit_entry", "pit_exit"):
+        elif event_type in (EventType.PIT_ENTRY, EventType.PIT_EXIT):
             own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
             if own_snap is not None and own_snap.state is not None and own_snap.state.in_pits is True:
                 return True, "Car is currently in the pit lane"

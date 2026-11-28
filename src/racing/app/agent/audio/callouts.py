@@ -12,22 +12,23 @@ import numpy as np
 
 from racing.app.agent.audio.player import AudioFrame
 from racing.common.canonical import EventRecord
+from racing.common.events.catalog import EventType
 
 logger = logging.getLogger("racing.app.agent.callouts")
 
 FIXED_CALLOUT_EVENT_TYPES: frozenset[str] = frozenset(
     {
-        "red_flag",
-        "yellow_flag",
-        "green_flag",
-        "safety_car",
-        "low_fuel",
-        "car_damage",
-        "telemetry_lost",
-        "blue_flag",
-        "last_lap",
-        "black_flag",
-        "orange_flag",
+        EventType.RED_FLAG,
+        EventType.YELLOW_FLAG,
+        EventType.GREEN_FLAG,
+        EventType.SAFETY_CAR,
+        EventType.LOW_FUEL,
+        EventType.CAR_DAMAGE,
+        EventType.TELEMETRY_LOST,
+        EventType.BLUE_FLAG,
+        EventType.LAST_LAP,
+        EventType.BLACK_FLAG,
+        EventType.ORANGE_FLAG,
     }
 )
 
@@ -54,7 +55,7 @@ VARIANT_CLIP_FALLBACKS: dict[str, str] = {
 
 def clip_key(event: EventRecord) -> str:
     """Clip name for an event: a variant such as ``race_start`` or the event type itself."""
-    if event.type == "green_flag" and event.payload.get("race_start"):
+    if event.type == EventType.GREEN_FLAG and event.payload.get("race_start"):
         return "race_start"
     return event.type
 
@@ -212,11 +213,11 @@ class CalloutLibrary:
 
     def describe_event(self, event: EventRecord) -> str:
         """Return a short radio phrase describing a fixed callout event."""
-        if event.type == "yellow_flag" and "sector" in event.payload:
+        if event.type == EventType.YELLOW_FLAG and "sector" in event.payload:
             return f"Yellow flag sector {event.payload['sector']}."
-        if event.type == "green_flag" and event.payload.get("race_start"):
+        if event.type == EventType.GREEN_FLAG and event.payload.get("race_start"):
             return DEFAULT_CALLOUT_PHRASES["race_start"]
-        if event.type == "green_flag" and event.payload.get("restart"):
+        if event.type == EventType.GREEN_FLAG and event.payload.get("restart"):
             return "Green flag, race restarted."
         return DEFAULT_CALLOUT_PHRASES.get(event.type, f"Event {event.type}.")
 

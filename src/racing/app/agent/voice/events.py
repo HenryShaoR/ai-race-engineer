@@ -10,6 +10,7 @@ from typing import Any
 from racing.app.agent.voice.base import Turn
 from racing.app.harness import Harness
 from racing.common.canonical import EventRecord
+from racing.common.events.catalog import EventType
 from racing.common.games import is_refueling_allowed
 from racing.common.laps import lap_completed_highlights
 
@@ -27,7 +28,7 @@ OPTIONAL_EVENT_PREFIXES = _OPTIONAL_EVENT_PREFIXES
 def is_track_limits_warning(event: EventRecord) -> bool:
     """A counted track-limits cut that is only a warning (LMU penalty points, AMS2 black-and-white)."""
     return (
-        event.type == "penalty_issued"
+        event.type == EventType.PENALTY_ISSUED
         and event.payload.get("category") == "warning"
         and "track_limits" in str(event.payload.get("infringement") or "")
     )
