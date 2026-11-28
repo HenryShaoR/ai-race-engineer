@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from typing import Any, Callable
@@ -11,6 +10,7 @@ from typing import Any, Callable
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.voice.base import Turn, VoiceBackend
 from racing.app.agent.voice.events import (
+    to_llm_json,
     build_race_context_snapshot,
     format_proactive_event_prompt,
     is_silent_optional_turn,
@@ -97,7 +97,7 @@ class TurnBasedBackend(VoiceBackend):
         if not self._pending_context:
             return None
         lines = [
-            f"- [{ev.type}] (lap={ev.lap}, critical={ev.critical}): {json.dumps(ev.payload, separators=(',', ':'))}"
+            f"- [{ev.type}] (lap={ev.lap}, critical={ev.critical}): {to_llm_json(ev.payload)}"
             for ev, _ in self._pending_context
         ]
         self._pending_context.clear()
@@ -149,7 +149,7 @@ class TurnBasedBackend(VoiceBackend):
         self._compaction_summary = (
             "[Compacted earlier conversation and refreshed race context — do not repeat unless asked]\n"
             f"Earlier turns: {digest_text}\n"
-            f"Live race snapshot: {json.dumps(snapshot, separators=(',', ':'))}"
+            f"Live race snapshot: {to_llm_json(snapshot)}"
         )
         self.compaction_count += 1
         logger.info(

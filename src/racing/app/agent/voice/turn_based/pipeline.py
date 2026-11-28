@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from typing import Any, AsyncIterator, Callable, Mapping, Sequence
@@ -18,7 +17,7 @@ from racing.app.agent.voice.base import (
     ToolCall,
     Turn,
 )
-from racing.app.agent.voice.events import is_silence_only_text
+from racing.app.agent.voice.events import is_silence_only_text, to_llm_json
 from racing.app.agent.voice.turn_based.sentence_chunker import SentenceChunker
 from racing.app.harness import Harness
 
@@ -261,7 +260,7 @@ class VoicePipeline:
                                 "role": "tool",
                                 "tool_call_id": tc.id,
                                 "name": tc.name,
-                                "content": json.dumps(res.to_dict(), separators=(",", ":")),
+                                "content": to_llm_json(res.to_dict()),
                             }
                         )
             finally:

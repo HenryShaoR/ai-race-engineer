@@ -8,6 +8,7 @@ import logging
 from typing import Any
 from urllib.parse import urlencode
 
+from racing.app.agent.voice.events import to_llm_json
 from racing.app.agent.voice.realtime.base import RealtimeBackend
 
 logger = logging.getLogger("racing.app.agent.voice.openai")
@@ -186,7 +187,7 @@ class OpenAIRealtimeBackend(RealtimeBackend):
                     "item": {
                         "type": "function_call_output",
                         "call_id": call_id,
-                        "output": json.dumps(result.to_dict()),
+                        "output": to_llm_json(result.to_dict()),
                     },
                 }
             )

@@ -5,7 +5,6 @@ from __future__ import annotations
 from abc import abstractmethod
 import asyncio
 from dataclasses import dataclass, field
-import json
 import logging
 import re
 import time
@@ -15,6 +14,7 @@ from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import Turn, VoiceBackend
 from racing.app.agent.voice.events import (
+    to_llm_json,
     build_race_context_snapshot,
     compact_pit_context,
     compact_race_finish_summary,
@@ -460,7 +460,7 @@ class RealtimeBackend(VoiceBackend):
         return (
             "Session reconnected cleanly. Silent race state context for continuity "
             "(do not speak until asked): "
-            + json.dumps(payload, separators=(",", ":"))
+            + to_llm_json(payload)
         )
 
     def _needs_reconnect(self) -> bool:

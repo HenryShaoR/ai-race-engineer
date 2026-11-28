@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Mapping
@@ -90,6 +91,10 @@ def _set_field_path(frame: CanonicalFrame, path: str, value: Any, game_id: str) 
 def _within_bounds(value: Any, spec: FieldSpec) -> bool:
     if not isinstance(value, (int, float)) or isinstance(value, bool):
         return True
+    # Games expose float sentinels (e.g. AC's sessionTimeLeft is +inf in untimed sessions);
+    # NaN/inf compare oddly against bounds and are not representable in strict JSON.
+    if isinstance(value, float) and not math.isfinite(value):
+        return False
     if spec.min_val is not None and value < spec.min_val:
         return False
     if spec.max_val is not None and value > spec.max_val:

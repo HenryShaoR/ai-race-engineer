@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Any
 
@@ -15,6 +16,22 @@ from racing.common.laps import lap_completed_highlights
 _SILENCE_MARKERS = frozenset({"", "silent", "silence", "no response", "none"})
 _TAG_RE = re.compile(r"<[^>]+>")
 _OPTIONAL_EVENT_PREFIXES = ("[event:lap_completed]", "[event:position_changed]")
+
+
+def _finite_or_none(value: Any) -> Any:
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _finite_or_none(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite_or_none(v) for v in value]
+    return value
+
+
+def to_llm_json(value: Any, **kwargs: Any) -> str:
+    """Serialize to strict JSON for LLM providers: NaN/inf become null instead of invalid tokens."""
+    kwargs.setdefault("separators", (",", ":"))
+    return json.dumps(_finite_or_none(value), allow_nan=False, **kwargs)
 
 
 def is_silence_only_text(text: str | None) -> bool:
@@ -172,11 +189,11 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
         "[PROACTIVE RADIO CALL — speak immediately to the driver over team radio "
         "in 1-2 short radio sentences]"
     )
-    ev_json = json.dumps(event.payload, separators=(",", ":"))
+    ev_json = to_llm_json(event.payload, separators=(",", ":"))
     if event.type == "race_finished":
         summary = compact_race_finish_summary(harness)
         summary_line = (
-            f" Summary: {json.dumps(summary, separators=(',', ':'))}"
+            f" Summary: {to_llm_json(summary, separators=(',', ':'))}"
             if summary
             else ""
         )
@@ -248,7 +265,7 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
     if event.type == "tyre_wear_warning":
         tyre_summary = compact_tyre_summary(harness)
         tyre_line = (
-            f" Tyres: {json.dumps(tyre_summary, separators=(',', ':'))}"
+            f" Tyres: {to_llm_json(tyre_summary, separators=(',', ':'))}"
             if tyre_summary
             else ""
         )
@@ -278,7 +295,7 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
             else None
         )
         fuel_line = (
-            f" Fuel: {json.dumps(fuel_summary, separators=(',', ':'))}"
+            f" Fuel: {to_llm_json(fuel_summary, separators=(',', ':'))}"
             if fuel_summary
             else ""
         )
@@ -306,7 +323,7 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
     if event.type == "pit_entry":
         pit_ctx = compact_pit_context(harness)
         context_line = (
-            f" Context: {json.dumps(pit_ctx, separators=(',', ':'))}"
+            f" Context: {to_llm_json(pit_ctx, separators=(',', ':'))}"
             if pit_ctx
             else ""
         )
@@ -319,7 +336,7 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
     if event.type == "pit_exit":
         pit_ctx = compact_pit_context(harness)
         context_line = (
-            f" Context: {json.dumps(pit_ctx, separators=(',', ':'))}"
+            f" Context: {to_llm_json(pit_ctx, separators=(',', ':'))}"
             if pit_ctx
             else ""
         )
@@ -397,7 +414,7 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
 
 def format_silent_event_text(event: EventRecord) -> str:
     """Format a silent background context update string for an event."""
-    text = f"Race event [{event.type}] (lap={event.lap}, critical={event.critical}): {json.dumps(event.payload)}"
+    text = f"Race event [{event.type}] (lap={event.lap}, critical={event.critical}): {to_llm_json(event.payload)}"
     return f"[Silent background update — do not announce or respond to this] {text}"
 
 
