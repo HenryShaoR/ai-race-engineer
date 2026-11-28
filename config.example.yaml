@@ -89,7 +89,7 @@ voice:
     # Providers: gemini | openai (see README.md for models & audio capabilities)
     llm:
       provider: gemini
-      model: gemini-3.8-flash-lite
+      model: gemini-3.8-flash
       accepts_audio: false
       emits_audio: false
       temperature: null

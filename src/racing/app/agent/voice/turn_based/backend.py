@@ -200,10 +200,17 @@ class TurnBasedBackend(VoiceBackend):
 
             self.history.append(completed)
             if not completed.cancelled and (completed.text_in or completed.text_out):
+                effective_text_in = completed.text_in
+                if (
+                    not effective_text_in
+                    and self.pipeline.llm.accepts_audio
+                    and completed.text_out
+                ):
+                    effective_text_in = "[driver audio message]"
                 user_hist = (
-                    f"{user_prefix}\n{completed.text_in}"
-                    if (user_prefix and completed.text_in)
-                    else (completed.text_in or user_prefix)
+                    f"{user_prefix}\n{effective_text_in}"
+                    if (user_prefix and effective_text_in)
+                    else (effective_text_in or user_prefix)
                 )
                 self._record_in_history(user_hist, completed.text_out)
             return completed

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+import time
+
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.voice.base import LLMClient, STT, TTS
 from racing.app.agent.voice.turn_based.backend import TurnBasedBackend
@@ -28,6 +31,8 @@ from racing.common.config import (
     TurnBasedTTSConfig,
     VoiceProvidersConfig,
 )
+
+logger = logging.getLogger("racing.app.agent.voice.turn_based.factory")
 
 
 def _build_stt(
@@ -70,12 +75,18 @@ def _build_llm(
     session_factory: SessionFactory | None = None,
 ) -> LLMClient:
     llm_cfg = config.voice.turn_based.llm
+    if llm_cfg.emits_audio:
+        raise ValueError(
+            "Level 3 audio-out concrete LLM clients are not yet implemented; "
+            "set voice.turn_based.llm.emits_audio to false"
+        )
     provider = llm_cfg.provider.strip().lower()
     creds = config.voice.providers.get(provider)
     if provider == "gemini":
         return GeminiLLMClient(
             api_key=creds.api_key,
             model=llm_cfg.model,
+            accepts_audio=llm_cfg.accepts_audio,
             temperature=llm_cfg.temperature,
             max_output_tokens=llm_cfg.max_output_tokens,
             base_url=creds.base_url,
@@ -83,9 +94,16 @@ def _build_llm(
             session_factory=session_factory,
         )
     if provider == "openai":
+        if llm_cfg.accepts_audio and "audio" not in llm_cfg.model.lower():
+            logger.warning(
+                "voice.turn_based.llm.accepts_audio=true with OpenAI model '%s'; "
+                "OpenAI chat audio input requires an audio-capable model such as 'gpt-audio-1.5'",
+                llm_cfg.model,
+            )
         return OpenAILLMClient(
             api_key=creds.api_key,
             model=llm_cfg.model,
+            accepts_audio=llm_cfg.accepts_audio,
             temperature=llm_cfg.temperature,
             max_output_tokens=llm_cfg.max_output_tokens,
             base_url=creds.base_url,
@@ -139,7 +157,15 @@ def build_turn_based_backend(
     """Instantiate TurnBasedBackend and its configured STT, LLM, and TTS providers."""
     tb_cfg = config.voice.turn_based
     providers = config.voice.providers
-    stt = _build_stt(tb_cfg.stt, providers, session_factory=session_factory)
+    if tb_cfg.llm.accepts_audio:
+        if tb_cfg.stt is not None:
+            logger.debug(
+                "Skipping primary STT (%s) because voice.turn_based.llm.accepts_audio is true",
+                tb_cfg.stt.provider,
+            )
+        stt = None
+    else:
+        stt = _build_stt(tb_cfg.stt, providers, session_factory=session_factory)
     history_stt = _build_stt(tb_cfg.history_stt, providers, session_factory=session_factory)
     llm = _build_llm(config, session_factory=session_factory)
     tts = _build_tts(tb_cfg.tts, providers, session_factory=session_factory)
@@ -159,5 +185,5 @@ def build_turn_based_backend(
         harness=harness,
         audio_io=audio_io,
         config=tb_cfg,
-        clock=getattr(harness, "_clock", None) or __import__("time").time,
+        clock=getattr(harness, "_clock", None) or time.time,
     )

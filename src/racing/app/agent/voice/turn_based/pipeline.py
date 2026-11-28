@@ -18,6 +18,7 @@ from racing.app.agent.voice.base import (
     ToolCall,
     Turn,
 )
+from racing.app.agent.voice.events import is_silence_only_text
 from racing.app.agent.voice.turn_based.sentence_chunker import SentenceChunker
 from racing.app.harness import Harness
 
@@ -36,6 +37,7 @@ class VoicePipeline:
         harness: Harness,
         *,
         history_stt: STT | None = None,
+        history_stt_timeout_s: float = 10.0,
         input_sample_rate_hz: int = 16000,
         max_tool_rounds: int = 6,
         clock: Callable[[], float] = time.monotonic,
@@ -51,6 +53,7 @@ class VoicePipeline:
         self.llm = llm
         self.tts = tts
         self.history_stt = history_stt
+        self._history_stt_timeout_s = max(0.05, float(history_stt_timeout_s))
         self._audio_io = audio_io
         self._harness = harness
         self._input_sample_rate_hz = int(input_sample_rate_hz)
@@ -70,6 +73,7 @@ class VoicePipeline:
         """Execute transcribe -> think (with tool loop) -> synthesize for a single Turn."""
         t0 = self._clock()
         history_stt_task: asyncio.Task[str] | None = None
+        history_stt_t0: float | None = None
 
         def _is_cancelled() -> bool:
             return cancel_event is not None and cancel_event.is_set()
@@ -105,6 +109,7 @@ class VoicePipeline:
                     )
                     return turn
             elif self.history_stt is not None:
+                history_stt_t0 = self._clock()
                 history_stt_task = asyncio.create_task(
                     self.history_stt.transcribe(
                         turn.audio_in,
@@ -164,6 +169,7 @@ class VoicePipeline:
 
         async def _run_think() -> None:
             nonlocal tool_ms, llm_first_token_ms, first_audio_ms
+            total_emitted_sentences = 0
             try:
                 for _round in range(self._max_tool_rounds):
                     if _is_cancelled():
@@ -171,6 +177,7 @@ class VoicePipeline:
                     chunker = SentenceChunker()
                     round_text_parts: list[str] = []
                     round_tool_calls: list[ToolCall] = []
+                    round_emitted_sentences = 0
 
                     async for chunk in self.llm.stream(working_messages, tools):
                         if _is_cancelled():
@@ -183,6 +190,8 @@ class VoicePipeline:
                                 text_out_parts.append(chunk.text)
                                 if use_tts and chunk_queue is not None:
                                     for sentence in chunker.push(chunk.text):
+                                        round_emitted_sentences += 1
+                                        total_emitted_sentences += 1
                                         await chunk_queue.put(sentence)
                         elif isinstance(chunk, AudioFrame):
                             if first_audio_ms is None:
@@ -199,7 +208,17 @@ class VoicePipeline:
                     if use_tts and chunk_queue is not None:
                         tail = chunker.flush()
                         if tail:
-                            await chunk_queue.put(tail)
+                            if round_emitted_sentences == 0 and is_silence_only_text(tail):
+                                logger.debug(
+                                    "Suppressing TTS for silence-only LLM output (%r)",
+                                    tail,
+                                )
+                                if not round_tool_calls and total_emitted_sentences == 0:
+                                    text_out_parts.clear()
+                            else:
+                                round_emitted_sentences += 1
+                                total_emitted_sentences += 1
+                                await chunk_queue.put(tail)
 
                     if not round_tool_calls:
                         break
@@ -317,9 +336,27 @@ class VoicePipeline:
                         pass
             else:
                 try:
-                    hist_tx = await history_stt_task
+                    hist_tx = await asyncio.wait_for(
+                        history_stt_task,
+                        timeout=self._history_stt_timeout_s,
+                    )
+                    if history_stt_t0 is not None:
+                        turn.latency_ms["history_stt_ms"] = round(
+                            max(0.0, (self._clock() - history_stt_t0) * 1000.0), 2
+                        )
                     if turn.text_in is None and hist_tx.strip():
                         turn.text_in = hist_tx.strip()
+                except asyncio.TimeoutError:
+                    if not history_stt_task.done():
+                        history_stt_task.cancel()
+                        try:
+                            await history_stt_task
+                        except (asyncio.CancelledError, Exception):
+                            pass
+                    logger.warning(
+                        "Optional history_stt timed out after %.2fs; continuing without transcript",
+                        self._history_stt_timeout_s,
+                    )
                 except Exception:
                     logger.warning("Optional history_stt failed", exc_info=True)
 

@@ -115,10 +115,15 @@ voice:
     model: gemini-3.8-live  # derives provider (gemini-* or gpt-realtime-*)
     voice: Orus
   turn_based:
+    # Level 1 (STT -> text LLM -> TTS)
     stt: { provider: gemini, model: gemini-3.5-transcribe }
     history_stt: null
     llm: { provider: gemini, model: gemini-3.8-flash-lite, accepts_audio: false, emits_audio: false }
     tts: { provider: gemini, model: gemini-3.8-flash-lite-tts, voice: Orus }
+    # Or Level 2 (Audio-in LLM -> TTS, skipping primary STT; optional history_stt for logs):
+    # stt: null
+    # history_stt: { provider: gemini, model: gemini-3.5-transcribe }
+    # llm: { provider: gemini, model: gemini-3.8-flash-lite, accepts_audio: true, emits_audio: false }
 ```
 
 ### Supported Realtime / Live Models (`voice.realtime.model`)

@@ -323,12 +323,20 @@ def _describe_voice_backend(cfg: Any, *, fake: bool) -> tuple[str, str]:
     strategy = str(cfg.voice.strategy).strip().lower()
     if strategy == "turn_based":
         tb = cfg.voice.turn_based
-        stt_desc = tb.stt.provider if tb.stt is not None else "none"
-        tts_desc = tb.tts.provider if tb.tts is not None else "none"
-        return (
-            "turn_based",
-            f"stt={stt_desc}, llm={tb.llm.provider}/{tb.llm.model}, tts={tts_desc}",
+        level = 3 if tb.llm.emits_audio else (2 if tb.llm.accepts_audio else 1)
+        stt_desc = (
+            "skipped(audio-in)"
+            if tb.llm.accepts_audio
+            else (tb.stt.provider if tb.stt is not None else "none")
         )
+        tts_desc = tb.tts.provider if tb.tts is not None else "none"
+        parts = [f"level={level}", f"stt={stt_desc}"]
+        if tb.history_stt is not None or level >= 2:
+            hist_desc = tb.history_stt.provider if tb.history_stt is not None else "none"
+            parts.append(f"history_stt={hist_desc}")
+        parts.append(f"llm={tb.llm.provider}/{tb.llm.model}")
+        parts.append(f"tts={tts_desc}")
+        return "turn_based", ", ".join(parts)
     return "realtime", f"{cfg.voice.realtime.provider}/{cfg.voice.realtime.model}"
 
 

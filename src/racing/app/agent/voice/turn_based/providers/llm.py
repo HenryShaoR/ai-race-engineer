@@ -1,7 +1,8 @@
-"""Concrete Level 1 streaming LLMClient providers (Gemini and OpenAI via aiohttp)."""
+"""Concrete Level 1 & Level 2 streaming LLMClient providers (Gemini and OpenAI via aiohttp)."""
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import re
@@ -13,6 +14,7 @@ from racing.app.agent.voice.turn_based.providers.http import (
     BaseAiohttpClient,
     SessionFactory,
     iter_sse_data,
+    pcm16_to_wav_bytes,
 )
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based.llm")
@@ -33,7 +35,7 @@ def _needs_reasoning_effort_none(model: str) -> bool:
 
 
 class GeminiLLMClient(BaseAiohttpClient, LLMClient):
-    """Streaming Gemini REST generateContent LLMClient (Level 1 text + tool calling)."""
+    """Streaming Gemini REST generateContent LLMClient (Level 1 text & Level 2 audio-in + tools)."""
 
     provider_schema: str = "gemini"
     accepts_audio: bool = False
@@ -44,6 +46,7 @@ class GeminiLLMClient(BaseAiohttpClient, LLMClient):
         *,
         api_key: str | None,
         model: str = "gemini-2.5-flash",
+        accepts_audio: bool = False,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
         base_url: str | None = None,
@@ -54,6 +57,7 @@ class GeminiLLMClient(BaseAiohttpClient, LLMClient):
         super().__init__(session_factory=session_factory, timeout_s=timeout_s)
         self.api_key = api_key
         self.model = model
+        self.accepts_audio = bool(accepts_audio)
         self.temperature = temperature
         self.max_output_tokens = max_output_tokens
         self.base_url = (base_url or DEFAULT_GEMINI_BASE_URL).rstrip("/")
@@ -82,7 +86,22 @@ class GeminiLLMClient(BaseAiohttpClient, LLMClient):
                 continue
 
             if role == "user":
-                contents.append({"role": "user", "parts": [{"text": content}]})
+                audio_in = msg.get("audio_in")
+                if isinstance(audio_in, (bytes, bytearray)) and audio_in:
+                    sample_rate_hz = int(msg.get("sample_rate_hz") or 16000)
+                    wav_bytes = pcm16_to_wav_bytes(
+                        bytes(audio_in), sample_rate_hz=sample_rate_hz
+                    )
+                    b64_wav = base64.b64encode(wav_bytes).decode("ascii")
+                    user_parts: list[dict[str, Any]] = []
+                    if content.strip():
+                        user_parts.append({"text": content})
+                    user_parts.append(
+                        {"inlineData": {"mimeType": "audio/wav", "data": b64_wav}}
+                    )
+                    contents.append({"role": "user", "parts": user_parts})
+                else:
+                    contents.append({"role": "user", "parts": [{"text": content}]})
                 continue
 
             if role == "assistant":
@@ -203,7 +222,7 @@ class GeminiLLMClient(BaseAiohttpClient, LLMClient):
 
 
 class OpenAILLMClient(BaseAiohttpClient, LLMClient):
-    """Streaming OpenAI Chat Completions LLMClient (Level 1 text + tool calling)."""
+    """Streaming OpenAI Chat Completions LLMClient (Level 1 text & Level 2 audio-in + tools)."""
 
     provider_schema: str = "openai"
     accepts_audio: bool = False
@@ -214,6 +233,7 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
         *,
         api_key: str | None,
         model: str = "gpt-4o-mini",
+        accepts_audio: bool = False,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
         base_url: str | None = None,
@@ -224,6 +244,7 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
         super().__init__(session_factory=session_factory, timeout_s=timeout_s)
         self.api_key = api_key
         self.model = model
+        self.accepts_audio = bool(accepts_audio)
         self.temperature = temperature
         self.max_output_tokens = max_output_tokens
         self.base_url = (base_url or DEFAULT_OPENAI_BASE_URL).rstrip("/")
@@ -238,8 +259,29 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
         converted: list[dict[str, Any]] = []
         for msg in messages:
             role = str(msg.get("role", "user")).lower()
-            if role in {"system", "user"}:
+            if role == "system":
                 converted.append({"role": role, "content": str(msg.get("content") or "")})
+            elif role == "user":
+                audio_in = msg.get("audio_in")
+                content_text = str(msg.get("content") or "")
+                if isinstance(audio_in, (bytes, bytearray)) and audio_in:
+                    sample_rate_hz = int(msg.get("sample_rate_hz") or 16000)
+                    wav_bytes = pcm16_to_wav_bytes(
+                        bytes(audio_in), sample_rate_hz=sample_rate_hz
+                    )
+                    b64_wav = base64.b64encode(wav_bytes).decode("ascii")
+                    content_parts: list[dict[str, Any]] = []
+                    if content_text.strip():
+                        content_parts.append({"type": "text", "text": content_text})
+                    content_parts.append(
+                        {
+                            "type": "input_audio",
+                            "input_audio": {"data": b64_wav, "format": "wav"},
+                        }
+                    )
+                    converted.append({"role": "user", "content": content_parts})
+                else:
+                    converted.append({"role": "user", "content": content_text})
             elif role == "assistant":
                 entry: dict[str, Any] = {
                     "role": "assistant",
@@ -283,6 +325,8 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
             "messages": self._convert_messages(messages),
             "stream": True,
         }
+        if self.accepts_audio and not self.emits_audio:
+            payload["modalities"] = ["text"]
         if tools:
             payload["tools"] = [dict(t) for t in tools]
             if self._force_reasoning_effort_none:
