@@ -230,3 +230,8 @@ select.fastest { color: var(--series-4); font-weight: 600; }
 /* Options inherit the select's colour: only the fastest lap's own option stays purple. */
 select option { color: var(--text); background: var(--panel); font-weight: 400; }
 select option.fastest { color: var(--series-4); font-weight: 600; }
+.pit-line { margin: 8px 0 0; text-align: center; }
+.sectors { width: 100%; border-collapse: collapse; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.sectors th { color: var(--muted); font-weight: 500; font-size: 12px; text-align: left; padding: 3px 6px 3px 0; }
+.sectors td { font-size: 15px; font-weight: 600; padding: 3px 6px; }
+.sectors td.running { color: var(--accent); }

@@ -6,10 +6,11 @@ import { SessionTable } from "../components/SessionTable";
 import { TimeSeries, type SeriesSpec } from "../components/TimeSeries";
 import { TrackMap } from "../components/TrackMap";
 import { Badge, Card, Empty, Stat } from "../components/ui";
-import { api } from "../lib/api";
+import { api, useApi } from "../lib/api";
 import { clock, DASH, dateTime, label, lapTime, num } from "../lib/format";
 import { useGameNames } from "../lib/games";
-import type { FlagType, SessionSummary, TyreCorner } from "../lib/types";
+import { lapSectors, liveSectors } from "../lib/sectors";
+import type { FlagType, Lap, PitEstimate, SessionSummary, TyreCorner } from "../lib/types";
 import { isSessionLive, useLive } from "../stores/live";
 import { HISTORY_S, speedRpm } from "../stores/telemetry";
 
@@ -106,6 +107,36 @@ function DriveCard() {
   );
 }
 
+function secs(ms: number | null): string {
+  return ms === null ? DASH : (ms / 1000).toFixed(ms < 60000 ? 3 : 1);
+}
+
+/** This lap's sectors (the one being driven counts up) and the last completed lap's. */
+function Sectors() {
+  const car = useLive((s) => s.domains.own_car);
+  const sid = useLive((s) => s.session?.id);
+  // Refetch when a lap completes (the last lap time changes): the sampler has stored its sectors by then.
+  const laps = useApi<{ items: Lap[] }>(sid ? `/api/sessions/${sid}/laps?after=${car?.last_lap_time_ms ?? 0}` : null);
+  const last = laps.data?.items.at(-1);
+  const live = liveSectors(car);
+  const done = lapSectors(last);
+  return (
+    <table className="sectors">
+      <thead><tr><th /><th>S1</th><th>S2</th><th>S3</th></tr></thead>
+      <tbody>
+        <tr>
+          <th>This lap</th>
+          {live.map((s, i) => <td key={i} className={s.running ? "running" : ""}>{secs(s.ms)}</td>)}
+        </tr>
+        <tr>
+          <th>Last lap{last ? ` (L${last.lap_number})` : ""}</th>
+          {done.map((ms, i) => <td key={i}>{secs(ms)}</td>)}
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
 function LapCard() {
   const car = useLive((s) => s.domains.own_car);
   return (
@@ -116,8 +147,8 @@ function LapCard() {
         <Stat label="Current" value={lapTime(car?.current_lap_time_ms)} tone={car?.current_lap_invalid ? "bad" : undefined} />
         <Stat label="Last" value={lapTime(car?.last_lap_time_ms)} />
         <Stat label="Best" value={lapTime(car?.best_lap_time_ms)} tone="good" />
-        <Stat label="S1 / S2" value={`${lapTime(car?.sector1_time_ms)} / ${lapTime(car?.sector2_time_ms)}`} />
       </div>
+      <Sectors />
       {car?.current_lap_invalid ? <p className="warn-text">Current lap invalid</p> : null}
     </Card>
   );
@@ -183,13 +214,55 @@ function ConditionsCard() {
   );
 }
 
+const PIT_ESTIMATE_EVERY_MS = 3000;
+
+/** The engineer's pit rejoin estimate, refreshed every few seconds while a session is live. */
+function usePitEstimate(live: boolean): PitEstimate | null {
+  const [estimate, setEstimate] = useState<PitEstimate | null>(null);
+  useEffect(() => {
+    if (!live) {
+      setEstimate(null);
+      return;
+    }
+    let alive = true;
+    const load = () => api.get<{ available: boolean; data: PitEstimate | null }>("/api/live/pit-estimate")
+      .then((r) => { if (alive) setEstimate(r.available ? r.data : null); })
+      .catch(() => { if (alive) setEstimate(null); });
+    load();
+    const timer = setInterval(load, PIT_ESTIMATE_EVERY_MS);
+    return () => { alive = false; clearInterval(timer); };
+  }, [live]);
+  return estimate;
+}
+
+function PitLine({ estimate }: { estimate: PitEstimate }) {
+  const ahead = estimate.car_ahead;
+  const behind = estimate.car_behind;
+  const name = (c: NonNullable<PitEstimate["car_ahead"]>) => c.driver_name ?? `Car ${c.car_index}`;
+  return (
+    <p className="small pit-line" title={`Pit lane ${estimate.breakdown.pit_lane_loss_s} s (${estimate.breakdown.pit_lane_loss_source}), `
+      + `in the box ${estimate.breakdown.stationary_s} s (${estimate.breakdown.stationary_source})`
+      + (estimate.breakdown.penalties_s ? `, penalties ${estimate.breakdown.penalties_s} s` : "")}>
+      <strong>Pit now → P{estimate.estimated_position}</strong>
+      <span className="muted"> · loses {estimate.total_time_lost_s.toFixed(0)} s</span>
+      {ahead ? <span className="muted"> · {ahead.gap_s.toFixed(1)} s behind {name(ahead)}</span> : null}
+      {behind ? <span className="muted"> · {behind.gap_s.toFixed(1)} s ahead of {name(behind)}</span> : null}
+    </p>
+  );
+}
+
 function TrackMapCard() {
+  const live = useIsLive();
   const standings = useLive((s) => s.domains.standings);
   const trackLength = useLive((s) => s.domains.session?.track_length_m);
   const zones = useLive((s) => s.domains.flags?.marshal_zones);
+  const estimate = usePitEstimate(live);
+  const ghost = estimate?.rejoin_lap_distance_m != null
+    ? { distanceM: estimate.rejoin_lap_distance_m, label: `P${estimate.estimated_position}` } : null;
   return (
     <Card title="Track map" extra={<span className="muted small">schematic</span>}>
-      <TrackMap standings={standings} trackLengthM={trackLength} zones={zones} />
+      <TrackMap standings={standings} trackLengthM={trackLength} zones={zones} ghost={ghost} />
+      {estimate ? <PitLine estimate={estimate} /> : null}
     </Card>
   );
 }
