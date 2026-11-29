@@ -28,44 +28,53 @@ def pcm16_to_wav_bytes(
     return buf.getvalue()
 
 
-async def iter_sse_data(content: Any) -> AsyncIterator[str]:  # noqa: C901
+async def _iter_text(content: Any) -> AsyncIterator[str]:
+    """The response body as text chunks with ``\r\n`` normalised to ``\n``."""
+    chunks = content.iter_any() if hasattr(content, "iter_any") else content
+    async for raw_chunk in chunks:
+        text = raw_chunk if isinstance(raw_chunk, str) else bytes(raw_chunk).decode("utf-8", errors="replace")
+        yield text.replace("\r\n", "\n")
+
+
+class _SseEvent:
+    """The ``data:`` lines of the event being read; a blank line ends it."""
+
+    def __init__(self) -> None:
+        self.data_lines: list[str] = []
+
+    def feed(self, line: str) -> str | None:
+        """Take one line; returns the event's data when the line ends a non-empty event."""
+        if line == "":
+            return self.take()
+        if line.startswith("data:"):
+            self.data_lines.append(line[5:].lstrip())
+        return None  # comments (":") and other fields are ignored
+
+    def take(self) -> str | None:
+        if not self.data_lines:
+            return None
+        data = "\n".join(self.data_lines)
+        self.data_lines.clear()
+        return data
+
+
+async def iter_sse_data(content: Any) -> AsyncIterator[str]:
     """Yield decoded SSE `data:` payload strings from an aiohttp streaming response body."""
     buf = ""
-    data_lines: list[str] = []
-
-    async def _iter_chunks() -> AsyncIterator[bytes]:
-        if hasattr(content, "iter_any"):
-            async for chunk in content.iter_any():
-                yield chunk
-        else:
-            async for chunk in content:
-                yield chunk
-
-    async for raw_chunk in _iter_chunks():
-        if isinstance(raw_chunk, str):
-            text_chunk = raw_chunk
-        else:
-            text_chunk = bytes(raw_chunk).decode("utf-8", errors="replace")
-        buf += text_chunk.replace("\r\n", "\n")
-
+    event = _SseEvent()
+    async for text in _iter_text(content):
+        buf += text
         while "\n" in buf:
             line, buf = buf.split("\n", 1)
-            if line == "":
-                if data_lines:
-                    yield "\n".join(data_lines)
-                    data_lines.clear()
-                continue
-            if line.startswith(":"):
-                continue
-            if line.startswith("data:"):
-                data_lines.append(line[5:].lstrip())
-
-    if buf:
-        for line in buf.split("\n"):
-            if line.startswith("data:"):
-                data_lines.append(line[5:].lstrip())
-    if data_lines:
-        yield "\n".join(data_lines)
+            data = event.feed(line)
+            if data is not None:
+                yield data
+    for line in buf.split("\n") if buf else ():
+        if line.startswith("data:"):
+            event.feed(line)
+    data = event.take()
+    if data is not None:
+        yield data
 
 
 class BaseAiohttpClient:
