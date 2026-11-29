@@ -27,6 +27,7 @@ from racing.app.agent.voice import (
     build_realtime_backend,
     synthesize_tone_pcm,
 )
+from racing.app.agent.voice.base import TurnSource
 from racing.app.harness import LocalHarness
 from racing.app.harness.records import EventRecord
 from racing.common.canonical import Provenance
@@ -816,6 +817,14 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("Chequered flag!", sent_prompt)
                     self.assertIn('"finishing_position":2', sent_prompt)
                     self.assertIn("Silverstone", sent_prompt)
+
+                    # A typed message goes up as the user's own words and is answered like speech.
+                    typed = await backend.text_turn("Where did we finish?")
+                    self.assertEqual(typed.source, TurnSource.TEXT)
+                    self.assertEqual(typed.text_in, "Where did we finish?")
+                    self.assertIn("P2", typed.text_out or "")
+                    last = [m["clientContent"] for m in transports[0].sent if "clientContent" in m][-1]
+                    self.assertEqual(last["turns"][0]["parts"][0]["text"], "Where did we finish?")
 
 
 class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):

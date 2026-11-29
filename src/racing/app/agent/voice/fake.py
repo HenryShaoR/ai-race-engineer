@@ -19,6 +19,7 @@ from racing.app.agent.voice.base import (
     StreamChunk,
     TextDelta,
     Turn,
+    TurnSource,
     VoiceBackend,
 )
 from racing.app.agent.voice.events import event_turn
@@ -253,6 +254,12 @@ class FakeVoiceBackend(VoiceBackend):
         )
         self.history.append(turn)
         self._cancel_evt = None
+        return turn
+
+    async def text_turn(self, text: str) -> Turn:
+        self._cancelled = False
+        turn = Turn(source=TurnSource.TEXT, text_in=text, text_out=f"Copy '{text}'.")
+        self.history.append(turn)
         return turn
 
     async def event_turn(self, event: EventRecord, *, respond: bool) -> Turn | None:

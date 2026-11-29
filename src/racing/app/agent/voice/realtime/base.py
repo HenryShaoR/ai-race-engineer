@@ -407,6 +407,17 @@ class RealtimeBackend(VoiceBackend):
 
             return await turn_future
 
+    async def text_turn(self, text: str) -> Turn:
+        """Send a typed driver message as a user message and await the spoken answer."""
+        if not self._started:
+            raise RuntimeError("RealtimeBackend must be started before text_turn")
+        async with self._turn_lock:
+            await self._maybe_resync()
+            turn_future = self.turns.begin(accepting=True, source=TurnSource.TEXT)
+            self.turns.active.text_in_parts.append(text)
+            await self._inject_context_text(text, respond=True)
+            return await turn_future
+
     def _format_proactive_event_prompt(self, event: EventRecord) -> str:
         return format_proactive_event_prompt(event, self._harness)
 

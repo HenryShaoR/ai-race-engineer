@@ -8,7 +8,7 @@ import time
 from typing import Any, Callable
 
 from racing.app.agent.audio.io import AudioIO
-from racing.app.agent.voice.base import Turn, VoiceBackend
+from racing.app.agent.voice.base import Turn, TurnSource, VoiceBackend
 from racing.app.agent.voice.events import (
     build_race_context_snapshot,
     event_turn,
@@ -195,13 +195,19 @@ class TurnBasedBackend(VoiceBackend):
             self._compact_history()
 
     async def driver_turn(self, audio_clip: bytes) -> Turn:
+        return await self._driver_turn(Turn(audio_in=bytes(audio_clip)))
+
+    async def text_turn(self, text: str) -> Turn:
+        # With text_in already set, the pipeline skips speech-to-text.
+        return await self._driver_turn(Turn(source=TurnSource.TEXT, text_in=text))
+
+    async def _driver_turn(self, turn: Turn) -> Turn:
         if not self._started:
             raise RuntimeError("TurnBasedBackend must be started before driver_turn")
         async with self._turn_lock:
             now_s = float(self._clock())
             user_prefix = self._drain_pending_context_prefix(now_s)
             messages = self._build_messages()
-            turn = Turn(audio_in=bytes(audio_clip))
             cancel_evt = asyncio.Event()
             self._active_cancel_event = cancel_evt
             task = asyncio.create_task(

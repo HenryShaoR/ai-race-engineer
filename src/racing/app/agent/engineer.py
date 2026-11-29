@@ -11,6 +11,7 @@ from racing.app.agent.audio.callouts import CalloutLibrary
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.audio.ptt import PushToTalk
+from racing.app.agent.commands import CommandDispatcher
 from racing.app.agent.policy import EventAction, EventDecision, EventPolicy
 from racing.app.agent.prompt import build_system_prompt
 from racing.app.agent.scheduler import TurnScheduler
@@ -27,6 +28,7 @@ def _collect_outcome(fut: asyncio.Future[object]) -> None:
 
 
 STATUS_EVERY_S = 0.25
+COMMANDS_EVERY_S = 0.1
 
 
 def _rounded(value: float | None) -> float | None:
@@ -72,6 +74,7 @@ class RaceEngineerAgent:
         resolved_clock: Callable[[], float] = clock or harness.now
         self._clock = resolved_clock
         self.policy = policy or EventPolicy(clock=resolved_clock)
+        self.commands = CommandDispatcher(self)
         if scheduler is not None:
             self.scheduler = scheduler
             if self.scheduler.on_turn_complete is None:
@@ -95,6 +98,8 @@ class RaceEngineerAgent:
             return "fixed_callout", "callout", None
         if turn.source is TurnSource.EVENT:
             kind = "proactive_event"
+        elif turn.source is TurnSource.TEXT:
+            kind = "driver_text"
         elif self.ptt is not None and self.ptt.is_always_on:
             kind = "always_on"
         else:
@@ -402,7 +407,7 @@ class RaceEngineerAgent:
                 ptt_started_here = True
 
         deadline = (loop.time() + duration_s) if duration_s is not None else None
-        status_due = loop.time()
+        status_due = commands_due = loop.time()
         logger.info(
             "RaceEngineerAgent loop started (poll_interval=%.3fs, duration=%s, ptt=%s)",
             poll_interval_s,
@@ -459,6 +464,10 @@ class RaceEngineerAgent:
                     and self.scheduler.queued_count == 0
                 ):
                     await self.backend.maybe_resync()
+
+                if loop.time() >= commands_due:
+                    commands_due = loop.time() + COMMANDS_EVERY_S
+                    await self.commands.poll()
 
                 if loop.time() >= status_due:
                     status_due = loop.time() + STATUS_EVERY_S

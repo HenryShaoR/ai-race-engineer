@@ -37,6 +37,7 @@ class TurnSource(StrEnum):
     DRIVER = "driver"  # push-to-talk or always-on speech
     CALLOUT = "callout"  # a fixed pre-recorded callout
     EVENT = "event"  # a proactive event the model speaks about
+    TEXT = "text"  # a message the driver typed (the GUI's text chat)
 
 
 @dataclass
@@ -99,6 +100,10 @@ class VoiceBackend(ABC):
     @abstractmethod
     async def event_turn(self, event: EventRecord, *, respond: bool) -> Turn | None:
         """Inject a telemetry event silently (respond=False) or request a spoken response."""
+
+    async def text_turn(self, text: str) -> Turn:
+        """Answer a typed driver message, out loud like a spoken one."""
+        raise NotImplementedError(f"{type(self).__name__} does not take typed messages")
 
     @abstractmethod
     async def cancel(self) -> None:
