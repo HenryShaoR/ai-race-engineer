@@ -8,7 +8,6 @@ A result that does not load as ``AppConfig`` is never written.
 from __future__ import annotations
 
 import os
-import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -119,8 +118,6 @@ def update_config(
 def _write_atomically(path: Path, data: Any, rt: Any | None, *, newline: str) -> None:
     """Write via a temp file and rename (a crash never leaves half a file), keeping the line endings."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        shutil.copy2(path, path.with_name(path.name + ".bak"))
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline=newline) as handle:

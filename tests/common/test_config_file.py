@@ -88,9 +88,9 @@ def test_a_dry_run_validates_without_writing(cfg: Path) -> None:
     assert cfg.read_bytes() == before and not cfg.with_name("config.yaml.bak").exists()
 
 
-def test_the_previous_file_is_kept_as_a_backup(cfg: Path) -> None:
-    update_config(cfg, {"log_level": "DEBUG"})
-    assert cfg.with_name("config.yaml.bak").read_text(encoding="utf-8") == ORIGINAL
+def test_saving_leaves_no_backup_copy(cfg: Path) -> None:
+    update_config(cfg, {"log_level": "DEBUG"})  # a copy would duplicate the API keys on disk
+    assert [p.name for p in cfg.parent.iterdir()] == ["config.yaml"]
 
 
 def test_a_missing_file_is_created(tmp_path: Path) -> None:
