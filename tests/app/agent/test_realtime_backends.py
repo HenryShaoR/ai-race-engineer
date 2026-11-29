@@ -213,7 +213,6 @@ class RealtimeConfigTests(unittest.TestCase):
             tmp_path = Path(tmp)
             for gem_model in (
                 "gemini-3.8-live",
-                "gemini-2.5-flash-native-audio-preview-12-2025",
                 "gemini-3.1-flash-live-preview",
             ):
                 gem_path = tmp_path / f"{gem_model}.yaml"
@@ -226,10 +225,10 @@ class RealtimeConfigTests(unittest.TestCase):
                 self.assertEqual(loaded_g.voice.realtime.provider, "gemini")
 
             for oai_model in (
-                "gpt-realtime-2.1-mini",
                 "gpt-realtime-2.1",
-                "gpt-realtime",
-                "gpt-realtime-mini",
+                "gpt-realtime-2.1-mini",
+                "gpt-realtime-2",
+                "gpt-realtime-1.5",
             ):
                 oai_path = tmp_path / f"{oai_model}.yaml"
                 oai_path.write_text(
@@ -886,7 +885,7 @@ class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
             with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
                 backend = OpenAIRealtimeBackend(
                     RealtimeConfig(
-                        model="gpt-realtime",
+                        model="gpt-realtime-2.1",
                         voice="alloy",
                         session_max_age_s=100.0,
                     ),
@@ -904,7 +903,7 @@ class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
                     sess_update = transports[0].sent[0]["session"]
                     assert isinstance(sess_update, dict)
                     self.assertEqual(sess_update["type"], "realtime")
-                    self.assertEqual(sess_update["model"], "gpt-realtime")
+                    self.assertEqual(sess_update["model"], "gpt-realtime-2.1")
                     self.assertEqual(sess_update["output_modalities"], ["audio"])
                     self.assertEqual(sess_update["audio"]["input"]["format"]["rate"], 24000)
                     self.assertIsNone(sess_update["audio"]["input"]["turn_detection"])
@@ -977,7 +976,7 @@ class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
 
             with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
                 backend = OpenAIRealtimeBackend(
-                    RealtimeConfig(model="gpt-realtime"),
+                    RealtimeConfig(model="gpt-realtime-2.1"),
                     harness,
                     audio_io,
                     api_key="sk-test",

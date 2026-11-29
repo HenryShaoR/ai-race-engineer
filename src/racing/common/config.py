@@ -24,16 +24,15 @@ VALID_REALTIME_MODELS_BY_PROVIDER: dict[str, frozenset[str]] = {
     "gemini": frozenset(
         {
             "gemini-3.8-live",
-            "gemini-2.5-flash-native-audio-preview-12-2025",
             "gemini-3.1-flash-live-preview",
         }
     ),
     "openai": frozenset(
         {
-            "gpt-realtime-2.1-mini",
             "gpt-realtime-2.1",
-            "gpt-realtime",
-            "gpt-realtime-mini",
+            "gpt-realtime-2.1-mini",
+            "gpt-realtime-2",
+            "gpt-realtime-1.5",
         }
     ),
 }

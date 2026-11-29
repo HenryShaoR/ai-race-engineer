@@ -15,7 +15,7 @@ const VOICE = section({
   strategy: { type: "str", nullable: false, choices: ["realtime", "turn_based"] },
   providers: section({ gemini: section({ api_key: str({ secret: true }) }) }),
   push_to_talk: section({ source: { type: "str", nullable: true, choices: ["both", "keyboard", "none", "wheel"] } }),
-  realtime: section({ model: str({ choices: ["gemini-3.8-live", "gpt-realtime"] }), voice: str(),
+  realtime: section({ model: str({ choices: ["gemini-3.8-live", "gpt-realtime-2.1"] }), voice: str(),
                       session_max_age_s: { type: "float", nullable: false }, endpoint: str() }),
   turn_based: section({
     stt: stage(["gemini", "local_whisper", "openai"]), history_stt: stage(["gemini"]),
@@ -30,7 +30,7 @@ const VOICE = section({
 const CATALOG = {
   provider_names: { gemini: "Google Gemini", openai: "OpenAI", local_whisper: "Local Whisper", piper: "Piper" },
   voices: { gemini: ["Orus", "Kore"], openai: ["cedar"] },
-  realtime_models: { gemini: ["gemini-3.8-live"], openai: ["gpt-realtime"] },
+  realtime_models: { gemini: ["gemini-3.8-live"], openai: ["gpt-realtime-2.1"] },
   stt_models: { gemini: ["gemini-3.5-transcribe"], local_whisper: ["tiny"], openai: [] },
   llm_models: { gemini: [{ model: "gemini-3.8-flash", accepts_audio: true, emits_audio: false }], openai: [] },
   tts_models: { gemini: ["gemini-3.8-flash-lite-tts"], openai: [], piper: [] },
