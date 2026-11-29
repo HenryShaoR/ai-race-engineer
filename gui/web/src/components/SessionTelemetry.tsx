@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { useApi } from "../lib/api";
 import { type CompareSpec, compareLaps } from "../lib/compare";
 import { lapTime } from "../lib/format";
-import { overlayByDistance, presentKinds, statusBands } from "../lib/traces";
+import { distanceAxis, overlayByDistance, pick, presentKinds, statusBands } from "../lib/traces";
 import type { Lap, SampleColumns } from "../lib/types";
 import { Chart, type Band, type ChartSeries } from "./Chart";
 
@@ -104,11 +104,25 @@ const tracesUrl = (sid: number, lap: number | null) => query(`/api/sessions/${si
 const samplesUrl = (sid: number, fields: string[], lap: number | null) =>
   query(`/api/sessions/${sid}/samples`, { fields: fields.join(","), lap, max_points: 3000 });
 
-function seriesOf(preset: Preset, cols: SampleColumns): ChartSeries[] {
-  return preset.series.map((s) => ({
-    label: s.label, color: s.color, digits: s.digits, scale: s.scale, stepped: s.stepped,
-    values: (cols.fields[s.field] ?? []).map((v) => (v === null ? null : s.map ? s.map(v) : v)),
-  }));
+function seriesOf(preset: Preset, cols: SampleColumns, rows?: number[]): ChartSeries[] {
+  return preset.series.map((s) => {
+    const raw = cols.fields[s.field] ?? [];
+    const ordered = rows ? pick(raw, rows) : raw;
+    return {
+      label: s.label, color: s.color, digits: s.digits, scale: s.scale, stepped: s.stepped,
+      values: ordered.map((v) => (v === null ? null : s.map ? s.map(v) : v)),
+    };
+  });
+}
+
+/** The chart's x axis: distance (into the lap, or in km into the session) when the track length is
+ *  known, else time. ``rows`` orders the columns along it. */
+function xAxis(cols: SampleColumns, trackLengthM: number | null, lap: number | null) {
+  if (!trackLengthM) return { x: cols.recorded_at, rows: undefined, time: true, label: undefined };
+  const axis = distanceAxis(cols, trackLengthM, lap === null);
+  return lap === null
+    ? { x: axis.x.map((m) => m / 1000), rows: axis.rows, time: false, label: "Distance into the session (km)" }
+    : { x: axis.x, rows: axis.rows, time: false, label: "Distance into the lap (m)" };
 }
 
 function BandLegend({ status, note }: { status: (number | null)[]; note?: string }) {
@@ -140,21 +154,28 @@ export function LapSelect({ laps, value, fastest, onChange, wholeSession }: {
   );
 }
 
-function PresetChart({ sid, presetKey, lap, trace }: {
-  sid: number; presetKey: PresetKey; lap: number | null; trace: SampleColumns | null;
+function PresetChart({ sid, presetKey, lap, trace, trackLengthM }: {
+  sid: number; presetKey: PresetKey; lap: number | null; trace: SampleColumns | null; trackLengthM: number | null;
 }) {
   const preset: Preset = PRESETS[presetKey];
   // Sessions recorded before the trace existed still have speed in the samples.
   const fromSamples = preset.source === "samples" || (presetKey === "speed" && !trace?.total);
-  const fields = preset.source === "samples" ? preset.series.map((s) => s.field) : ["own_car.speed_kph"];
+  const fields = [...(preset.source === "samples" ? preset.series.map((s) => s.field) : ["own_car.speed_kph"]),
+                  "own_car.lap_distance_m"];
   const samples = useApi<SampleColumns>(fromSamples ? samplesUrl(sid, fields, lap) : null);
-  const bands = useMemo<Band[]>(() => (trace ? statusBands(trace.recorded_at, trace.fields.status ?? []) : []), [trace]);
+  const bands = useMemo<Band[]>(() => {
+    if (!trace) return [];
+    const axis = xAxis(trace, trackLengthM, lap);
+    return statusBands(axis.x, axis.rows ? pick(trace.fields.status, axis.rows) : trace.fields.status ?? []);
+  }, [trace, trackLengthM, lap]);
   const chart = useMemo(() => {
-    if (!fromSamples) return trace?.total ? { x: trace.recorded_at, series: seriesOf(preset, trace) } : null;
-    if (!samples.data) return null;
-    const p = preset.source === "samples" ? preset : { ...preset, series: [{ ...preset.series[0], field: "own_car.speed_kph" }] };
-    return { x: samples.data.recorded_at, series: seriesOf(p, samples.data) };
-  }, [fromSamples, trace, samples.data, preset]);
+    const cols = fromSamples ? samples.data : trace?.total ? trace : null;
+    if (!cols) return null;
+    const p = fromSamples && preset.source !== "samples"
+      ? { ...preset, series: [{ ...preset.series[0], field: "own_car.speed_kph" }] } : preset;
+    const axis = xAxis(cols, trackLengthM, lap);
+    return { ...axis, series: seriesOf(p, cols, axis.rows) };
+  }, [fromSamples, trace, samples.data, preset, trackLengthM, lap]);
   if (preset.source === "traces" && !fromSamples && trace && !trace.total) {
     return <p className="empty">This session was recorded before pedals, gear and ERS were; newer sessions have them.</p>;
   }
@@ -162,7 +183,7 @@ function PresetChart({ sid, presetKey, lap, trace }: {
   if (!chart) return <p className="muted">Loading…</p>;
   return (
     <>
-      <Chart x={chart.x} series={chart.series} time bands={bands} yRange={preset.yRange} />
+      <Chart x={chart.x} series={chart.series} time={chart.time} xLabel={chart.label} bands={bands} yRange={preset.yRange} />
       <BandLegend status={trace?.fields.status ?? []} />
     </>
   );
@@ -261,7 +282,9 @@ function LapCompare({ sid, laps, fastest, presetKey }: { sid: number; laps: Lap[
   );
 }
 
-export function TelemetryTab({ sid, laps, fastest }: { sid: number; laps: Lap[]; fastest: number | null }) {
+export function TelemetryTab({ sid, laps, fastest, trackLengthM }: {
+  sid: number; laps: Lap[]; fastest: number | null; trackLengthM: number | null;
+}) {
   const [preset, setPreset] = useState<PresetKey>("speed");
   const [lap, setLap] = useState<number | null>(null);
   const trace = useApi<SampleColumns>(tracesUrl(sid, lap));
@@ -276,7 +299,7 @@ export function TelemetryTab({ sid, laps, fastest }: { sid: number; laps: Lap[];
         <LapSelect laps={laps} value={lap} fastest={fastest} onChange={setLap} wholeSession />
       </div>
       {trace.data || trace.error
-        ? <PresetChart sid={sid} presetKey={preset} lap={lap} trace={trace.data} />
+        ? <PresetChart sid={sid} presetKey={preset} lap={lap} trace={trace.data} trackLengthM={trackLengthM} />
         : <p className="muted">Loading…</p>}
       <LapCompare sid={sid} laps={laps} fastest={fastest} presetKey={preset} />
     </>

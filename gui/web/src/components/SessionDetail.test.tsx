@@ -4,7 +4,7 @@ import { analyseLaps } from "../lib/laps";
 import type { Lap, RaceEvent, SampleColumns } from "../lib/types";
 import { LapTable } from "./SessionLaps";
 import { eventSummary } from "./SessionRadio";
-import { overlayByDistance, runs, statusBands } from "../lib/traces";
+import { distanceAxis, overlayByDistance, runs, statusBands } from "../lib/traces";
 
 const cols = (dist: (number | null)[], speed: number[]): SampleColumns => ({
   recorded_at: dist.map((_, i) => i), game_time_s: [], lap: [], total: dist.length, stride: 1,
@@ -22,6 +22,18 @@ describe("session detail", () => {
     expect(x).toEqual([0, 50, 100]);
     expect(a["own_car.speed_kph"]).toEqual([80, null, 200]);
     expect(b["own_car.speed_kph"]).toEqual([null, 150, 210]);
+  });
+
+  it("keeps a band whole across the other lap's points on a shared axis", () => {
+    // Lap A's DRS is open from 10 to 40; lap B's points (status null for lap A) sit in between.
+    expect(runs([0, 10, 15, 20, 25, 40, 50], [0, 1, null, 1, null, 1, 0], 1)).toEqual([[10, 40]]);
+  });
+
+  it("puts laps end to end on a session distance axis", () => {
+    const cols = { recorded_at: [1, 2, 3, 4], game_time_s: [], lap: [2, 2, 3, null], total: 4, stride: 1,
+                   fields: { lap_distance_m: [100, 900, 50, 10] } };
+    expect(distanceAxis(cols, 1000, true)).toEqual({ x: [100, 900, 1050], rows: [0, 1, 2] });
+    expect(distanceAxis(cols, 1000, false)).toEqual({ x: [10, 50, 100, 900], rows: [3, 2, 0, 1] });
   });
 
   it("turns status bits into shaded runs", () => {

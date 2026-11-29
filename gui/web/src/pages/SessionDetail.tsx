@@ -83,7 +83,10 @@ function TabBody({ tab, detail, laps }: { tab: TabKey; detail: Detail; laps: Lap
   switch (tab) {
     case "overview": return <Overview detail={detail} laps={laps} />;
     case "laps": return <LapTable analysis={analysis} />;
-    case "telemetry": return <TelemetryTab sid={sid} laps={laps} fastest={analysis.rows.find((r) => r.best)?.lap_number ?? null} />;
+    case "telemetry": return (
+      <TelemetryTab sid={sid} laps={laps} fastest={analysis.rows.find((r) => r.best)?.lap_number ?? null}
+                    trackLengthM={detail.state?.track_length_m ?? null} />
+    );
     case "radio": return turns.data ? <RadioTab turns={turns.data.items} /> : <p className="muted">{turns.error ?? "Loading…"}</p>;
     case "timeline": return timeline.data ? <TimelineTab items={timeline.data.items} /> : <p className="muted">{timeline.error ?? "Loading…"}</p>;
   }
