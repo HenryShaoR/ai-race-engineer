@@ -11,7 +11,7 @@ import { clock, DASH, dateTime, label, lapTime, num } from "../lib/format";
 import { useGameNames } from "../lib/games";
 import { lapSectors, liveSectors } from "../lib/sectors";
 import { useNow } from "../lib/useNow";
-import type { FlagType, Lap, PitEstimate, SessionSummary, TyreCorner } from "../lib/types";
+import type { FlagType, Lap, PitEstimate, SessionSummary, TrackOutline, TyreCorner } from "../lib/types";
 import { isSessionLive, useLive } from "../stores/live";
 import { HISTORY_S, speedRpm } from "../stores/telemetry";
 
@@ -244,8 +244,19 @@ function PitLine({ estimate }: { estimate: PitEstimate }) {
   );
 }
 
+/** The track's real outline, asked for again each lap (the first clean lap makes one). */
+function useOutline(): TrackOutline | null {
+  const session = useLive((s) => s.session);
+  const lap = useLive((s) => s.domains.own_car?.current_lap ?? 0);
+  const path = session?.track
+    ? `/api/tracks/outline?${new URLSearchParams({ game_id: session.game_id, track: session.track, lap: String(lap) })}`
+    : null;
+  return useApi<TrackOutline>(path).data;
+}
+
 function TrackMapCard() {
   const live = useIsLive();
+  const outline = useOutline();
   const standings = useLive((s) => s.domains.standings);
   const trackLength = useLive((s) => s.domains.session?.track_length_m);
   const zones = useLive((s) => s.domains.flags?.marshal_zones);
@@ -253,8 +264,12 @@ function TrackMapCard() {
   const ghost = estimate?.rejoin_lap_distance_m != null
     ? { distanceM: estimate.rejoin_lap_distance_m, label: `P${estimate.estimated_position}` } : null;
   return (
-    <Card title="Track map" extra={<span className="muted small">schematic</span>}>
-      <TrackMap standings={standings} trackLengthM={trackLength} zones={zones} ghost={ghost} />
+    <Card title="Track map" extra={
+      <span className="muted small" title={outline ? `Drawn from your lap ${outline.lap_number} (${lapTime(outline.lap_time_ms)})` : undefined}>
+        {outline ? "from your fastest clean lap" : "schematic until a clean lap"}
+      </span>
+    }>
+      <TrackMap standings={standings} trackLengthM={trackLength} zones={zones} ghost={ghost} outline={outline} />
       {estimate ? <PitLine estimate={estimate} /> : null}
     </Card>
   );

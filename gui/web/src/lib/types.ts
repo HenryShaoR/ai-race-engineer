@@ -276,6 +276,19 @@ export type ServerMessage =
   | { t: "agent_status"; status: AgentStatus }
   | { t: "decision"; decision: AgentDecision };
 
+// A track's outline from the player's fastest clean lap there (racing/app/harness/repositories/track_outline.py).
+export interface TrackOutline {
+  game_id: string;
+  track: string;
+  session_id: number;
+  lap_number: number;
+  lap_time_ms: number;
+  length_m: number;
+  step_m: number;
+  /** [x, z] every step_m metres from the start line; drawn with z downward. */
+  points: [number, number][];
+}
+
 // The engineer's get_pit_rejoin_estimate (racing/app/harness/services/pit_rejoin.py).
 export interface RejoinCar {
   driver_name: string | null;
