@@ -26,10 +26,9 @@ def test_finds_a_game_by_its_executable() -> None:
     assert _detector({1: "explorer.exe"}).detect() is None
 
 
-def test_both_f1_years_use_the_auto_detecting_f1_spec() -> None:
-    for exe in ("f1_25.exe", "f1_26.exe"):
-        found = _detector({7: exe}).detect()
-        assert found is not None and found[1].game_id == "f1"
+def test_f1_uses_the_auto_detecting_f1_spec() -> None:
+    found = _detector({7: "f1_25.exe"}).detect()  # F1 26 is a DLC of the same executable
+    assert found is not None and found[1].game_id == "f1"
 
 
 def test_running_is_false_once_the_pid_is_gone_or_reused() -> None:

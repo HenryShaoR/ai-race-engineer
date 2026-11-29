@@ -121,8 +121,8 @@ class F1AutoSpec(GameSpec):
 
     game_id = "f1"
     transport = "udp"
-    # One spec for both years: the packets say which one is running.
-    process_names: ClassVar[tuple[str, ...]] = ("f1_25.exe", "f1_26.exe")
+    # F1 26 is a DLC run by F1_25.exe; the packets say which year is running.
+    process_names: ClassVar[tuple[str, ...]] = ("f1_25.exe",)
 
     def build_decoder(self) -> GameDecoder:
         return F1AutoDecoder()
