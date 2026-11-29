@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { NavLink, Route, Routes } from "react-router-dom";
 import { Badge } from "./components/ui";
 import { connectLive } from "./lib/ws";
+import { Config } from "./pages/Config";
 import { Dashboard } from "./pages/Dashboard";
 import { Processes } from "./pages/Processes";
 import { Sessions } from "./pages/Sessions";
@@ -24,6 +25,7 @@ function TopBar() {
         <NavLink to="/" end>Live</NavLink>
         <NavLink to="/processes"><ProcDot name="sampler" /><ProcDot name="agent" /> Processes</NavLink>
         <NavLink to="/sessions">Sessions</NavLink>
+        <NavLink to="/config">Config</NavLink>
       </nav>
       <span className="topbar-right">
         {profile === "replay" ? <Badge tone="info">replay database</Badge> : null}
@@ -43,6 +45,7 @@ export function App() {
           <Route path="/" element={<Dashboard />} />
           <Route path="/processes" element={<Processes />} />
           <Route path="/sessions" element={<Sessions />} />
+          <Route path="/config" element={<Config />} />
           <Route path="*" element={<Dashboard />} />
         </Routes>
       </main>

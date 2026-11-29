@@ -145,6 +145,33 @@ select, input:not([type]) , input[type="text"], input[type="number"] { backgroun
 .segmented button.on { background: var(--accent); color: #fff; }
 .pager { display: flex; gap: 12px; align-items: center; justify-content: flex-end; }
 
+/* Config editor */
+.savebar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; position: sticky; top: 49px; z-index: 1; }
+.savebar-right { margin-left: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.notice { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--good); background: var(--panel); }
+.notice.bad { border-color: var(--bad); flex-direction: column; align-items: flex-start; }
+.section { border: 1px solid var(--border); border-radius: 8px; margin: 6px 0; padding: 8px 12px; min-width: 0; }
+.section legend { padding: 0 6px; font-weight: 600; display: flex; gap: 12px; align-items: center; }
+.toggle { font-weight: 400; display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
+.field { display: grid; grid-template-columns: minmax(140px, 220px) 1fr; gap: 2px 12px; padding: 6px 0; border-bottom: 1px solid var(--grid); }
+.field:last-child { border-bottom: none; }
+.field.changed .field-label label { color: var(--accent); }
+.field.changed .field-label label::after { content: " •"; }
+.field.has-error input, .field.has-error select { border-color: var(--bad); }
+.field-label { display: flex; gap: 8px; align-items: baseline; }
+.field-input input[type="text"], .field-input input[type="password"], .field-input select { width: 100%; max-width: 360px; }
+.field .help, .field .bad-text { grid-column: 2; }
+.help { color: var(--muted); font-size: 12px; margin: 0; }
+input.invalid { border-color: var(--bad) !important; }
+button.link { background: none; border: none; padding: 0; color: var(--info); cursor: pointer; font-size: 12px; }
+.other-games { margin-top: 8px; }
+.other-games summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
+@media (max-width: 700px) {
+  .field { grid-template-columns: 1fr; }
+  .field .help, .field .bad-text { grid-column: 1; }
+  .savebar { top: 0; }
+}
+
 .log { margin: 0; max-height: 340px; overflow: auto; background: var(--panel-2); border-radius: 6px; padding: 8px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
 .log-gui { color: var(--info); }
 .log-warn { color: var(--warn); }
