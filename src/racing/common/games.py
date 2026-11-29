@@ -19,6 +19,8 @@ class GameRules:
     refueling_allowed: bool = True
     # Canonical wear_pct at which tyres are considered finished (laps-to-cliff target).
     tyre_wear_cliff_pct: float = 75.0
+    # The config section with this game's own settings (sampler.games.<section>), if it has one.
+    config_section: str | None = None
 
     @property
     def tyre_warning_pct(self) -> float:
@@ -68,6 +70,7 @@ _RF2_FAMILY_PENALTIES = (
 GAMES: dict[str, GameRules] = {
     "f1_26": GameRules(
         game_id="f1_26",
+        config_section="f1",
         refueling_allowed=False,
         prompt=(
             "Game-specific context (EA Sports F1 26 / 2026 F1 regulations): "
@@ -83,6 +86,7 @@ GAMES: dict[str, GameRules] = {
     ),
     "f1_25": GameRules(
         game_id="f1_25",
+        config_section="f1",
         refueling_allowed=False,
         prompt=(
             "Game-specific context (EA Sports F1 25 / 2025 F1 regulations): "
@@ -95,6 +99,7 @@ GAMES: dict[str, GameRules] = {
     ),
     "f1": GameRules(
         game_id="f1",
+        config_section="f1",
         refueling_allowed=False,
         prompt=(
             "Game-specific context (Formula 1 auto-detect): "
@@ -107,6 +112,7 @@ GAMES: dict[str, GameRules] = {
     ),
     "ac": GameRules(
         game_id="ac",
+        config_section="ac",
         # AC's wear is tiny on the canonical scale (100 - tyreWear); tyres are finished at ~5 %.
         tyre_wear_cliff_pct=5.0,
         prompt=(
@@ -118,6 +124,7 @@ GAMES: dict[str, GameRules] = {
     ),
     "acc": GameRules(
         game_id="acc",
+        config_section="acc",
         prompt=(
             "Game-specific context (Assetto Corsa Competizione, GT3/GT4 racing): use GT radio "
             "terminology — TC and ABS levels, engine map, brake bias, tyre sets, dry and wet "
@@ -141,6 +148,7 @@ GAMES: dict[str, GameRules] = {
     ),
     "lmu": GameRules(
         game_id="lmu",
+        config_section="lmu",
         # Estimate: a Hypercar wore ~0.6 %/lap at Bahrain; endurance stints run long.
         tyre_wear_cliff_pct=35.0,
         prompt=(
@@ -187,6 +195,12 @@ def rules_for(game_id: str | None) -> GameRules:
     if norm.startswith("f1_"):
         return GAMES["f1"]
     return GameRules(game_id=norm)
+
+
+def config_section_for(game_id: str | None) -> str | None:
+    """The ``sampler.games`` section holding ``game_id``'s settings (f1_25 -> f1), or None."""
+    norm = _norm(game_id)
+    return GAMES[norm].config_section if norm in GAMES else None
 
 
 def tyre_warning_pct(game_id: str | None) -> float:
