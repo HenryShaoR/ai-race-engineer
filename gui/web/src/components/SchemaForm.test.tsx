@@ -46,8 +46,9 @@ describe("SchemaForm", () => {
   it("shows the selected game's section first, with its help", () => {
     renderForm();
     expect(screen.getByText("Settings for f1_25")).toBeTruthy();
-    expect(screen.getByText("UDP listen port")).toBeTruthy();
-    expect(screen.getByText(/Other games \(acc\)/)).toBeTruthy();
+    expect(screen.getByText(/Must match the UDP port/)).toBeTruthy(); // the short help, not the example's
+    expect(screen.getByText("Other games")).toBeTruthy();
+    expect(screen.getByText("Assetto Corsa Competizione")).toBeTruthy(); // the folded section's label
   });
 
   it("parses numbers and never shows a stored secret", () => {
@@ -58,6 +59,14 @@ describe("SchemaForm", () => {
     expect(secret.type).toBe("password");
     expect(secret.value).toBe("");
   });
+
+  it("uses friendly labels, runtime option names and an Advanced fold", () => {
+    renderForm({ choiceLabels: { "sampler.game_id": { acc: "Assetto Corsa Competizione", f1_25: "F1 25", f1: "F1" } } });
+    expect(screen.getByText("Game")).toBeTruthy();
+    expect(screen.getByDisplayValue("F1 25")).toBeTruthy();
+    expect(screen.getByText("Settings for F1 25")).toBeTruthy();
+    const folds = screen.getAllByText("Advanced").map((summary) => summary.closest("details")?.textContent ?? "");
+    expect(folds.some((text) => text.includes("Samples per second"))).toBe(true);  });
 
   it("offers reset for keys the file sets, and shows errors", () => {
     const { unset } = renderForm({ errors: { "sampler.tick_hz": "must be positive" } });

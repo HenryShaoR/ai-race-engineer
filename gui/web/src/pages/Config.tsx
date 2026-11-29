@@ -2,9 +2,10 @@
 // processes read the config when they start, so a save offers to restart the affected ones.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FormProvider, SectionBody, fieldLabel } from "../components/SchemaForm";
+import { FormProvider, SectionBody } from "../components/SchemaForm";
 import { Badge, Card } from "../components/ui";
 import { api, ApiError } from "../lib/api";
+import { useGames } from "../lib/games";
 import {
   type ConfigSchema, type Draft, emptyDraft, isDirty, isSection, movedKeysFix, type SectionNode, setValue,
   toRequest, unsetValue,
@@ -29,7 +30,24 @@ interface ValidationError {
   message: string;
 }
 
-const SECTION_ORDER = ["sampler", "voice", "db", "gui"];
+const TABS = [
+  { key: "sampler", title: "Game" },
+  { key: "voice", title: "Voice" },
+  { key: "db", title: "Database" },
+  { key: "gui", title: "GUI" },
+  { key: "general", title: "General" },
+] as const;
+type TabKey = (typeof TABS)[number]["key"];
+const TAB_KEY = "config-tab";
+
+function initialTab(): TabKey {
+  try {
+    const saved = localStorage.getItem(TAB_KEY);
+    return TABS.some((t) => t.key === saved) ? (saved as TabKey) : "sampler";
+  } catch {
+    return "sampler";
+  }
+}
 
 function errorsOf(err: unknown): ValidationError[] {
   return [{ path: null, message: err instanceof ApiError || err instanceof Error ? err.message : String(err) }];
@@ -80,6 +98,12 @@ export function Config() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<SaveResult | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [tab, setTabState] = useState<TabKey>(initialTab);
+  const games = useGames();
+  const setTab = (next: TabKey) => {
+    setTabState(next);
+    try { localStorage.setItem(TAB_KEY, next); } catch { /* remembering the tab is optional */ }
+  };
 
   const reload = useCallback(async () => {
     try {
@@ -131,15 +155,15 @@ export function Config() {
 
   const fix = config.load_error ? movedKeysFix(config.values) : null;
   const changes = Object.keys(draft.edits).length + draft.unsets.length;
-  const top = Object.entries(schema.fields);
-  const generalFields = top.filter(([, node]) => !isSection(node));
-  const rank = (name: string) => (SECTION_ORDER.includes(name) ? SECTION_ORDER.indexOf(name) : SECTION_ORDER.length);
-  const sections = top.filter(([, node]) => isSection(node)).sort(([a], [b]) => rank(a) - rank(b));
-  const general: SectionNode = { type: "object", doc: "", fields: Object.fromEntries(generalFields) };
+  const general: SectionNode = {
+    type: "object", doc: "", fields: Object.fromEntries(Object.entries(schema.fields).filter(([, node]) => !isSection(node))),
+  };
+  const gameLabels = Object.fromEntries(games.map((g) => [g.id, g.name]));
 
   return (
     <FormProvider value={{ draft, effective: config.effective, values: config.values, errors: fieldErrors,
-                           gamesIndex: schema.games_index, set, unset }}>
+                           gamesIndex: schema.games_index, set, unset,
+                           choiceLabels: { "sampler.game_id": gameLabels } }}>
       <div className="page config-page">
         <div className="savebar">
           <span className="muted"><code>{config.path}</code>{config.exists ? null : " (not created yet: defaults in use)"}</span>
@@ -162,15 +186,25 @@ export function Config() {
         {errors.length ? (
           <div className="notice bad">{errors.map((e, i) => <span key={i}>{e.message}</span>)}</div>
         ) : null}
-        <div className="grid two">
-          {sections.map(([name, node]) => (
-            <Card key={name} title={fieldLabel(name)}>
-              {(node as SectionNode).doc ? <p className="help">{(node as SectionNode).doc}</p> : null}
-              <SectionBody path={name} node={node as SectionNode} />
-            </Card>
-          ))}
-          <Card title="General"><SectionBody path="" node={general} /></Card>
-        </div>
+        <nav className="tabs">
+          {TABS.map((t) => {
+            const inTab = (p: string) => (t.key === "general" ? !p.includes(".") : p.startsWith(`${t.key}.`));
+            const dirty = Object.keys(draft.edits).some(inTab) || draft.unsets.some(inTab);
+            const bad = errors.some((e) => e.path && inTab(e.path));
+            return (
+              <button key={t.key} className={tab === t.key ? "on" : ""} onClick={() => setTab(t.key)}>
+                {t.title}{dirty ? " •" : ""}{bad ? <span className="dot bad" /> : null}
+              </button>
+            );
+          })}
+        </nav>
+        <section className="tab-body">
+          {tab === "general"
+            ? <SectionBody path="" node={general} />
+            : schema.fields[tab] && isSection(schema.fields[tab])
+              ? <SectionBody path={tab} node={schema.fields[tab] as SectionNode} />
+              : null}
+        </section>
       </div>
     </FormProvider>
   );

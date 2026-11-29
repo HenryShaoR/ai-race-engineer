@@ -1,10 +1,12 @@
-// Renders config sections and fields from the schema; the widget follows each field's node.
+// Renders config sections and fields from the schema; the widget follows each field's node and
+// the presentation (label, help, Advanced) follows lib/configUi.ts.
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import {
   type Draft, isSection, isSecretMarker, type LeafNode, orderGameSections, parseInput, type SchemaNode,
   type SectionNode, setInFile, shownValue,
 } from "../lib/configForm";
+import { hintFor, shortHelp } from "../lib/configUi";
 
 export interface FormContextValue {
   draft: Draft;
@@ -14,12 +16,16 @@ export interface FormContextValue {
   gamesIndex: Record<string, string | null>;
   set: (path: string, value: unknown) => void;
   unset: (path: string) => void;
+  /** Option labels known only at runtime (e.g. game names), by field path. */
+  choiceLabels?: Record<string, Record<string, string>>;
+  /** Custom controls drawn at the top of a section, by section path. */
+  extras?: Record<string, ReactNode>;
 }
 
 const FormContext = createContext<FormContextValue | null>(null);
 export const FormProvider = FormContext.Provider;
 
-function useForm(): FormContextValue {
+export function useForm(): FormContextValue {
   const ctx = useContext(FormContext);
   if (!ctx) throw new Error("SchemaForm used outside FormProvider");
   return ctx;
@@ -28,6 +34,16 @@ function useForm(): FormContextValue {
 export function fieldLabel(name: string): string {
   return name.replace(/_/g, " ").replace(/\b(db|udp|stt|tts|llm|ac|acc|lmu|f1|gui|abs|tc|snr)\b/gi, (m) => m.toUpperCase())
     .replace(/^\w/, (c) => c.toUpperCase());
+}
+
+export function labelFor(path: string): string {
+  return hintFor(path).label ?? fieldLabel(path.split(".").pop() ?? path);
+}
+
+function helpFor(path: string, node: SchemaNode): string | undefined {
+  const hint = hintFor(path);
+  if (hint.help === null) return undefined;
+  return hint.help ?? shortHelp(node.help);
 }
 
 function NumberInput({ node, value, onValue }: { node: LeafNode; value: unknown; onValue: (v: unknown) => void }) {
@@ -67,6 +83,22 @@ function SecretInput({ path, value }: { path: string; value: unknown }) {
   );
 }
 
+export function ChoiceSelect({ path, node, value, onChange, disabled }: {
+  path: string; node: LeafNode; value: unknown; onChange: (v: string | null) => void; disabled?: boolean;
+}) {
+  const { choiceLabels } = useForm();
+  const labels = hintFor(path).choiceLabels ?? choiceLabels?.[path] ?? {};
+  const current = value === null || value === undefined ? "" : String(value);
+  const choices = node.choices ?? [];
+  const options = choices.includes(current) || current === "" ? choices : [current, ...choices];
+  return (
+    <select value={current} disabled={disabled} onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}>
+      {node.nullable || current === "" ? <option value="">none</option> : null}
+      {options.map((c) => <option key={c} value={c}>{labels[c] ?? c}</option>)}
+    </select>
+  );
+}
+
 function Widget({ path, node, value }: { path: string; node: LeafNode; value: unknown }) {
   const { set } = useForm();
   if (node.secret) return <SecretInput path={path} value={value} />;
@@ -84,16 +116,7 @@ function Widget({ path, node, value }: { path: string; node: LeafNode; value: un
   if (node.type === "bool") {
     return <input type="checkbox" checked={value === true} onChange={(e) => set(path, e.target.checked)} />;
   }
-  if (node.choices) {
-    const current = value === null || value === undefined ? "" : String(value);
-    const options = node.choices.includes(current) || current === "" ? node.choices : [current, ...node.choices];
-    return (
-      <select value={current} onChange={(e) => set(path, e.target.value === "" ? null : e.target.value)}>
-        {node.nullable || current === "" ? <option value="">none</option> : null}
-        {options.map((c) => <option key={c} value={c}>{c}</option>)}
-      </select>
-    );
-  }
+  if (node.choices) return <ChoiceSelect path={path} node={node} value={value} onChange={(v) => set(path, v)} />;
   if (node.type === "int" || node.type === "float") {
     return <NumberInput node={node} value={value} onValue={(v) => set(path, v)} />;
   }
@@ -103,84 +126,98 @@ function Widget({ path, node, value }: { path: string; node: LeafNode; value: un
   );
 }
 
-function Field({ name, path, node }: { name: string; path: string; node: LeafNode }) {
+/** One field: label, the input (or `children` in its place), help, reset and error. */
+export function Field({ path, node, children }: { path: string; node: LeafNode; children?: ReactNode }) {
   const { draft, effective, values, errors, unset } = useForm();
   const value = shownValue(draft, effective, path, node);
   const changed = path in draft.edits || draft.unsets.includes(path);
   const inFile = setInFile(values, path) && !draft.unsets.includes(path);
+  const help = helpFor(path, node);
   return (
     <div className={`field${changed ? " changed" : ""}${errors[path] ? " has-error" : ""}`}>
       <div className="field-label">
-        <label title={path}>{fieldLabel(name)}</label>
+        <label title={path}>{labelFor(path)}</label>
         {inFile && !node.secret ? <button type="button" className="link" title="Remove from config.yaml (use the default)" onClick={() => unset(path)}>reset</button> : null}
       </div>
-      <div className="field-input"><Widget path={path} node={node} value={value} /></div>
-      {node.help ? <p className="help">{node.help}</p> : null}
+      <div className="field-input">{children ?? <Widget path={path} node={node} value={value} />}</div>
+      {help ? <p className="help">{help}</p> : null}
       {errors[path] ? <p className="bad-text small">{errors[path]}</p> : null}
     </div>
   );
 }
 
-function Fields({ path, node }: { path: string; node: SectionNode }) {
-  const leaves = Object.entries(node.fields).filter(([, child]) => !isSection(child));
-  const sections = Object.entries(node.fields).filter(([, child]) => isSection(child));
+function Child({ path, node }: { path: string; node: SchemaNode }) {
+  if (!isSection(node)) return <Field path={path} node={node} />;
+  return path === "sampler.games" ? <GameSections node={node} /> : <Section path={path} node={node} />;
+}
+
+/** A section's fields: basic ones first, then the rest folded under "Advanced". */
+export function Fields({ path, node }: { path: string; node: SectionNode }) {
+  const { extras } = useForm();
+  const prefix = path ? `${path}.` : "";
+  const entries = Object.entries(node.fields)
+    .map(([name, child]) => [`${prefix}${name}`, child] as const)
+    .filter(([p]) => !hintFor(p).hidden);
+  const order = (child: SchemaNode) => (isSection(child) ? 1 : 0);
+  const basic = entries.filter(([p]) => !hintFor(p).advanced).sort(([, a], [, b]) => order(a) - order(b));
+  const advanced = entries.filter(([p]) => hintFor(p).advanced).sort(([, a], [, b]) => order(a) - order(b));
   return (
     <>
-      {leaves.map(([name, child]) => <Field key={name} name={name} path={`${path}${name}`} node={child as LeafNode} />)}
-      {sections.map(([name, child]) => (
-        `${path}${name}` === "sampler.games"
-          ? <GameSections key={name} node={child as SectionNode} />
-          : <Section key={name} name={name} path={`${path}${name}`} node={child as SectionNode} />
-      ))}
+      {extras?.[path] ?? null}
+      {basic.map(([p, child]) => <Child key={p} path={p} node={child} />)}
+      {advanced.length ? (
+        <details className="advanced">
+          <summary>Advanced</summary>
+          {advanced.map(([p, child]) => <Child key={p} path={p} node={child} />)}
+        </details>
+      ) : null}
     </>
   );
 }
 
-export function Section({ name, path, node, title }: { name: string; path: string; node: SectionNode; title?: string }) {
+export function Section({ path, node, title }: { path: string; node: SectionNode; title?: string }) {
   const { draft, effective, set } = useForm();
   const value = shownValue(draft, effective, path, node);
   const enabled = !node.nullable || value !== null;
+  const help = helpFor(path, node);
   return (
     <fieldset className="section">
       <legend>
-        {title ?? fieldLabel(name)}
+        {title ?? labelFor(path)}
         {node.nullable ? (
-          <label className="toggle"><input type="checkbox" checked={enabled} onChange={(e) => set(path, e.target.checked ? {} : null)} /> enabled</label>
+          <label className="toggle"><input type="checkbox" checked={enabled} onChange={(e) => set(path, e.target.checked ? {} : null)} /> on</label>
         ) : null}
       </legend>
-      {node.doc ? <p className="help">{node.doc}</p> : null}
-      {node.help ? <p className="help">{node.help}</p> : null}
-      {enabled ? <Fields path={`${path}.`} node={node} /> : null}
+      {help ? <p className="help">{help}</p> : null}
+      {enabled ? <Fields path={path} node={node} /> : null}
     </fieldset>
   );
 }
 
 /** The selected game's settings first; the other games folded away. */
 function GameSections({ node }: { node: SectionNode }) {
-  const { draft, effective, gamesIndex } = useForm();
+  const { draft, effective, gamesIndex, choiceLabels } = useForm();
   const gameId = shownValue(draft, effective, "sampler.game_id", { type: "str", nullable: false }) as string | undefined;
+  const gameName = (gameId && choiceLabels?.["sampler.game_id"]?.[gameId]) || gameId;
   const { current, others } = orderGameSections(Object.keys(node.fields), gameId, gamesIndex);
   return (
     <>
       {current ? (
-        <Section name={current} path={`sampler.games.${current}`} node={node.fields[current] as SectionNode}
-                 title={`Settings for ${gameId}`} />
+        <Section path={`sampler.games.${current}`} node={node.fields[current] as SectionNode} title={`Settings for ${gameName}`} />
       ) : (
-        <p className="muted small">No game-specific settings for {gameId}.</p>
+        <p className="muted small">{gameName} has no settings of its own.</p>
       )}
-      <details className="other-games">
-        <summary>Other games ({others.join(", ")})</summary>
+      <details className="advanced">
+        <summary>Other games</summary>
         {others.map((name) => (
-          <Section key={name} name={name} path={`sampler.games.${name}`} node={node.fields[name] as SectionNode} />
+          <Section key={name} path={`sampler.games.${name}`} node={node.fields[name] as SectionNode} />
         ))}
       </details>
     </>
   );
 }
 
-/** A top-level section's fields without the fieldset frame (the page puts it in a card). */
+/** A top-level section's fields without the fieldset frame (the page shows it as a tab). */
 export function SectionBody({ path, node }: { path: string; node: SectionNode }) {
-  return <Fields path={path ? `${path}.` : ""} node={node} />;
+  return <Fields path={path} node={node} />;
 }
-
-export type { SchemaNode };
