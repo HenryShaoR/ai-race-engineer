@@ -232,6 +232,32 @@ export type ServerMessage =
   | { t: "proc"; proc: ProcInfo }
   | { t: "log"; proc: ProcName; lines: LogLine[] };
 
+// The engineer's get_pit_rejoin_estimate (racing/app/harness/services/pit_rejoin.py).
+export interface RejoinCar {
+  driver_name: string | null;
+  position_now: number | null;
+  car_index: number;
+  gap_s: number;
+  in_pits_now: boolean;
+}
+
+export interface PitEstimate {
+  current_position: number | null;
+  estimated_position: number;
+  car_ahead: RejoinCar | null;
+  car_behind: RejoinCar | null;
+  total_time_lost_s: number;
+  breakdown: {
+    pit_lane_loss_s: number;
+    pit_lane_loss_source: string;
+    stationary_s: number;
+    stationary_source: string;
+    penalties_s: number;
+  };
+  rejoin_lap_distance_m: number | null;
+  notes: string[];
+}
+
 // Session detail (racing/gui/routes/sessions.py).
 export interface SessionDetail extends SessionSummary {
   capabilities: Record<string, string>;

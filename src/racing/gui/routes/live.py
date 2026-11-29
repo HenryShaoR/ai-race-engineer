@@ -13,7 +13,10 @@ import logging
 
 from aiohttp import WSMsgType, web
 
-from racing.gui.context import GUI, GuiContext
+from racing.app.harness.repositories.sqlite import SqliteRaceRepository
+from racing.app.harness.services.gap import GapService
+from racing.app.harness.services.pit_rejoin import PitRejoinService
+from racing.gui.context import GUI, GuiContext, json_error
 from racing.gui.live import LiveClient, snapshot
 
 logger = logging.getLogger("racing.gui.ws")
@@ -33,6 +36,25 @@ async def _hello(gui: GuiContext) -> dict:
 @routes.get("/api/live/snapshot")
 async def get_snapshot(request: web.Request) -> web.Response:
     return web.json_response(await _hello(request.app[GUI]))
+
+
+def _pit_estimate(conn, stationary_s: float | None) -> dict:
+    repo = SqliteRaceRepository(conn)
+    result = PitRejoinService(repo, gap_service=GapService(repo)).estimate(stationary_s=stationary_s)
+    return result.to_dict()
+
+
+@routes.get("/api/live/pit-estimate")
+async def get_pit_estimate(request: web.Request) -> web.Response:
+    """Where the player would rejoin if they pitted now (the engineer's get_pit_rejoin_estimate)."""
+    raw = request.query.get("stationary_s")
+    try:
+        stationary = float(raw) if raw else None
+    except ValueError:
+        raise json_error(400, "stationary_s must be a number of seconds") from None
+    if stationary is not None and not 0 <= stationary <= 600:
+        raise json_error(400, "stationary_s must be from 0 to 600 seconds")
+    return web.json_response(await request.app[GUI].db.run(lambda conn: _pit_estimate(conn, stationary)))
 
 
 async def _send_loop(ws: web.WebSocketResponse, client: LiveClient) -> None:

@@ -37,8 +37,26 @@ function Zones({ zones }: { zones: MarshalZone[] }) {
   );
 }
 
-export function TrackMap({ standings, trackLengthM, zones = [] }: {
+/** Where the player would rejoin after a pit stop, drawn as a hollow marker. */
+export interface Ghost {
+  distanceM: number;
+  label: string;
+}
+
+function GhostMarker({ ghost, trackLengthM }: { ghost: Ghost; trackLengthM: number }) {
+  const [x, y] = ringPoint(((ghost.distanceM / trackLengthM) % 1 + 1) % 1);
+  return (
+    <g className="ghost">
+      <title>{`After a pit stop now: ${ghost.label}`}</title>
+      <circle cx={x} cy={y} r={9} fill="none" stroke="var(--accent)" strokeWidth={2} strokeDasharray="3 2" />
+      <text x={x} y={y + 3} textAnchor="middle" fontSize={8} fill="var(--accent)">{ghost.label}</text>
+    </g>
+  );
+}
+
+export function TrackMap({ standings, trackLengthM, zones = [], ghost }: {
   standings: StandingsDomain | undefined; trackLengthM: number | null | undefined; zones?: MarshalZone[];
+  ghost?: Ghost | null;
 }) {
   if (!trackLengthM || !standings?.entries.length) {
     return <p className="empty">The map needs the track length and other cars' positions from the game.</p>;
@@ -67,6 +85,7 @@ export function TrackMap({ standings, trackLengthM, zones = [] }: {
           </g>
         );
       })}
+      {ghost ? <GhostMarker ghost={ghost} trackLengthM={trackLengthM} /> : null}
       {inPits ? <text x={C} y={C + 4} textAnchor="middle" fontSize={11} fill="var(--muted)">{inPits} in the pits</text> : null}
     </svg>
   );

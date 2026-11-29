@@ -52,3 +52,16 @@ def test_delete_refuses_a_session_still_being_recorded(settings) -> None:
         assert (await client.delete(f"/api/sessions/{sid}")).status == 404
 
     _run(settings, scenario)
+
+
+def test_live_pit_estimate(settings) -> None:
+    async def scenario(client: TestClient) -> None:
+        body = await (await client.get("/api/live/pit-estimate?stationary_s=5")).json()
+        assert body["available"], body
+        data = body["data"]
+        assert data["estimated_position"] >= 1 and data["breakdown"]["stationary_source"] == "given"
+        assert data["breakdown"]["stationary_s"] == 5.0
+        assert (await client.get("/api/live/pit-estimate?stationary_s=abc")).status == 400
+        assert (await client.get("/api/live/pit-estimate?stationary_s=-1")).status == 400
+
+    _run(settings, scenario)

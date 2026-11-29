@@ -25,6 +25,12 @@ describe("TrackMap", () => {
     expect(screen.getByText("1 in the pits")).toBeTruthy();
   });
 
+  it("draws the pit rejoin ghost with its position", () => {
+    const standings = { player_car_index: 0, entries: [car(0, 4, 1000)] };
+    render(<TrackMap standings={standings} trackLengthM={4000} ghost={{ distanceM: 3500, label: "P7" }} />);
+    expect(screen.getByText("P7")).toBeTruthy();
+  });
+
   it("explains when there is nothing to draw", () => {
     render(<TrackMap standings={undefined} trackLengthM={4000} />);
     expect(screen.getByText(/needs the track length/)).toBeTruthy();
