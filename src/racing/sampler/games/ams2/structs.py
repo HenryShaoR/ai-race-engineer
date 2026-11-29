@@ -76,8 +76,11 @@ Ams2SharedMemory = sparse_struct("Ams2SharedMemory", SHARED_MEMORY_SIZE, [
     ("mGear", 6876, i32),
     ("mTyreTemp", 7072, f32 * 4),  # Celsius (fallback for the L/C/R temperatures)
     ("mTyreWear", 7136, f32 * 4),
+    ("mSuspensionDamage", 7168, f32 * 4),  # 0-1 per corner
     ("mBrakeTempCelsius", 7184, f32 * 4),
     ("mTyreCarcassTemp", 7232, f32 * 4),  # Kelvin
+    ("mAeroDamage", 7284, f32),  # 0-1
+    ("mEngineDamage", 7288, f32),  # 0-1
     ("mAmbientTemperature", 7292, f32),
     ("mTrackTemperature", 7296, f32),
     ("mRainDensity", 7300, f32),

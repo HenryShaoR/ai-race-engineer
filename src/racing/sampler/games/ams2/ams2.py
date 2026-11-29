@@ -147,6 +147,14 @@ def surface_temp_c(sm: Ams2SharedMemory, i: int) -> float | None:
     return across if across is not None else _avg_c(sm.mTyreTemp[i])
 
 
+def _pct(fraction: float) -> float:
+    """A 0-1 damage value as a percentage."""
+    return round(float(fraction) * 100.0, 1)
+
+
+_PCT = dict(min_val=0.0, max_val=100.0)
+
+
 class _SessionTracker(SessionUidTracker[tuple[int, int]]):
     """Key (track, car, session state); progress ``(game_state, laps)``.
 
@@ -486,6 +494,10 @@ class Ams2Spec(ShmGameSpec):
                 CHANNEL, sm_x(lambda s: bool(int(s.mDrsState) & DRS_AVAILABLE_NOW) if int(s.mDrsState) & DRS_INSTALLED else None)),
             "own_car.drs_active": FieldSpec(
                 CHANNEL, sm_x(lambda s: bool(int(s.mDrsState) & DRS_ACTIVE) if int(s.mDrsState) & DRS_INSTALLED else None)),
+            "own_car.aero_damage_pct": FieldSpec(CHANNEL, sm_x(lambda s: _pct(s.mAeroDamage)), **_PCT),
+            "own_car.engine_damage_pct": FieldSpec(CHANNEL, sm_x(lambda s: _pct(s.mEngineDamage)), **_PCT),
+            "own_car.suspension_damage_pct": FieldSpec(
+                CHANNEL, sm_x(lambda s: _pct(max(s.mSuspensionDamage))), **_PCT),
             "fuel.fuel_in_tank_kg": FieldSpec(
                 CHANNEL, sm_x(lambda s: litres_to_kg(float(s.mFuelLevel) * float(s.mFuelCapacity))),
                 min_val=0.0, max_val=300.0),

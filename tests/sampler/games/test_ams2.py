@@ -273,3 +273,18 @@ def test_ams2_timed_race_counts_the_additional_lap(tmp_path: Path) -> None:
             assert fuel.data["race_laps_remaining"] == pytest.approx(4.01, abs=0.02)
     finally:
         conn.close()
+
+
+# ------------------------------------------------------------------------------ damage
+
+
+def test_damage_is_reported_as_percent() -> None:
+    own = decode(block(mAeroDamage=0.25, mEngineDamage=0.1, mSuspensionDamage=[0.0, 0.4, 0.05, 0.0])).own_car
+    assert (own.aero_damage_pct, own.engine_damage_pct, own.suspension_damage_pct) == (25.0, 10.0, 40.0)
+
+
+def test_an_undamaged_car_reads_zero() -> None:
+    own = decode(block()).own_car
+    assert (own.aero_damage_pct, own.engine_damage_pct, own.suspension_damage_pct) == (0.0, 0.0, 0.0)
+    caps = AMS2_SPEC.build_decoder().capabilities()
+    assert caps["own_car.part_detached"] == caps["own_car.engine_overheating"] == Provenance.UNAVAILABLE
