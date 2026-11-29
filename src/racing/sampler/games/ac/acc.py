@@ -65,9 +65,15 @@ from racing.sampler.games.ac.structs import ACC_STRUCTS, wstr
 
 logger = logging.getLogger("racing.sampler.acc")
 
-# PROVISIONAL, like CAR_DAMAGE_PCT_PER_UNIT: suspensionDamage's scale is undocumented and no
-# recording with a hit exists yet; calibrate it from one.
-SUSPENSION_DAMAGE_PCT_PER_UNIT = 1.0
+# Damage scales, calibrated from crash recordings (2026-11-29):
+# - carDamage is front, rear, left, right, then their sum, with no upper bound. A front hit that
+#   brought out the meatball read 82; a wreck that left the car without power read 633. 100 %
+#   is taken as ACC_CAR_DESTROYED_DAMAGE, and the sum is left out so one zone is measured.
+# - suspensionDamage is a 0-1 fraction per corner (FL, FR, RL, RR).
+ACC_CAR_DESTROYED_DAMAGE = 600.0
+ACC_CAR_DAMAGE_PCT_PER_UNIT = 100.0 / ACC_CAR_DESTROYED_DAMAGE
+ACC_CAR_DAMAGE_ZONES = 4  # carDamage[4] is the sum of these
+SUSPENSION_DAMAGE_PCT_PER_UNIT = 100.0
 
 # carModel -> percentage points added to physics.brakeBias * 100 to match the in-car display.
 BRAKE_BIAS_FILE = Path(__file__).with_name("acc_brake_bias.yaml")
@@ -219,6 +225,10 @@ class AccSpec(AcSpec):
                 "tyres.compound": FieldSpec(
                     "graphics",
                     self.g("tyreCompound", lambda v: (wstr(v).replace("_compound", "") or None)),
+                ),
+                "own_car.aero_damage_pct": FieldSpec(
+                    "physics",
+                    self.p("carDamage", lambda v: damage_pct(v[:ACC_CAR_DAMAGE_ZONES], ACC_CAR_DAMAGE_PCT_PER_UNIT)),
                 ),
                 "own_car.suspension_damage_pct": FieldSpec(
                     "physics", self.p("suspensionDamage", lambda v: damage_pct(v, SUSPENSION_DAMAGE_PCT_PER_UNIT))

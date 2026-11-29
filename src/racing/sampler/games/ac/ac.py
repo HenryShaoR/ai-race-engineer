@@ -63,9 +63,10 @@ AC_SESSION_TYPES: dict[int, SessionType] = {
     6: SessionType.PRACTICE,  # drag
 }
 
-# PROVISIONAL: carDamage's scale is undocumented. AC recordings show 0 to about 75 after hits,
-# so one unit is taken as one percent until a recording with a crash is compared with the
-# damage the game showed. AC only reports damage when the server's damage setting is on.
+# PROVISIONAL for AC (ACC has its own, calibrated scale in acc.py): carDamage's scale is
+# undocumented. AC recordings show 0 to about 75 after hits, so one unit is taken as one percent
+# until an AC recording with a crash is compared with the damage the game showed. AC only
+# reports damage when the server's damage setting is on.
 CAR_DAMAGE_PCT_PER_UNIT = 1.0
 
 

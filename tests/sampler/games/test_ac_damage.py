@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from racing.common.canonical import Provenance
 from racing.sampler.games.ac.ac import AC_SPEC, CAR_DAMAGE_PCT_PER_UNIT
-from racing.sampler.games.ac.acc import ACC_SPEC, SUSPENSION_DAMAGE_PCT_PER_UNIT
+from racing.sampler.games.ac.acc import ACC_SPEC
 from tests.support.ac import ac_graphics, ac_physics, ac_static, decode_ac
 from tests.support.acc import acc_graphics, acc_physics, acc_static, decode_acc
 
@@ -36,8 +36,15 @@ def test_ac_reports_no_suspension_engine_or_detached_damage() -> None:
         assert caps[f"own_car.{name}"] == Provenance.UNAVAILABLE
 
 
-def test_acc_aero_and_suspension_damage() -> None:
-    own = _acc(carDamage=[0.0, 30.0, 0.0, 0.0, 0.0], suspensionDamage=[0.0, 0.0, 8.0, 2.0]).own_car
-    assert own.aero_damage_pct == round(30.0 * CAR_DAMAGE_PCT_PER_UNIT, 1)
-    assert own.suspension_damage_pct == round(8.0 * SUSPENSION_DAMAGE_PCT_PER_UNIT, 1)
+def test_acc_aero_damage_is_the_worst_zone_on_the_calibrated_scale() -> None:
+    # Values from data/acc_crash.rec after the second hit; carDamage[4] is the zones' sum.
+    own = _acc(carDamage=[200.418, 159.578, 18.811, 63.21, 442.017]).own_car
+    assert own.aero_damage_pct == 33.4  # the front, 200 of the 600 that left a car without power
+    assert _acc(carDamage=[632.755, 0.0, 0.0, 0.0, 632.755]).own_car.aero_damage_pct == 100.0
+
+
+def test_acc_suspension_damage_is_a_fraction_per_corner() -> None:
+    own = _acc(suspensionDamage=[0.0, 0.1414, 0.0, 0.0]).own_car  # right front, first hit
+    assert own.suspension_damage_pct == 14.1
+    assert _acc(suspensionDamage=[0.5569, 0.735, 0.3936, 0.5712]).own_car.suspension_damage_pct == 73.5
     assert ACC_SPEC.build_decoder().capabilities()["own_car.suspension_damage_pct"] == Provenance.NATIVE
