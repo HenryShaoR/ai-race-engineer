@@ -102,6 +102,15 @@ export function reduce(state: LiveState, msg: ServerMessage): Partial<LiveState>
   }
 }
 
+/** Seconds without a heartbeat after which a "running" sampler counts as gone. */
+export const HEARTBEAT_STALE_S = 5;
+
+/** Whether a session is being driven now: not ended, and the sampler is running and recently heard from. */
+export function isSessionLive(session: SessionRow | null, heartbeat: Heartbeat | null, nowS: number): boolean {
+  if (!session || session.ended_at !== null || !heartbeat) return false;
+  return heartbeat.status === "running" && nowS - heartbeat.updated_at < HEARTBEAT_STALE_S;
+}
+
 interface LiveActions {
   dispatch: (msg: ServerMessage) => void;
   setConnected: (connected: boolean) => void;

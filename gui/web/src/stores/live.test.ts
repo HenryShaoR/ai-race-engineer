@@ -1,5 +1,5 @@
 import type { DomainRow, RaceEvent, ServerMessage, SessionRow } from "../lib/types";
-import { initialState, type LiveState, MAX_EVENTS, reduce } from "./live";
+import { initialState, isSessionLive, type LiveState, MAX_EVENTS, reduce } from "./live";
 
 const session = (id: number): SessionRow => ({
   id, session_uid: `uid${id}`, game_id: "f1", track: "monza", session_type: "race", started_at: 1, ended_at: null,
@@ -47,6 +47,15 @@ describe("live reducer", () => {
     for (let i = 3; i < MAX_EVENTS + 10; i++) state = apply(state, { t: "event", event: event(i) });
     expect(state.events).toHaveLength(MAX_EVENTS);
     expect(state.events[state.events.length - 1].id).toBe(MAX_EVENTS + 9);
+  });
+
+  it("counts a session as live only while the sampler runs and reports in", () => {
+    const hb = { status: "running", game_id: "f1", updated_at: 100 };
+    expect(isSessionLive(session(1), hb, 102)).toBe(true);
+    expect(isSessionLive(session(1), hb, 106)).toBe(false); // heartbeat stale
+    expect(isSessionLive(session(1), { ...hb, status: "stopped" }, 101)).toBe(false);
+    expect(isSessionLive({ ...session(1), ended_at: 99 }, hb, 101)).toBe(false);
+    expect(isSessionLive(null, hb, 101)).toBe(false);
   });
 
   it("tracks processes, logs and the database profile", () => {

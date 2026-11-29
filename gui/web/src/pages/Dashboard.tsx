@@ -1,11 +1,14 @@
 // Live dashboard. Each card subscribes to only the domain it shows.
 
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { SessionTable } from "../components/SessionTable";
 import { TimeSeries, type SeriesSpec } from "../components/TimeSeries";
 import { Badge, Card, Empty, Stat } from "../components/ui";
-import { clock, DASH, label, lapTime, num } from "../lib/format";
-import type { FlagType, TyreCorner } from "../lib/types";
-import { useLive } from "../stores/live";
+import { api } from "../lib/api";
+import { clock, DASH, dateTime, label, lapTime, num } from "../lib/format";
+import type { FlagType, SessionSummary, TyreCorner } from "../lib/types";
+import { isSessionLive, useLive } from "../stores/live";
 import { HISTORY_S, speedRpm } from "../stores/telemetry";
 
 const SPEED_RPM: SeriesSpec[] = [
@@ -27,29 +30,59 @@ function useNow(intervalMs = 1000): number {
   return now;
 }
 
-function SessionBanner() {
+function useIsLive(): boolean {
+  const session = useLive((s) => s.session);
+  const heartbeat = useLive((s) => s.heartbeat);
+  return isSessionLive(session, heartbeat, useNow());
+}
+
+function SessionBanner({ live }: { live: boolean }) {
   const session = useLive((s) => s.session);
   const info = useLive((s) => s.domains.session);
   const heartbeat = useLive((s) => s.heartbeat);
-  const now = useNow();
-  const age = heartbeat ? Math.max(0, now - heartbeat.updated_at) : null;
-  const live = heartbeat?.status === "running" && age !== null && age < 5;
   const tone = live ? "good" : heartbeat?.status === "waiting" ? "warn" : "idle";
-  const text = !heartbeat ? "No sampler yet" : live ? "Telemetry live" : heartbeat.status === "running" ? "Telemetry stale" : label(heartbeat.status);
+  const text = live ? "Live"
+    : heartbeat?.status === "waiting" ? "Waiting for the game"
+    : heartbeat?.status === "running" ? "Telemetry stale"
+    : "No active session";
   return (
     <div className="banner">
       <Badge tone={tone}>{text}</Badge>
       {session ? (
         <>
+          {live ? null : <span className="muted">Last session:</span>}
           <strong>{info?.track_name ?? session.track ?? "Unknown track"}</strong>
           <span>{label(info?.session_type ?? session.session_type)}</span>
           <span className="muted">{session.game_id}</span>
+          {live ? null : <span className="muted">{session.ended_at ? `ended ${dateTime(session.ended_at)}` : `started ${dateTime(session.started_at)}`}</span>}
           {info?.total_laps ? <span className="muted">{info.total_laps} laps</span> : null}
         </>
-      ) : (
-        <span className="muted">Start the sampler on the Processes page, then drive.</span>
-      )}
+      ) : null}
+      {live ? null : <span className="muted">Start the sampler on the Processes page, then drive.</span>}
     </div>
+  );
+}
+
+const RECENT = 5;
+
+function RecentSessions() {
+  const sessionId = useLive((s) => s.session?.id);
+  const status = useLive((s) => s.heartbeat?.status);
+  const profile = useLive((s) => s.dbProfile);
+  const [items, setItems] = useState<SessionSummary[] | null>(null);
+
+  useEffect(() => {
+    api.get<{ items: SessionSummary[] }>(`/api/sessions?limit=${RECENT}`)
+      .then((r) => setItems(r.items))
+      .catch(() => setItems([]));
+  }, [sessionId, status, profile]);
+
+  return (
+    <Card title="Recent sessions" extra={<Link to="/sessions">All sessions</Link>}>
+      {items === null ? null : items.length === 0
+        ? <Empty>No sessions yet. Start the sampler on the Processes page, then drive.</Empty>
+        : <SessionTable items={items} />}
+    </Card>
   );
 }
 
@@ -213,10 +246,12 @@ function RadioCard() {
 }
 
 export function Dashboard() {
+  const live = useIsLive();
   return (
     <div className="page">
-      <SessionBanner />
-      <div className="grid">
+      <SessionBanner live={live} />
+      {live ? null : <RecentSessions />}
+      <div className={live ? "grid" : "grid last-session"}>
         <DriveCard />
         <LapCard />
         <FuelCard />

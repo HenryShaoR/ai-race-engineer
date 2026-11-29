@@ -75,6 +75,9 @@ button, select, input { font: inherit; color: inherit; }
 .card.tall { max-height: 420px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 
+/* The last session's final state, shown under the recent sessions when nothing is live. */
+.grid.last-session { opacity: 0.6; }
+.card-head a { color: var(--info); text-decoration: none; font-size: 13px; }
 .banner { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 10px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px 16px; }
