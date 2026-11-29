@@ -135,6 +135,8 @@ class EventPolicy:
 
     # Events these types announce make a position change in the same window redundant.
     pit_exit_covers_position_s = 10.0
+    # The meatball callout already tells the driver about the damage that brought it out.
+    meatball_covers_damage_s = 10.0
     # Types that stay in the conversation, unspoken, when throttled (they carry context).
     _KEEP_WHEN_THROTTLED = (EventType.LAP_COMPLETED, EventType.POSITION_CHANGED)
 
@@ -153,6 +155,8 @@ class EventPolicy:
             if event.type == EventType.FLASHBACK:
                 self._forget_after_flashback()
             return EventDecision(EventAction.INJECT_SILENT, "silent_event_type")
+        if self._covered_by_meatball(event, now):
+            return EventDecision(EventAction.INJECT_SILENT, "covered_by_meatball")
         if event.type in self.fixed_callout_types:
             action, reason = EventAction.SPEAK_FIXED, "fixed_callout"
         elif event.type in self.llm_respond_types:
@@ -168,6 +172,13 @@ class EventPolicy:
             return throttled
         self._spoken(event, now)
         return EventDecision(action, reason)
+
+    def _covered_by_meatball(self, event: EventRecord, now: float) -> bool:
+        """Damage just after the meatball was spoken; an engine failure is news and still heard."""
+        if event.type != EventType.CAR_DAMAGE or event.payload.get("area") == "engine_failed":
+            return False
+        meatball = self._last_spoken_by_type.get(EventType.ORANGE_FLAG)
+        return meatball is not None and now - meatball <= self.meatball_covers_damage_s
 
     def _forget_after_flashback(self) -> None:
         """The race went back in time: lap, position and pit events may come again."""
