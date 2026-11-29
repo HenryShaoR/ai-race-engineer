@@ -12,6 +12,7 @@ from racing.sampler.buffers.base import TelemetryBuffer
 from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.context import ContextTracker
 from racing.sampler.decoders.base import GameDecoder
+from racing.sampler.rules.damage import DamageRule
 from racing.sampler.rules.flags import FlagRule
 from racing.sampler.rules.fuel import FuelRule
 from racing.sampler.rules.laps import LapRule
@@ -34,7 +35,7 @@ def default_sinks() -> list[Sink]:
         CurrentStateSink(),
         SampleSink(),
         LapSink(),
-        EventSink(rules=[FlagRule(), FuelRule(), LapRule(), PositionRule(), PitRule(), TyreWearRule()]),
+        EventSink(rules=[FlagRule(), FuelRule(), LapRule(), PositionRule(), PitRule(), TyreWearRule(), DamageRule()]),
     ]
 
 

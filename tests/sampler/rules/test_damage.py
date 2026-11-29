@@ -1,0 +1,107 @@
+"""DamageRule: new damage is announced once per hit; damage carried in or repaired is not."""
+
+from __future__ import annotations
+
+from racing.common.canonical import OwnCarState
+from racing.common.events.catalog import EventType
+from racing.sampler.rules.damage import DamageRule
+from tests.support.rules import RuleDriver, frame
+
+
+def _f(ts: float, aero: float | None = 0.0, **own: object):
+    return frame(ts, own_car=OwnCarState(current_lap=4, aero_damage_pct=aero, **own))
+
+
+def _areas(events) -> list[str]:
+    assert all(ev.event_type == EventType.CAR_DAMAGE for ev in events)
+    return [ev.payload["area"] for ev in events]
+
+
+def test_a_hit_fires_once_after_two_samples() -> None:
+    drive = RuleDriver(DamageRule())
+    assert drive(_f(0, 0.0)) == []
+    assert drive(_f(1, 12.0)) == []  # debouncing
+    (ev,) = drive(_f(2, 12.0, engine_damage_pct=0.0))
+    assert ev.payload == {"area": "aero", "damage_pct": 12.0, "increase_pct": 12.0, "aero_damage_pct": 12.0,
+                          "engine_damage_pct": 0.0, "suspension_damage_pct": None, "part_detached": None,
+                          "engine_overheating": None}
+    assert (ev.dedupe_key, ev.lap) == ("car_damage:aero:12", 4)
+    assert drive.run([_f(t, 12.0) for t in range(3, 8)]) == []
+
+
+def test_small_rises_add_up_until_5_points_above_the_last_announcement() -> None:
+    drive = RuleDriver(DamageRule())
+    assert drive.run([_f(0, 10.0), _f(1, 12.0), _f(2, 13.0), _f(3, 14.9), _f(4, 14.9)]) == []
+    (ev,) = drive.run([_f(5, 15.0), _f(6, 15.0)])
+    assert (ev.payload["damage_pct"], ev.payload["increase_pct"]) == (15.0, 5.0)
+    assert drive.run([_f(7, 19.0), _f(8, 19.0)]) == []
+
+
+def test_a_single_sample_spike_is_ignored() -> None:
+    drive = RuleDriver(DamageRule())
+    assert drive.run([_f(0, 0.0), _f(1, 30.0), _f(2, 0.0), _f(3, 0.0)]) == []
+
+
+def test_damage_from_before_the_first_sample_is_not_new() -> None:
+    drive = RuleDriver(DamageRule())
+    assert drive.run([_f(0, 40.0, part_detached=True), _f(1, 40.0, part_detached=True), _f(2, 41.0)]) == []
+
+
+def test_a_part_off_or_overheating_fires_and_comes_first() -> None:
+    drive = RuleDriver(DamageRule())
+    drive(_f(0, 0.0, part_detached=False, engine_overheating=False))
+    events = drive.run([_f(1, 20.0, part_detached=True, engine_overheating=False)] * 2)
+    assert _areas(events) == ["detached"]
+    assert (events[0].payload["damage_pct"], events[0].payload["aero_damage_pct"]) == (None, 20.0)
+    assert events[0].dedupe_key == "car_damage:detached:on"
+    # The aero rise was announced with it; overheating later is new.
+    assert _areas(drive.run([_f(2, 20.0, part_detached=True, engine_overheating=True)] * 2)) == ["overheating"]
+
+
+def test_the_largest_rise_names_the_area() -> None:
+    drive = RuleDriver(DamageRule())
+    drive(_f(0, 0.0, engine_damage_pct=0.0, suspension_damage_pct=0.0))
+    events = drive.run([_f(1, 8.0, engine_damage_pct=0.0, suspension_damage_pct=30.0)] * 2)
+    assert _areas(events) == ["suspension"]
+
+
+def test_a_repair_resets_the_baseline() -> None:
+    drive = RuleDriver(DamageRule())
+    assert _areas(drive.run([_f(0, 0.0), _f(1, 25.0), _f(2, 25.0)])) == ["aero"]
+    assert drive(_f(3, 0.0)) == []  # repaired in the pits
+    assert _areas(drive.run([_f(4, 10.0), _f(5, 10.0)])) == ["aero"]
+
+
+def test_a_cooled_engine_can_overheat_again() -> None:
+    drive = RuleDriver(DamageRule())
+    hot, cool = _f(0, engine_overheating=True), _f(0, engine_overheating=False)
+    drive(cool)
+    assert _areas(drive.run([hot, hot])) == ["overheating"]
+    assert drive.run([cool, cool]) == []
+    assert _areas(drive.run([hot, hot])) == ["overheating"]
+
+
+def test_a_rewind_to_before_the_hit_announces_it_again_if_it_happens_again() -> None:
+    drive = RuleDriver(DamageRule())
+    assert _areas(drive.run([_f(0, 0.0), _f(1, 20.0), _f(2, 20.0)])) == ["aero"]
+    assert drive(_f(3, 0.0), rewind_to=0.5) == []
+    assert _areas(drive.run([_f(4, 20.0), _f(5, 20.0)])) == ["aero"]
+
+
+def test_a_rewind_that_keeps_the_damage_does_not_repeat_it() -> None:
+    drive = RuleDriver(DamageRule())
+    assert _areas(drive.run([_f(0, 0.0), _f(1, 20.0), _f(2, 20.0)])) == ["aero"]
+    assert drive(_f(3, 20.0), rewind_to=2.5) == []
+    assert drive.run([_f(4, 20.0), _f(5, 20.0)]) == []
+
+
+def test_a_new_session_starts_from_a_new_baseline() -> None:
+    drive = RuleDriver(DamageRule())
+    assert drive(_f(0, 0.0)) == []
+    assert drive(_f(1, 30.0), new_session=True) == []
+    assert drive.run([_f(2, 30.0), _f(3, 30.0)]) == []
+
+
+def test_games_without_damage_emit_nothing() -> None:
+    drive = RuleDriver(DamageRule())
+    assert drive.run([_f(t, aero=None) for t in range(4)] + [frame(9.0)]) == []

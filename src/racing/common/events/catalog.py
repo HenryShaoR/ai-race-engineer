@@ -210,12 +210,12 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     EventTypeSpec(
         event_type=EventType.CAR_DAMAGE,
         response=Response.CALLOUT,
-        description="New aerodynamic or mechanical damage detected on player car.",
+        description="New aero, engine or suspension damage, a part off, or the engine overheating on player car.",
         priority=2,
         critical=True,
         mutable=True,
         default_subscribed=_session_defaults(race=True, qualifying=True, practice=False),
-        required_capabilities=("own_car.wing_damage_fl_pct",),
+        required_capabilities=("own_car.aero_damage_pct",),  # every game reports it
         default_ttl_s=25.0,
     ),
     EventTypeSpec(

@@ -40,6 +40,7 @@ from racing.devtools.simulate_db import IncrementalDbSimulator
 from racing.devtools.simulate_db import main as simulate_db_cli
 from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.games.f1.auto import F1_25_SPEC, F1_26_SPEC, F1AutoDecoder
+from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
 from tests.support.f1 import _build_f1_replay_fixture
 from tests.support.fakes import FakeClock
@@ -870,6 +871,7 @@ def _build_five_lap_race_db(db_path: Path, *, wing_damage_fr_pct: float = 17.0) 
                     ers_deploy_mode="none",
                     wing_damage_fl_pct=0.0,
                     wing_damage_fr_pct=wing_damage_fr_pct,
+                    aero_damage_pct=wing_damage_fr_pct,  # F1: the worst aero part
                 )
                 fuel_state = FuelState(
                     fuel_in_tank_kg=fuel_kg,
@@ -1978,6 +1980,46 @@ def test_tyre_wear_is_active_past_the_games_warning(tmp_path: Path, game_id: str
     tyres = TyresState(fl=TyreCorner(wear_pct=wear))
     data = _active_state(tmp_path, "tyre_wear_warning", game_id=game_id, tyres=tyres)
     assert data["currently_active"] is active
+
+
+
+def _supported(tmp_path: Path, game_id: str) -> dict[str, bool]:
+    """Which event types get_event_types reports as supported with the game's decoder capabilities."""
+    caps = default_registry().get(game_id).build_decoder().capabilities()
+    conn = connect_db(tmp_path / "supported.db")
+    try:
+        apply_migrations(conn)
+        _seed_synthetic_session(conn, game_id=game_id, capabilities=caps, updated_at=100.0)
+        with LocalHarness.from_db(conn, clock=FakeClock(100.5)) as harness:
+            data = harness.call("get_event_types").data
+            assert data is not None
+            return {e["event_type"]: e["supported"] for e in data["event_types"]}
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("game_id", default_registry().list_games())
+def test_car_damage_is_supported_in_every_game(tmp_path: Path, game_id: str) -> None:
+    assert _supported(tmp_path, game_id)["car_damage"] is True
+
+
+@pytest.mark.parametrize(
+    ("own", "active", "text"),
+    [
+        (OwnCarState(aero_damage_pct=0.0, engine_damage_pct=0.0), False, None),
+        (OwnCarState(aero_damage_pct=50.0), True, "aero 50%"),
+        (OwnCarState(aero_damage_pct=0.0, suspension_damage_pct=12.0), True, "suspension 12%"),
+        (OwnCarState(aero_damage_pct=0.0, part_detached=True), True, "part detached"),
+        (OwnCarState(engine_overheating=True), True, "engine overheating"),
+    ],
+)
+def test_car_damage_is_active_when_any_damage_is_present(
+    tmp_path: Path, own: OwnCarState, active: bool, text: str | None
+) -> None:
+    data = _active_state(tmp_path, "car_damage", game_id="rf2", own_car=own)
+    assert data["currently_active"] is active
+    if text is not None:
+        assert text in data["active_state"]
 
 
 if __name__ == "__main__":

@@ -287,11 +287,22 @@ class SubscriptionService:
 
     def _active_car_damage(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
         own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
-        if own_snap is not None and own_snap.state is not None:
-            fl_dmg = own_snap.state.wing_damage_fl_pct or 0.0
-            fr_dmg = own_snap.state.wing_damage_fr_pct or 0.0
-            if fl_dmg > 0.0 or fr_dmg > 0.0:
-                return True, f"Front wing damage already present (FL={fl_dmg:.0f}%, FR={fr_dmg:.0f}%)"
+        own = own_snap.state if own_snap is not None else None
+        if own is None:
+            return False, None
+        present = [
+            f"{label} {pct:.0f}%"
+            for label, pct in (
+                ("aero", own.aero_damage_pct),
+                ("engine", own.engine_damage_pct),
+                ("suspension", own.suspension_damage_pct),
+            )
+            if pct
+        ]
+        present += [label for label, flag in (("part detached", own.part_detached),
+                                               ("engine overheating", own.engine_overheating)) if flag]
+        if present:
+            return True, f"Car damage already present ({', '.join(present)})"
         return False, None
 
     def _active_drs(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
