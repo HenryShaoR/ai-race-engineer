@@ -2011,6 +2011,7 @@ def test_car_damage_is_supported_in_every_game(tmp_path: Path, game_id: str) -> 
         (OwnCarState(aero_damage_pct=0.0, suspension_damage_pct=12.0), True, "suspension 12%"),
         (OwnCarState(aero_damage_pct=0.0, part_detached=True), True, "part detached"),
         (OwnCarState(engine_overheating=True), True, "engine overheating"),
+        (OwnCarState(aero_damage_pct=0.0, engine_failed=True), True, "engine failed"),
     ],
 )
 def test_car_damage_is_active_when_any_damage_is_present(

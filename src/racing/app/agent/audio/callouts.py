@@ -26,6 +26,7 @@ DEFAULT_CALLOUT_PHRASES: dict[str, str] = {
     "safety_car": "Safety car deployed.",
     "low_fuel": "Low fuel warning, manage fuel.",
     "car_damage": "Car damage detected.",
+    "engine_failure": "Engine failure. Get the car off the racing line safely.",
     "blue_flag": "Blue flag, let the car behind through.",
     "last_lap": "White flag, last lap. Bring it home.",
     "black_flag": "Black flag, black flag. Box this lap.",
@@ -36,6 +37,7 @@ DEFAULT_CALLOUT_PHRASES: dict[str, str] = {
 # Optional clips for a variant of an event; when the WAV is missing the base event's clip plays.
 VARIANT_CLIP_FALLBACKS: dict[str, str] = {
     "race_start": "green_flag",
+    "engine_failure": "car_damage",
 }
 
 
@@ -43,6 +45,8 @@ def clip_key(event: EventRecord) -> str:
     """Clip name for an event: a variant such as ``race_start`` or the event type itself."""
     if event.type == EventType.GREEN_FLAG and event.payload.get("race_start"):
         return "race_start"
+    if event.type == EventType.CAR_DAMAGE and event.payload.get("area") == "engine_failed":
+        return "engine_failure"
     return event.type
 
 
@@ -190,11 +194,9 @@ class CalloutLibrary:
         """Return a short radio phrase describing a fixed callout event."""
         if event.type == EventType.YELLOW_FLAG and "sector" in event.payload:
             return f"Yellow flag sector {event.payload['sector']}."
-        if event.type == EventType.GREEN_FLAG and event.payload.get("race_start"):
-            return DEFAULT_CALLOUT_PHRASES["race_start"]
         if event.type == EventType.GREEN_FLAG and event.payload.get("restart"):
             return "Green flag, race restarted."
-        return DEFAULT_CALLOUT_PHRASES.get(event.type, f"Event {event.type}.")
+        return DEFAULT_CALLOUT_PHRASES.get(clip_key(event), f"Event {event.type}.")
 
     def missing_wav_files(self) -> list[str]:
         """Return filenames from STANDARD_CALLOUT_FILES not yet present on disk."""

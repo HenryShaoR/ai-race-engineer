@@ -24,7 +24,7 @@ def test_a_hit_fires_once_it_stopped_rising() -> None:
     (ev,) = drive(_f(2, 12.0, engine_damage_pct=0.0))
     assert ev.payload == {"area": "aero", "damage_pct": 12.0, "increase_pct": 12.0, "aero_damage_pct": 12.0,
                           "engine_damage_pct": 0.0, "suspension_damage_pct": None, "part_detached": None,
-                          "engine_overheating": None}
+                          "engine_overheating": None, "engine_failed": None}
     assert (ev.dedupe_key, ev.lap) == ("car_damage:aero:12", 4)
     assert drive.run([_f(t, 12.0) for t in range(3, 8)]) == []
 
@@ -127,3 +127,18 @@ def test_damage_that_keeps_creeping_up_is_announced_after_2_seconds() -> None:
     drive(_f(0.0, engine_damage_pct=0.0))
     frames = [_f(1.0 + i * 0.25, engine_damage_pct=6.0 + i) for i in range(9)]  # changes every sample
     assert _areas(drive.run(frames)) == ["engine"]
+
+
+def test_an_engine_failure_comes_before_any_other_damage() -> None:
+    drive = RuleDriver(DamageRule())
+    drive(_f(0, 0.0, engine_failed=False, part_detached=False))
+    events = drive.run([_f(t, 90.0, engine_failed=True, part_detached=True) for t in (1, 2)])
+    assert _areas(events) == ["engine_failed"]
+    assert events[0].payload["engine_failed"] is True and events[0].dedupe_key == "car_damage:engine_failed:on"
+
+
+def test_an_engine_failing_after_the_crash_is_a_second_event() -> None:
+    drive = RuleDriver(DamageRule())  # data/acc_crash_engine.rec: wreck, then no power 5 s later
+    drive(_f(0, 0.0, engine_failed=False))
+    assert _areas(drive.run([_f(t, 100.0, engine_failed=False) for t in (1, 2)])) == ["aero"]
+    assert _areas(drive.run([_f(t, 100.0, engine_failed=True) for t in (6, 7)])) == ["engine_failed"]
