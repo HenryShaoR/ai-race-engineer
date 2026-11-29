@@ -82,6 +82,15 @@ async def get_samples(request: web.Request) -> web.Response:
     return web.json_response(data)
 
 
+@routes.get("/api/sessions/{sid}/traces")
+async def get_traces(request: web.Request) -> web.Response:
+    """The 10 Hz driving trace: ?lap=3&max_points=5000 (sessions recorded before it existed have none)."""
+    max_points = _int_query(request, "max_points", 5000, low=2, high=50000)
+    lap = _int_query(request, "lap", 0, low=0, high=10**6) if "lap" in request.query else None
+    return web.json_response(await _history(
+        request, lambda repo, sid: repo.traces_columns(sid, lap=lap, max_points=max_points)))
+
+
 @routes.get("/api/sessions/{sid}/conversation")
 async def get_conversation(request: web.Request) -> web.Response:
     return web.json_response({"items": await _history(request, lambda repo, sid: repo.conversation(sid))})

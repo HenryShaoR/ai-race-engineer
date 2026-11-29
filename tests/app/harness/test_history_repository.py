@@ -129,3 +129,15 @@ def test_delete_session_cascades(tmp_path: Path) -> None:
     for table in ("laps", "samples", "events", "conversation_turns", "current_state"):
         assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE session_id = ?", (first,)).fetchone()[0] == 0
     assert repo.list_sessions()[1] == 0
+
+
+def test_traces_by_lap(tmp_path: Path) -> None:
+    conn = _db(tmp_path)
+    repo = SqliteHistoryRepository(conn)
+    sid = repo.latest_session()["id"]
+    full = repo.traces_columns(sid)
+    assert full["total"] > 0 and len(full["fields"]["throttle_pct"]) == full["total"]
+    assert set(full["fields"]) >= {"lap_distance_m", "speed_kph", "brake_pct", "status", "ers_store_pct"}
+    lap = full["lap"][0]
+    assert set(repo.traces_columns(sid, lap=lap)["lap"]) == {lap}
+    assert repo.traces_columns(sid, lap=999)["total"] == 0

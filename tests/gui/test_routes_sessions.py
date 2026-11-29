@@ -23,6 +23,8 @@ def test_session_detail_routes(settings) -> None:
         assert (await client.get(f"/api/sessions/{sid}/samples")).status == 400
         timeline = (await (await client.get(f"/api/sessions/{sid}/timeline")).json())["items"]
         assert timeline and timeline[0]["kind"] == "event"
+        traces = await (await client.get(f"/api/sessions/{sid}/traces")).json()
+        assert traces["total"] > 0 and "throttle_pct" in traces["fields"]
         assert (await (await client.get(f"/api/sessions/{sid}/conversation")).json())["items"] == []
         assert (await client.get("/api/sessions/999")).status == 404
         assert (await client.get("/api/sessions/999/laps")).status == 404

@@ -35,6 +35,26 @@ def _sample_fields() -> frozenset[str]:
 #: Dotted sample payload paths that ``samples_columns`` accepts (plotted values only).
 SAMPLE_FIELDS = _sample_fields()
 
+#: The traces table's value columns (migration 005), in the order ``traces_columns`` returns them.
+TRACE_COLUMNS = ("lap_distance_m", "speed_kph", "throttle_pct", "brake_pct", "gear",
+                 "ers_store_pct", "ers_deployed_j", "ers_mode", "status")
+
+
+def _thinned(conn: sqlite3.Connection, table: str, select: str, where: str, params: list[Any],
+             max_points: int) -> tuple[list[tuple[Any, ...]], int, int]:
+    """Rows of ``table`` in id order, every stride-th one (plus the last) to stay within ``max_points``."""
+    total = int(conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}", params).fetchone()[0])
+    stride = max(1, -(-total // max(2, int(max_points))))
+    rows = conn.execute(
+        f"""
+        SELECT {select} FROM (
+            SELECT *, ROW_NUMBER() OVER (ORDER BY id) - 1 AS rn FROM {table} WHERE {where}
+        ) WHERE rn % ? = 0 OR rn = ? ORDER BY rn
+        """,
+        [*params, stride, total - 1],
+    ).fetchall()
+    return [tuple(row) for row in rows], total, stride
+
 _SESSION_COLUMNS = "s.id, s.session_uid, s.game_id, s.track, s.session_type, s.started_at, s.ended_at"
 
 _SESSION_SUMMARY = f"""
@@ -116,20 +136,27 @@ class SqliteHistoryRepository:
         if lap is not None:
             where, params = where + " AND lap_number = ?", [*params, int(lap)]
         extracts = "".join(f", json_extract(payload, '$.{n}')" for n in wanted)  # names are whitelisted
-        total = int(self._conn.execute(f"SELECT COUNT(*) FROM samples WHERE {where}", params).fetchone()[0])
-        stride = max(1, -(-total // max(2, int(max_points))))
-        rows = self._conn.execute(
-            f"""
-            SELECT recorded_at, game_time_s, lap_number{extracts} FROM (
-                SELECT *, ROW_NUMBER() OVER (ORDER BY id) - 1 AS rn FROM samples WHERE {where}
-            ) WHERE rn % ? = 0 OR rn = ? ORDER BY rn
-            """,
-            [*params, stride, total - 1],
-        ).fetchall()
+        rows, total, stride = _thinned(
+            self._conn, "samples", f"recorded_at, game_time_s, lap_number{extracts}", where, params, max_points
+        )
         columns = list(zip(*rows)) if rows else [()] * (3 + len(wanted))
         return {
             "recorded_at": list(columns[0]), "game_time_s": list(columns[1]), "lap": list(columns[2]),
             "fields": {name: list(columns[3 + i]) for i, name in enumerate(wanted)},
+            "total": total, "stride": stride,
+        }
+
+    def traces_columns(self, session_id: int, *, lap: int | None = None, max_points: int = 5000) -> dict[str, Any]:
+        """The 10 Hz driving trace as columns (see ``TRACE_COLUMNS``), thinned like ``samples_columns``."""
+        where, params = "session_id = ?", [int(session_id)]
+        if lap is not None:
+            where, params = where + " AND lap_number = ?", [*params, int(lap)]
+        select = "recorded_at, game_time_s, lap_number, " + ", ".join(TRACE_COLUMNS)
+        rows, total, stride = _thinned(self._conn, "traces", select, where, params, max_points)
+        columns = list(zip(*rows)) if rows else [()] * (3 + len(TRACE_COLUMNS))
+        return {
+            "recorded_at": list(columns[0]), "game_time_s": list(columns[1]), "lap": list(columns[2]),
+            "fields": {name: list(columns[3 + i]) for i, name in enumerate(TRACE_COLUMNS)},
             "total": total, "stride": stride,
         }
 
