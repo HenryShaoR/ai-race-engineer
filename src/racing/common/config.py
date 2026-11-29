@@ -570,20 +570,17 @@ def update_ptt_config(
 
     The updated file is validated by loading it, so an invalid result is never written.
     """
+    from racing.common.config_file import read_raw, update_config  # config_file builds on this module
+
     path = Path(config_path)
     _require_yaml_path(path)
-    data: dict[str, Any] = _parse_config_file(path) if path.exists() else {}
-    voice = data.get("voice") if isinstance(data.get("voice"), dict) else {}
-    data["voice"] = voice
-    ptt = voice.get("push_to_talk") if isinstance(voice.get("push_to_talk"), dict) else {}
-    voice["push_to_talk"] = ptt
+    voice = read_raw(path).get("voice")
+    ptt = voice.get("push_to_talk") if isinstance(voice, dict) else None
+    current = ptt if isinstance(ptt, dict) else {}
     updates = {"source": source.strip().lower() if source is not None else None, "key_binding": key_binding,
                "wheel_device": wheel_device, "wheel_button": int(wheel_button) if wheel_button is not None else None}
-    ptt.update({k: v for k, v in updates.items() if v is not None})
-    ptt.setdefault("source", "both")
-    ptt.setdefault("key_binding", "F9")
-    from_mapping(AppConfig, data, "config")  # raises before anything is written
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(_yaml().safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    return path
+    values = {key: value for key, value in updates.items() if value is not None}
+    for key, default in (("source", "both"), ("key_binding", "F9")):
+        if key not in values and key not in current:
+            values[key] = default
+    return update_config(path, {f"voice.push_to_talk.{key}": value for key, value in values.items()}).path
