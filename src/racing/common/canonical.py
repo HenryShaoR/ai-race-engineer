@@ -7,6 +7,7 @@ from enum import Enum
 from typing import Any, get_type_hints
 
 from racing.common.serde import Serde
+from racing.common.units import CORNERS
 
 
 class Provenance(str, Enum):
@@ -131,6 +132,14 @@ class TyresState(Serde):
     fr: TyreCorner = field(default_factory=TyreCorner)
     rl: TyreCorner = field(default_factory=TyreCorner)
     rr: TyreCorner = field(default_factory=TyreCorner)
+
+    def most_worn(self) -> tuple[str, float] | None:
+        """The corner with the highest wear_pct and its wear, or None when no corner reports wear."""
+        wears = {c: w for c in CORNERS if (w := getattr(self, c).wear_pct) is not None}
+        if not wears:
+            return None
+        corner = max(wears, key=wears.__getitem__)
+        return corner, wears[corner]
 
 
 @dataclass

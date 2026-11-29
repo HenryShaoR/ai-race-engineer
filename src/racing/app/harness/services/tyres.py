@@ -10,6 +10,7 @@ from racing.app.harness.repositories.base import RaceRepository, SampleRecord
 from racing.app.harness.services.health import enrich_capabilities, telemetry_health
 from racing.common.canonical import DomainName, Provenance, TyreCorner, TyresState
 from racing.common.games import LOW_DEG_MIN_LAPS, MODERATE_DEG_MIN_LAPS, rules_for
+from racing.common.tyre_sets import TyreSet
 
 _CORNERS: tuple[str, ...] = ("fl", "fr", "rl", "rr")
 _METRIC_REASONS: dict[str, str] = {
@@ -22,44 +23,23 @@ _METRIC_REASONS: dict[str, str] = {
 }
 
 
-def _max_corner_wear(tyres: TyresState | None) -> float | None:
-    if tyres is None:
-        return None
-    wears = [
-        getattr(tyres, corner).wear_pct
-        for corner in _CORNERS
-        if getattr(tyres, corner).wear_pct is not None
-    ]
-    return max(wears) if wears else None
-
-
 _StintPoint = tuple[int | None, int | None, float | None, float]  # lap, tyre age, lap distance, max wear
 
 
 def _stint_points(samples: list[SampleRecord]) -> list[_StintPoint]:
-    """The current stint's samples, oldest first: walking back until the compound changes,
-    the tyres get older (a fresh set was fitted after), or wear drops by more than 5 points."""
+    """The current stint's samples, oldest first: walking back until a different tyre set
+    (see TyreSet.replaces) was on the car."""
     points: list[_StintPoint] = []
-    prev_compound: str | None = None
-    prev_age: int | None = None
-    prev_wear: float | None = None
+    later: TyreSet | None = None
     for sample in reversed(samples):
-        max_wear = _max_corner_wear(sample.tyres)
-        if max_wear is None:
+        current = TyreSet.of(sample.tyres)
+        if current is None:
             continue
-        compound = sample.tyres.visual_compound or sample.tyres.compound
-        age = sample.tyres.age_laps
-        if (
-            (prev_compound is not None and compound is not None and compound != prev_compound)
-            or (prev_age is not None and age is not None and age > prev_age)
-            or (prev_wear is not None and max_wear > prev_wear + 5.0)
-        ):
+        if later is not None and later.replaces(current):
             break
         lap_dist = sample.own_car.lap_distance_m if sample.own_car is not None else None
-        points.append((sample.lap_number, age, lap_dist, max_wear))
-        prev_compound = compound if compound is not None else prev_compound
-        prev_age = age if age is not None else prev_age
-        prev_wear = max_wear
+        points.append((sample.lap_number, current.age_laps, lap_dist, current.max_wear_pct))
+        later = current.known_from(later)
     points.reverse()
     return points
 
