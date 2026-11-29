@@ -33,7 +33,8 @@ def status_bits(frame: CanonicalFrame) -> int:
     if car is not None:
         bits |= DRS_OPEN if car.drs_active else 0
         bits |= IN_PITS if car.in_pits or car.pit_limiter else 0
-        bits |= OVERTAKE if car.overtake_active else 0
+        # F1 26's Overtake Mode, or the overtake (boost) ERS deploy mode.
+        bits |= OVERTAKE if car.overtake_active or car.ers_deploy_mode == "overtake" else 0
     if flags is not None:
         bits |= YELLOW if flags.flag in _YELLOWS or any(f in _YELLOWS for f in flags.sector_flags) else 0
         bits |= SAFETY_CAR if flags.safety_car in (SafetyCarStatus.FULL, SafetyCarStatus.VIRTUAL) else 0

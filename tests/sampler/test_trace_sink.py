@@ -11,7 +11,7 @@ from racing.common.canonical import (
 )
 from racing.sampler.context import FrameContext
 from racing.sampler.sinks.base import WriteBatch
-from racing.sampler.sinks.traces import DRS_OPEN, IN_PITS, SAFETY_CAR, YELLOW, TraceSink, status_bits
+from racing.sampler.sinks.traces import DRS_OPEN, IN_PITS, OVERTAKE, SAFETY_CAR, YELLOW, TraceSink, status_bits
 
 
 def _frame(t: float, **car: object) -> CanonicalFrame:
@@ -38,6 +38,7 @@ def test_status_bits() -> None:
                              sector_flags=(FlagType.GREEN, FlagType.YELLOW, FlagType.GREEN))
     assert status_bits(frame) == DRS_OPEN | IN_PITS | YELLOW | SAFETY_CAR
     assert status_bits(_frame(1.0)) == 0
+    assert status_bits(_frame(1.0, ers_deploy_mode="overtake")) == OVERTAKE
 
 
 def test_a_flashback_deletes_the_rows_after_it_and_restarts_the_cadence() -> None:

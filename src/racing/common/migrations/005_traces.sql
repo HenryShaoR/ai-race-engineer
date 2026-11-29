@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS traces (
     ers_store_pct    REAL,
     ers_deployed_j   REAL,
     ers_mode         TEXT,
-    -- Bits: 1 DRS open, 2 in the pits, 4 yellow flag, 8 safety car, 16 overtake mode.
+    -- Bits: 1 DRS open, 2 in the pits, 4 yellow flag, 8 safety car, 16 overtake mode / overtake ERS deploy.
     status           INTEGER NOT NULL DEFAULT 0
 );
 
