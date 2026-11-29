@@ -32,6 +32,10 @@ def _round_trip() -> Any | None:
     rt = YAML(typ="rt")
     rt.preserve_quotes = True
     rt.width = 4096
+    # Write None as "null" (ruamel's default is an empty value), the way the example file does.
+    rt.representer.add_representer(
+        type(None), lambda rep, _: rep.represent_scalar("tag:yaml.org,2002:null", "null")
+    )
     return rt
 
 
@@ -88,7 +92,9 @@ def update_config(
     cfg_path = Path(path)
     _require_yaml_path(cfg_path)
     rt = _round_trip()
-    text = cfg_path.read_text(encoding="utf-8") if cfg_path.exists() else ""
+    raw = cfg_path.read_bytes() if cfg_path.exists() else b""
+    text = raw.decode("utf-8").replace("\r\n", "\n")
+    newline = "\r\n" if b"\r\n" in raw else "\n"
     if rt is not None:
         data = rt.load(text) if text.strip() else None
         if data is None:
@@ -106,17 +112,18 @@ def update_config(
     config = from_mapping(AppConfig, data, "config")  # raises before anything is written
 
     if not dry_run:
-        _write_atomically(cfg_path, data, rt)
+        _write_atomically(cfg_path, data, rt, newline=newline)
     return UpdateResult(path=cfg_path, comments_kept=rt is not None, config=config)
 
 
-def _write_atomically(path: Path, data: Any, rt: Any | None) -> None:
+def _write_atomically(path: Path, data: Any, rt: Any | None, *, newline: str) -> None:
+    """Write via a temp file and rename (a crash never leaves half a file), keeping the line endings."""
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         shutil.copy2(path, path.with_name(path.name + ".bak"))
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", newline=newline) as handle:
             if rt is not None:
                 rt.dump(data, handle)
             else:

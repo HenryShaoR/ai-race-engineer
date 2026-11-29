@@ -48,6 +48,23 @@ def test_set_and_unset_keep_comments_and_order(cfg: Path) -> None:
     assert read_raw(cfg)["voice"]["providers"]["gemini"]["api_key"] == "secret-key"
 
 
+def test_untouched_nulls_stay_written_as_null(tmp_path: Path) -> None:
+    pytest.importorskip("ruamel.yaml")
+    path = tmp_path / "config.yaml"
+    path.write_text("voice:\n  providers:\n    gemini:\n      base_url: null\n", encoding="utf-8")
+    update_config(path, {"voice.strategy": "turn_based", "voice.realtime.endpoint": None})
+    text = path.read_text(encoding="utf-8")
+    assert "base_url: null" in text and "endpoint: null" in text
+
+
+def test_windows_line_endings_are_kept(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_bytes(b"# mine\r\nlog_level: INFO\r\nsampler:\r\n  game_id: acc\r\n")
+    update_config(path, {"log_level": "DEBUG"})
+    data = path.read_bytes()
+    assert data.count(b"\r\n") == data.count(b"\n") and b"log_level: DEBUG\r\n" in data
+
+
 def test_unset_removes_parents_it_leaves_empty(cfg: Path) -> None:
     update_config(cfg, unset=["sampler.games.f1.udp.port"])
     assert "games" not in read_raw(cfg)["sampler"]
