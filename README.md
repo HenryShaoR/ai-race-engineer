@@ -134,7 +134,7 @@ cd gui/web; npm ci; npm run build; cd ../..
 python -m racing.gui.main            # opens http://127.0.0.1:8765
 ```
 
-On the Processes page pick **Live game** or **Replay a recording** (any `.rec` in `gui.recordings_dir`), then start the engineer. A replay runs with `--wall-clock` into `gui.replay_db_path`, so it stays out of your race history. To work on the frontend, run `python -m racing.gui.main --dev --no-browser` and `npm run dev` in `gui/web`, then open http://localhost:5173. To use a tablet or second PC, set `gui.host: 0.0.0.0` and `gui.allow_remote: true`, then open one of the LAN URLs the GUI prints at startup. There is no login, so only do this on a network you trust.
+On the Processes page pick **Live game** or **Replay a recording** (any `.rec` in `gui.recordings_dir`), then start the engineer. A replay runs with `--wall-clock` into `gui.replay_db_path`, so it stays out of your race history. While the engineer runs, the Engineer page shows what it is saying, a microphone meter marked with the speech threshold, and what it did with each event (spoke, a fixed callout, noted silently, or dropped, and why). It also lets you type a message the engineer answers on the radio, play any fixed callout, and stop its speech. To work on the frontend, run `python -m racing.gui.main --dev --no-browser` and `npm run dev` in `gui/web`, then open http://localhost:5173. To use a tablet or second PC, set `gui.host: 0.0.0.0` and `gui.allow_remote: true`, then open one of the LAN URLs the GUI prints at startup. There is no login, so only do this on a network you trust.
 
 ## Configuration
 
