@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FormProvider, SectionBody } from "../components/SchemaForm";
 import { DeviceSelect, PttBindings } from "../components/VoiceSetup";
+import { VoiceTab } from "../components/VoiceTab";
 import { Badge, Card } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { useGames } from "../lib/games";
@@ -214,6 +215,8 @@ export function Config() {
         <section className="tab-body">
           {tab === "general"
             ? <SectionBody path="" node={general} />
+            : tab === "voice" && schema.fields.voice && isSection(schema.fields.voice)
+              ? <VoiceTab root={schema.fields.voice} />
             : schema.fields[tab] && isSection(schema.fields[tab])
               ? <SectionBody path={tab} node={schema.fields[tab] as SectionNode} />
               : null}
