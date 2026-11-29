@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any, AsyncIterator, Callable, Mapping, Sequence
 
 from racing.app.agent.audio.player import AudioFrame
-from racing.common.canonical import EventRecord
+from racing.app.harness import EventRecord
 
 
 @dataclass(frozen=True)
@@ -30,10 +31,21 @@ class ToolCall:
 StreamChunk = TextDelta | AudioFrame | ToolCall
 
 
+class TurnSource(StrEnum):
+    """What started a turn."""
+
+    DRIVER = "driver"  # push-to-talk or always-on speech
+    CALLOUT = "callout"  # a fixed pre-recorded callout
+    EVENT = "event"  # a proactive event the model speaks about
+
+
 @dataclass
 class Turn:
     """Single completed or cancelled driver/proactive voice interaction turn."""
 
+    source: TurnSource = TurnSource.DRIVER
+    # An optional proactive event (a routine lap, a position change): the model may stay silent.
+    optional: bool = False
     audio_in: bytes | None = None
     text_in: str | None = None
     text_out: str | None = None
@@ -63,6 +75,22 @@ class VoiceBackend(ABC):
     async def reset_session(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
         """Forget the conversation so far and continue with new tools and prompt (a new race session)."""
         return None
+
+    def set_system_prompt(self, system_prompt: str) -> None:
+        """Use ``system_prompt`` from the next turn on, keeping the conversation."""
+        return None
+
+    async def prewarm(self) -> None:
+        """Get the connection ready ahead of a turn (the driver just pressed push-to-talk)."""
+        return None
+
+    async def maybe_resync(self) -> bool:
+        """Refresh an ageing session while idle; True when it did."""
+        return False
+
+    def model_identity(self) -> tuple[str, str | None]:
+        """(provider, model) for conversation records."""
+        return self.provider_schema or type(self).__name__, None
 
     @abstractmethod
     async def driver_turn(self, audio_clip: bytes) -> Turn:

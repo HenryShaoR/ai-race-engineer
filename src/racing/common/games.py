@@ -1,7 +1,7 @@
 """Per-game rules, terminology prompts, and strategy constants used by the app process.
 
 This is the single app-side place for game-specific knowledge. The sampler keeps its own
-game-specific code (packet/struct layouts and field maps under sampler/decoders/maps/), and
+game-specific code (packet/struct layouts and field maps under sampler/games/), and
 capabilities are derived from those field maps per session, so they are not repeated here.
 """
 
@@ -187,6 +187,4 @@ def is_refueling_allowed(game_id: str | None) -> bool:
 
 def get_game_prompt(game_id: str | None) -> str | None:
     """Return the regulation/terminology prompt addendum for a supported game_id, or None."""
-    norm = _norm(game_id)
-    rules = GAMES.get(norm) if norm else None
-    return rules.prompt if rules is not None else None
+    return rules_for(game_id).prompt

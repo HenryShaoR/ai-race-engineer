@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from collections import deque
-from dataclasses import dataclass
-from enum import Enum
 import json
 import logging
 import time
+from collections import deque
+from dataclasses import dataclass
+from enum import Enum
 from typing import Callable, Collection
 
 from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES
-from racing.common.canonical import EventRecord
-from racing.common.event_types import is_mandatory
+from racing.app.harness import EventRecord
+from racing.common.events.catalog import EventType, Response, is_mandatory, types_with
 from racing.common.laps import lap_completed_highlights
 
 logger = logging.getLogger("racing.app.agent.policy")
@@ -33,29 +33,15 @@ class EventDecision:
 
     action: EventAction
     reason: str
-    also_inject_context: bool = False
 
 
 DEFAULT_FIXED_CALLOUT_TYPES: frozenset[str] = FIXED_CALLOUT_EVENT_TYPES
 
-DEFAULT_LLM_RESPOND_TYPES: frozenset[str] = frozenset(
-    {
-        "race_finished",
-        "penalty_issued",
-        "penalty_served",
-        "tyre_wear_warning",
-        "weather_change",
-        "drs_state_changed",
-        "lap_completed",
-        "position_changed",
-        "pit_exit",
-    }
-)
-
-DEFAULT_SILENT_TYPES: frozenset[str] = frozenset({"flashback", "pit_entry"})
+DEFAULT_LLM_RESPOND_TYPES: frozenset[str] = types_with(Response.LLM)
+DEFAULT_SILENT_TYPES: frozenset[str] = types_with(Response.SILENT)
 
 PAIRED_CLEAR_TYPES: dict[str, frozenset[str]] = {
-    "green_flag": frozenset({"yellow_flag", "red_flag", "safety_car"}),
+    EventType.GREEN_FLAG: frozenset({EventType.YELLOW_FLAG, EventType.RED_FLAG, EventType.SAFETY_CAR}),
 }
 
 
@@ -140,261 +126,117 @@ class EventPolicy:
         now = float(self._clock() if now_s is None else now_s)
         self.decisions_count += 1
         self._prune(now)
+        decision = self._decide(event, now)
+        logger.debug(
+            "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
+            event.type, event.lap, event.critical, decision.action.value, decision.reason,
+        )
+        return decision
 
+    # Events these types announce make a position change in the same window redundant.
+    pit_exit_covers_position_s = 10.0
+    # Types that stay in the conversation, unspoken, when throttled (they carry context).
+    _KEEP_WHEN_THROTTLED = (EventType.LAP_COMPLETED, EventType.POSITION_CHANGED)
+
+    def _decide(self, event: EventRecord, now: float) -> EventDecision:
         if event.is_expired(now):
             self.dropped_expired += 1
-            decision = EventDecision(EventAction.DROP, "expired")
-            logger.debug(
-                "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                event.type,
-                event.lap,
-                event.critical,
-                decision.action.value,
-                decision.reason,
-            )
-            return decision
-
-        dkey = self._dedupe_key_for(event)
-        prev_seen = self._seen_keys.get(dkey)
+            return EventDecision(EventAction.DROP, "expired")
+        key = self._dedupe_key_for(event)
+        prev_seen = self._seen_keys.get(key)
         if prev_seen is not None and (now - prev_seen) <= self.dedupe_window_s:
             self.dropped_duplicate += 1
-            decision = EventDecision(EventAction.DROP, "duplicate")
-            logger.debug(
-                "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                event.type,
-                event.lap,
-                event.critical,
-                decision.action.value,
-                decision.reason,
-            )
-            return decision
+            return EventDecision(EventAction.DROP, "duplicate")
+        self._seen_keys[key] = now
 
         if event.type in self.silent_types:
-            self._seen_keys[dkey] = now
-            if event.type == "flashback":
-                stale_prefixes = (
-                    "lap_completed:",
-                    "position_changed:",
-                    "pit_entry:",
-                    "pit_exit:",
-                )
-                for k in [k for k in self._seen_keys if k.startswith(stale_prefixes)]:
-                    del self._seen_keys[k]
-            decision = EventDecision(EventAction.INJECT_SILENT, "silent_event_type")
-            logger.debug(
-                "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                event.type,
-                event.lap,
-                event.critical,
-                decision.action.value,
-                decision.reason,
-            )
-            return decision
-
+            if event.type == EventType.FLASHBACK:
+                self._forget_after_flashback()
+            return EventDecision(EventAction.INJECT_SILENT, "silent_event_type")
         if event.type in self.fixed_callout_types:
-            base_action = EventAction.SPEAK_FIXED
-            also_inject = False
-            reason = "fixed_callout"
+            action, reason = EventAction.SPEAK_FIXED, "fixed_callout"
         elif event.type in self.llm_respond_types:
-            if (
-                event.type == "penalty_issued"
-                and event.payload.get("is_player") is False
-            ):
-                self._seen_keys[dkey] = now
-                decision = EventDecision(EventAction.DROP, "non_player_penalty")
-                logger.debug(
-                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                    event.type,
-                    event.lap,
-                    event.critical,
-                    decision.action.value,
-                    decision.reason,
-                )
-                return decision
-            if event.type == "lap_completed" and (
-                self._race_finished_seen or event.payload.get("is_final_lap") is True
-            ):
-                self._seen_keys[dkey] = now
-                decision = EventDecision(EventAction.INJECT_SILENT, "final_lap_silent")
-                logger.debug(
-                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                    event.type,
-                    event.lap,
-                    event.critical,
-                    decision.action.value,
-                    decision.reason,
-                )
-                return decision
-            if event.type == "lap_completed" and not lap_completed_highlights(event.payload):
-                self._seen_keys[dkey] = now
-                decision = EventDecision(EventAction.INJECT_SILENT, "routine_lap")
-                logger.debug(
-                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                    event.type,
-                    event.lap,
-                    event.critical,
-                    decision.action.value,
-                    decision.reason,
-                )
-                return decision
-            if event.type in ("pit_entry", "pit_exit") and self._race_finished_seen:
-                self._seen_keys[dkey] = now
-                decision = EventDecision(EventAction.INJECT_SILENT, "post_finish_silent")
-                logger.debug(
-                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                    event.type,
-                    event.lap,
-                    event.critical,
-                    decision.action.value,
-                    decision.reason,
-                )
-                return decision
-            if event.type == "position_changed" and self._race_finished_seen:
-                self._seen_keys[dkey] = now
-                decision = EventDecision(EventAction.INJECT_SILENT, "post_finish_silent")
-                logger.debug(
-                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                    event.type,
-                    event.lap,
-                    event.critical,
-                    decision.action.value,
-                    decision.reason,
-                )
-                return decision
-            if (
-                event.type == "position_changed"
-                and event.payload.get("after_pit_stop") is True
-                and self._last_pit_exit_ts is not None
-                and (now - self._last_pit_exit_ts) <= 10.0
-            ):
-                self._seen_keys[dkey] = now
-                decision = EventDecision(EventAction.INJECT_SILENT, "covered_by_pit_exit")
-                logger.debug(
-                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                    event.type,
-                    event.lap,
-                    event.critical,
-                    decision.action.value,
-                    decision.reason,
-                )
-                return decision
-            if (
-                event.type == "position_changed"
-                and event.payload.get("after_flashback") is True
-            ):
-                self._seen_keys[dkey] = now
-                decision = EventDecision(EventAction.INJECT_SILENT, "flashback_correction")
-                logger.debug(
-                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                    event.type,
-                    event.lap,
-                    event.critical,
-                    decision.action.value,
-                    decision.reason,
-                )
-                return decision
-            if (
-                event.type == "position_changed"
-                and self._last_announced_position is not None
-                and event.payload.get("new_position") == self._last_announced_position
-            ):
-                self._seen_keys[dkey] = now
-                decision = EventDecision(EventAction.INJECT_SILENT, "position_reverted")
-                logger.debug(
-                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                    event.type,
-                    event.lap,
-                    event.critical,
-                    decision.action.value,
-                    decision.reason,
-                )
-                return decision
-            base_action = EventAction.INJECT_AND_RESPOND
-            also_inject = False
-            reason = "llm_proactive"
+            quiet = self._quiet(event, now)
+            if quiet is not None:
+                return quiet
+            action, reason = EventAction.INJECT_AND_RESPOND, "llm_proactive"
         else:
-            self._seen_keys[dkey] = now
-            decision = EventDecision(EventAction.INJECT_SILENT, "unmapped_event_type")
-            logger.debug(
-                "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                event.type,
-                event.lap,
-                event.critical,
-                decision.action.value,
-                decision.reason,
-            )
-            return decision
+            return EventDecision(EventAction.INJECT_SILENT, "unmapped_event_type")
 
-        mandatory_or_critical = is_mandatory(event.type) or bool(event.critical)
-        paired_clear = self._is_paired_clear(event.type)
+        throttled = self._throttled(event, now)
+        if throttled is not None:
+            return throttled
+        self._spoken(event, now)
+        return EventDecision(action, reason)
+
+    def _forget_after_flashback(self) -> None:
+        """The race went back in time: lap, position and pit events may come again."""
+        stale = ("lap_completed:", "position_changed:", "pit_entry:", "pit_exit:")
+        for k in [k for k in self._seen_keys if k.startswith(stale)]:
+            del self._seen_keys[k]
+
+    def _quiet(self, event: EventRecord, now: float) -> EventDecision | None:
+        """Why an LLM-response event should not be spoken now (None: speak it)."""
+        kind, payload = event.type, event.payload
+        if kind == EventType.PENALTY_ISSUED and payload.get("is_player") is False:
+            return EventDecision(EventAction.DROP, "non_player_penalty")
+        silent: str | None = None
+        if kind == EventType.LAP_COMPLETED:
+            if self._race_finished_seen or payload.get("is_final_lap") is True:
+                silent = "final_lap_silent"
+            elif not lap_completed_highlights(payload):
+                silent = "routine_lap"
+        elif kind in (EventType.PIT_ENTRY, EventType.PIT_EXIT) and self._race_finished_seen:
+            silent = "post_finish_silent"
+        elif kind == EventType.POSITION_CHANGED:
+            if self._race_finished_seen:
+                silent = "post_finish_silent"
+            elif (
+                payload.get("after_pit_stop") is True
+                and self._last_pit_exit_ts is not None
+                and (now - self._last_pit_exit_ts) <= self.pit_exit_covers_position_s
+            ):
+                silent = "covered_by_pit_exit"
+            elif payload.get("after_flashback") is True:
+                silent = "flashback_correction"
+            elif self._last_announced_position is not None and payload.get("new_position") == self._last_announced_position:
+                silent = "position_reverted"
+        return EventDecision(EventAction.INJECT_SILENT, silent) if silent else None
+
+    def _throttled(self, event: EventRecord, now: float) -> EventDecision | None:
+        """Per-type cooldown and burst limit, except for events that must always be heard."""
         # A penalty that must be served or changes the result is never throttled (F1 can send a
         # warning and a time penalty 10 ms apart); warnings and lap invalidations still are.
-        binding_penalty = event.type == "penalty_issued" and event.payload.get("category") in (
+        binding_penalty = event.type == EventType.PENALTY_ISSUED and event.payload.get("category") in (
             "penalty",
             "disqualification",
         )
-        if not mandatory_or_critical and not paired_clear and not binding_penalty:
-            last_type_ts = self._last_spoken_by_type.get(event.type)
-            if (
-                last_type_ts is not None
-                and (now - last_type_ts) < self.per_type_cooldown_s
-            ):
-                self._seen_keys[dkey] = now
-                self.dropped_throttled += 1
-                if event.type in ("lap_completed", "position_changed"):
-                    decision = EventDecision(EventAction.INJECT_SILENT, "cooldown_silent")
-                else:
-                    decision = EventDecision(EventAction.DROP, "cooldown")
-                logger.debug(
-                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                    event.type,
-                    event.lap,
-                    event.critical,
-                    decision.action.value,
-                    decision.reason,
-                )
-                return decision
+        if is_mandatory(event.type) or event.critical or self._is_paired_clear(event.type) or binding_penalty:
+            return None
+        last = self._last_spoken_by_type.get(event.type)
+        if last is not None and (now - last) < self.per_type_cooldown_s:
+            reason = "cooldown"
+        elif len(self._recent_spoken) >= self.burst_max_spoken:
+            reason = "burst"
+        else:
+            return None
+        self.dropped_throttled += 1
+        if event.type in self._KEEP_WHEN_THROTTLED:
+            return EventDecision(EventAction.INJECT_SILENT, f"{reason}_silent")
+        return EventDecision(EventAction.DROP, "cooldown" if reason == "cooldown" else "burst_throttled")
 
-            if len(self._recent_spoken) >= self.burst_max_spoken:
-                self._seen_keys[dkey] = now
-                self.dropped_throttled += 1
-                if event.type in ("lap_completed", "position_changed"):
-                    decision = EventDecision(EventAction.INJECT_SILENT, "burst_silent")
-                else:
-                    decision = EventDecision(EventAction.DROP, "burst_throttled")
-                logger.debug(
-                    "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s)",
-                    event.type,
-                    event.lap,
-                    event.critical,
-                    decision.action.value,
-                    decision.reason,
-                )
-                return decision
-
-        self._seen_keys[dkey] = now
+    def _spoken(self, event: EventRecord, now: float) -> None:
         self._last_spoken_by_type[event.type] = now
         self._recent_spoken.append(now)
         self._clear_paired_hazards(event.type)
-        if event.type == "race_finished":
+        if event.type == EventType.RACE_FINISHED:
             self._race_finished_seen = True
-        if event.type == "pit_exit":
+        if event.type == EventType.PIT_EXIT:
             self._last_pit_exit_ts = now
             if event.payload.get("position") is not None:
                 self._last_announced_position = int(event.payload["position"])
-        if event.type == "position_changed" and event.payload.get("new_position") is not None:
+        if event.type == EventType.POSITION_CHANGED and event.payload.get("new_position") is not None:
             self._last_announced_position = int(event.payload["new_position"])
-        decision = EventDecision(base_action, reason, also_inject_context=also_inject)
-        logger.debug(
-            "EventPolicy.decide(%s, lap=%s, critical=%s) -> %s (%s, also_inject=%s)",
-            event.type,
-            event.lap,
-            event.critical,
-            decision.action.value,
-            decision.reason,
-            decision.also_inject_context,
-        )
-        return decision
 
     def reset(self) -> None:
         """Clear dedup, cooldown, and burst windows and reset counters."""

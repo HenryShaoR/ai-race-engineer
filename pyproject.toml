@@ -16,6 +16,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "ruff>=0.6",
 ]
 local-stt = [
     "faster-whisper>=1.0",
@@ -33,7 +34,7 @@ local-voice = [
 
 [project.scripts]
 racing-sampler = "racing.sampler.main:main"
-racing-harness = "racing.app.main:main"
+racing-harness = "racing.cli.harness:main"
 racing-ptt = "racing.app.agent.audio.cli:main"
 racing-record = "racing.devtools.record:main"
 racing-replay = "racing.devtools.replay:main"
@@ -41,14 +42,39 @@ racing-inspect-db = "racing.devtools.inspect_db:main"
 racing-simulate-db = "racing.devtools.simulate_db:main"
 racing-layout-check = "racing.devtools.layout_check:main"
 racing-install-rf2-plugin = "racing.devtools.install_rf2_plugin:main"
+racing-golden = "racing.devtools.golden:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
 "racing.common" = ["schema.sql", "migrations/*.sql"]
-"racing.sampler.decoders.maps" = ["*.yaml"]
+"racing.sampler.games.ac" = ["*.yaml"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+src = ["src", "."]
+
+[tool.ruff.lint]
+# C901/PLR0915 keep god functions out of src/. The functions that predate the limits carry a
+# "noqa: C901, PLR0915" on their def line: split one, then drop its noqa.
+select = ["F", "I", "C901", "PLR0915"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.pylint]
+max-statements = 50
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["C901", "PLR0915"]
+"integrations/**" = ["C901", "PLR0915"]
+# Research and debug tools: run rarely, by hand.
+"src/racing/devtools/**" = ["C901", "PLR0915"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["racing", "tests"]

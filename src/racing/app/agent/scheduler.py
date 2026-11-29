@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
-from enum import Enum, IntEnum
 import heapq
 import logging
 import time
+from dataclasses import dataclass
+from enum import Enum, IntEnum
 from typing import Callable
 
 from racing.app.agent.audio.callouts import CalloutLibrary
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
-from racing.app.agent.voice.base import Turn, VoiceBackend
-from racing.common.canonical import EventRecord
+from racing.app.agent.voice.base import Turn, TurnSource, VoiceBackend
+from racing.app.harness import EventRecord
 
 logger = logging.getLogger("racing.app.agent.scheduler")
 
@@ -90,12 +90,14 @@ class ScheduledTurn:
     kind: TurnKind
     priority: TurnPriority
     seq: int
-    audio_clip: bytes | None = None
-    event: EventRecord | None = None
-    callout_clip: AudioFrame | None = None
     critical: bool = False
     valid_until: float | None = None
     future: asyncio.Future[Turn | None] | None = None
+
+    @property
+    def event(self) -> EventRecord | None:
+        """The event this item speaks about (None for a driver turn)."""
+        return None
 
     def is_expired(self, now_s: float) -> bool:
         """Return True if this item has passed its valid_until deadline."""
@@ -105,6 +107,30 @@ class ScheduledTurn:
         if self.priority != other.priority:
             return self.priority < other.priority
         return self.seq < other.seq
+
+
+@dataclass(kw_only=True)
+class DriverTurn(ScheduledTurn):
+    audio_clip: bytes
+
+
+@dataclass(kw_only=True)
+class CalloutTurn(ScheduledTurn):
+    callout_event: EventRecord
+    clip: AudioFrame | None = None
+
+    @property
+    def event(self) -> EventRecord:
+        return self.callout_event
+
+
+@dataclass(kw_only=True)
+class EventTurn(ScheduledTurn):
+    proactive_event: EventRecord
+
+    @property
+    def event(self) -> EventRecord:
+        return self.proactive_event
 
 
 def _should_preempt(incoming: ScheduledTurn, active: ScheduledTurn) -> bool:
@@ -142,7 +168,7 @@ class TurnScheduler:
         self._clock = clock
         self._callout_chunk_ms = max(10, int(callout_chunk_ms))
         self._callout_chunk_delay_s = max(0.0, float(callout_chunk_delay_s))
-        self._on_turn_complete = on_turn_complete
+        self.on_turn_complete = on_turn_complete
 
         self._queue: list[ScheduledTurn] = []
         self._seq: int = 0
@@ -387,7 +413,7 @@ class TurnScheduler:
         """Schedule a driver turn at highest priority."""
         self._seq += 1
         return await self.submit(
-            ScheduledTurn(
+            DriverTurn(
                 kind=TurnKind.DRIVER,
                 priority=TurnPriority.DRIVER,
                 seq=self._seq,
@@ -409,12 +435,12 @@ class TurnScheduler:
             else TurnPriority.FIXED_CALLOUT
         )
         return await self.submit(
-            ScheduledTurn(
+            CalloutTurn(
                 kind=TurnKind.FIXED_CALLOUT,
                 priority=prio,
                 seq=self._seq,
-                event=event,
-                callout_clip=clip,
+                callout_event=event,
+                clip=clip,
                 critical=bool(event.critical),
                 valid_until=event.valid_until,
             )
@@ -424,11 +450,11 @@ class TurnScheduler:
         """Schedule a proactive LLM event turn at lowest priority."""
         self._seq += 1
         return await self.submit(
-            ScheduledTurn(
+            EventTurn(
                 kind=TurnKind.PROACTIVE_LLM,
                 priority=TurnPriority.PROACTIVE_LLM,
                 seq=self._seq,
-                event=event,
+                proactive_event=event,
                 critical=bool(event.critical),
                 valid_until=event.valid_until,
             )
@@ -436,11 +462,10 @@ class TurnScheduler:
 
     async def _run_fixed_callout(
         self,
-        item: ScheduledTurn,
+        item: CalloutTurn,
         token: CancellationToken,
     ) -> Turn:
-        assert item.event is not None
-        frame = item.callout_clip or self._callouts.clip_for_event(item.event)
+        frame = item.clip or self._callouts.clip_for_event(item.event)
         pcm = frame.pcm_bytes
         chunk_bytes = max(frame.fmt.frame_bytes, frame.fmt.ms_to_bytes(self._callout_chunk_ms))
         played = bytearray()
@@ -450,6 +475,7 @@ class TurnScheduler:
                 self._audio_io.flush_output()
                 return Turn(
                     text_in=f"[callout:{item.event.type}]",
+                    source=TurnSource.CALLOUT,
                     text_out=self._callouts.describe_event(item.event),
                     audio_out=bytes(played) or None,
                     cancelled=True,
@@ -473,6 +499,7 @@ class TurnScheduler:
                     self._audio_io.flush_output()
                     return Turn(
                         text_in=f"[callout:{item.event.type}]",
+                    source=TurnSource.CALLOUT,
                         text_out=self._callouts.describe_event(item.event),
                         audio_out=bytes(played) or None,
                         cancelled=True,
@@ -482,6 +509,7 @@ class TurnScheduler:
 
         return Turn(
             text_in=f"[callout:{item.event.type}]",
+                    source=TurnSource.CALLOUT,
             text_out=self._callouts.describe_event(item.event),
             audio_out=bytes(played) or None,
             cancelled=token.is_cancelled,
@@ -492,15 +520,15 @@ class TurnScheduler:
         item: ScheduledTurn,
         token: CancellationToken,
     ) -> Turn | None:
-        if item.kind == TurnKind.DRIVER:
-            assert item.audio_clip is not None
+        if isinstance(item, DriverTurn):
             return await self._backend.driver_turn(item.audio_clip)
-        if item.kind == TurnKind.FIXED_CALLOUT:
+        if isinstance(item, CalloutTurn):
             return await self._run_fixed_callout(item, token)
-        assert item.event is not None
-        return await self._backend.event_turn(item.event, respond=True)
+        if isinstance(item, EventTurn):
+            return await self._backend.event_turn(item.event, respond=True)
+        raise TypeError(f"Unknown scheduled item {type(item).__name__}")
 
-    async def _worker_loop(self) -> None:
+    async def _worker_loop(self) -> None:  # noqa: C901, PLR0915
         assert self._wakeup is not None
         while not self._stopped:
             item = self._next_ready_index()
@@ -584,8 +612,8 @@ class TurnScheduler:
                 item.seq,
                 result.cancelled if result is not None else None,
             )
-            if result is not None and self._on_turn_complete is not None:
-                self._on_turn_complete(result)
+            if result is not None and self.on_turn_complete is not None:
+                self.on_turn_complete(result)
             self._resolve_future(item.future, result)
 
     async def stop(self) -> None:

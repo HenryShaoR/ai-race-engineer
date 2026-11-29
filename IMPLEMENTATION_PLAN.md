@@ -177,7 +177,7 @@ The per-game mapping (offsets, units, scales) is the one thing that cannot be sh
 - **One authority per concept**: each canonical field has one primary source, and blending the same fact from both is allowed only as an explicit fallback. For example, take lap completion from a single source (probably UDP's lap-completed event, since it covers all cars) so `LapSink` and `EventSink` cannot disagree by a frame. The two transports run on different clocks, so per-domain freshness matters most here.
 - **Capabilities reflect the combination**: if an optional transport is not set up (ACC's broadcasting API must be enabled in the game's configuration), the fields that depend on it become `unavailable`, tools and events filter accordingly, and the startup check tells the user how to enable it.
 - **Incremental decode**: only re-decode a block or slot whose sequence number changed since the last tick, and reuse previous values for the rest.
-- **Boundary rule**: the decoder translates and normalises only. It never decides when a lap ended or whether to emit an event. No game-specific fields reach sinks. Anything extra goes into an `extras` dict that only debugging tools read.
+- **Boundary rule**: the decoder translates and normalises only. It never decides when a lap ended or whether to emit an event. No game-specific fields reach sinks: a value without a canonical field is not decoded.
 
 `GameRegistry` picks the `(buffer, field map)` pair at startup by explicit setting or by auto-detection (running game process, which shared-memory map exists, packets arriving on the F1 port).
 
@@ -221,7 +221,7 @@ There is no address to discover. Each game publishes its blocks under fixed, doc
 |---|---|---|
 | Assetto Corsa, ACC | `Local\acpmf_physics`, `Local\acpmf_graphics`, `Local\acpmf_static` | AC, ACC and AC Rally share these names, so the struct layout you apply decides the game. ACC also offers a UDP broadcasting API that must be enabled in the game's configuration |
 | AC EVO | `Local\acevo_pmf_physics`, `..._graphics`, `..._static` | Recent libraries use these. One compatibility project lists the old acpmf names for EVO, so `GameRegistry` should try the EVO names first and fall back |
-| LMU | `LMU_Data` (one block of about 325 KB: generic, paths, scoring, telemetry), plus the lock `LMU_SharedMemoryLockData` | Built in. Needs Settings > Gameplay > Enable Plugins and a restart. The structs are rFactor 2's with LMU fields in the expansion bytes. The rF2 plugin blocks remain a fallback (`sampler.lmu.source: rf2_plugin`) |
+| LMU | `LMU_Data` (one block of about 325 KB: generic, paths, scoring, telemetry), plus the lock `LMU_SharedMemoryLockData` | Built in. Needs Settings > Gameplay > Enable Plugins and a restart. The structs are rFactor 2's with LMU fields in the expansion bytes. The rF2 plugin blocks remain a fallback (`sampler.games.lmu.source: rf2_plugin`) |
 | rFactor 2 | `$rFactor2SMMP_Telemetry$`, `$rFactor2SMMP_Scoring$`, `$rFactor2SMMP_Rules$`, `$rFactor2SMMP_Extended$` | Needs the community `rFactor2SharedMemoryMapPlugin64.dll`, installed with `racing-install-rf2-plugin`. Each block has an 8-byte version header |
 | AMS2 | `$pcars2$` (20,700 bytes, Project CARS 2 layout version 14) | Needs Options > System > Shared Memory = "Project CARS 2"; game updates can reset it. The demo works the same as the full game |
 
@@ -294,6 +294,8 @@ This helper lives in `buffers/win32_mapping.py`. `ShmBuffer` wraps one `SharedBl
 SQLite, WAL mode, `synchronous=NORMAL`, and a `busy_timeout` on every connection.
 
 **Ownership**: each process is the sole writer of its own tables. SQLite allows one writer at a time even in WAL mode, so keep app writes tiny, or put app-owned tables in a separate SQLite file to avoid contention with the 10-20 Hz sampler.
+
+**The one exception: placeholder merge.** When frames arrive before the game reports a session uid (for example after a sampler restart mid-race), the sampler writes them to a placeholder session. If the uid then turns out to be a stored session, `SessionStore._merge_placeholder_into` moves the placeholder's rows into it and deletes the placeholder, including the app's `conversation_turns` and `subscriptions` rows written in those few seconds (a radio exchange, a mute). Leaving them would orphan or cascade-delete them; having the app re-key its own rows would need cross-process coordination for a window of seconds. The merge runs in one transaction.
 
 | Table | Owner | Notes |
 |---|---|---|
@@ -687,39 +689,41 @@ AC was delivered with ACC in Phase 4. Phase 5 added rFactor 2, LMU and AMS2, eac
 
 ## 11. Repository layout
 
+See `docs/architecture.md` for the roles of the main classes and the "Adding a game" checklist.
+
 ```
 race-engineer/
   src/racing/
-    common/        canonical.py, event_types.py, schema.sql, migrations/
+    common/        canonical.py (model + NativeCode + CANONICAL_FIELDS), serde.py, units.py, race_math.py,
+                   events/catalog.py (EventType, EVENT_CATALOG), games.py (GameRules), config.py, db.py,
+                   gemini_schema.py, schema.sql, migrations/
     sampler/
-      main.py, sampler.py, context.py, registry.py
-      buffers/     base.py, udp.py, shm.py, win32_mapping.py, composite.py, replay.py
-      decoders/    base.py, field_map.py, standings.py,
-                   maps/ (f1.py, f1_25.py, f1_26.py, ac.py, acc.py, rf2.py, rf2_structs.py, lmu.py,
-                          ams2.py, ams2_structs.py, ac_evo.py later)
+      main.py, sampler.py (tick loop), session_store.py, context.py, completed_lap.py,
+      game_spec.py (GameSpec, TransportExtension), registry.py (GAME_SPECS)
+      buffers/     base.py (SlotStore), udp.py, shm.py, shm_consistency.py, win32_mapping.py,
+                   composite.py, replay.py, acc_broadcast.py
+      protocols/   acc_broadcast.py, acc_broadcasting_settings.py
+      decoders/    base.py, field_map.py, overrides.py (FrameOverride), standings.py,
+                   components/ (game_clock.py, session_uid.py, penalties.py, lap_validity.py)
+      games/       ac/ (structs, ac, app, acc, broadcast, acc_brake_bias.yaml), rf2/ (structs, rf2, lmu),
+                   ams2/ (structs, ams2), f1/ (records, f1_25, f1_26, penalties, auto)
       sinks/       base.py, current_state.py, samples.py, laps.py, events.py
-      rules/       flags.py, fuel.py, ...
+      rules/       base.py, debounce.py, flags.py, fuel.py, laps.py, pit.py, position.py,
+                   native.py, flashback.py, race_finish.py, neighbors.py
+    cli/           harness.py (racing-harness: tools, events and the agent, optionally over a replay)
     app/
-      main.py
-      harness/     harness.py, registry.py, event_feed.py
-                   repositories/, services/, tools/, subscriptions/
-      agent/
-        engineer.py, policy.py, prompt.py, scheduler.py
-        audio/     io.py, player.py, ptt.py, keyboard.py, wheel.py
-        voice/
-          base.py          VoiceBackend, Turn, STT, LLMClient, TTS (abstract interfaces)
-          realtime/        openai.py, gemini.py (Phase 3 primary)
-          pipeline.py      VoicePipeline (template method), sentence chunker (extension)
-          turn_based.py    TurnBasedBackend (history, pending_context, compaction; extension)
-          components/      stt/, llm/, tts/ (turn-based provider adapters; extension)
-    native/        optional C/C++ helpers, only if profiling justifies them
-    devtools/      record.py, replay.py, inspect_db.py, layout_check.py, install_rf2_plugin.py
-  tests/           synthetic data only; recordings stay local (data/, gitignored)
-  docs/
+      harness/     harness.py, records.py, registry.py, event_feed.py,
+                   repositories/, services/ (base.py TelemetryService, bundle.py HarnessServices, health.py, ...),
+                   tools/, subscriptions/
+      agent/       engineer.py, policy.py, prompt.py, scheduler.py, audio/, voice/
+    devtools/      record.py, replay.py, golden.py, inspect_db.py, layout_check.py, install_*.py, simulate_db.py
+  tests/           by component (common/, sampler/, app/, devtools/), golden/ snapshots, support/ helpers,
+                   test_architecture.py; synthetic data only, recordings stay local (data/)
+  docs/            architecture.md, setup/
   IMPLEMENTATION_PLAN.md
 ```
 
-Enforce the boundary rule `app/agent` -> `Harness` interface only (for example with an import linter). `common` is the only code shared by both processes.
+`tests/test_architecture.py` enforces the layering (the agent imports only the `Harness` interface, `common` is the only code shared by both processes).
 
 ## 12. Testing
 

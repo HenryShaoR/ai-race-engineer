@@ -36,14 +36,14 @@ AC publishes telemetry through Windows shared memory (`Local\acpmf_physics`, `_g
 2. Enable it once: Content Manager > Settings > Assetto Corsa > Python apps (original launcher: Options > General > UI Modules), tick **AiRaceEngineer**.
 3. In a session its small window shows how many cars it writes. Check with `python -m racing.devtools.record probe --game ac` (the `cars` block should be found).
 
-With the app the leaderboard, driver names, cars in the pits, gaps and own lap validity become available (`sampler.ac_app.enabled`, default true). Without it AC falls back to shared memory only and those tools are unavailable. AC's white flag is ignored: depending on the Content Manager setting it means either last lap or slow car ahead.
+With the app the leaderboard, driver names, cars in the pits, gaps and own lap validity become available (`sampler.games.ac.app.enabled`, default true). Without it AC falls back to shared memory only and those tools are unavailable. AC's white flag is ignored: depending on the Content Manager setting it means either last lap or slow car ahead.
 
 #### Assetto Corsa Competizione (`game_id: acc`)
 
-ACC uses the same shared-memory block names and setup as AC (no in-game setting needed for shared memory). Penalties issued by race control (drive-through, stop-and-go, disqualification) are announced. Over shared memory ACC does not report other cars, lap validity (`isValidLap` stays 1 even on track-limits laps), tyre wear, surface temperatures or track length, so those are unavailable. It adds brake bias (per-car offsets in `src/racing/sampler/decoders/maps/acc_brake_bias.yaml`, editable; unlisted cars report none), TC/ABS/engine map, brake pad life, rain intensity, track grip and race-control flags (including per-sector yellows). Other cars come from ACC's UDP broadcasting API, which the sampler uses alongside shared memory:
+ACC uses the same shared-memory block names and setup as AC (no in-game setting needed for shared memory). Penalties issued by race control (drive-through, stop-and-go, disqualification) are announced. Over shared memory ACC does not report other cars, lap validity (`isValidLap` stays 1 even on track-limits laps), tyre wear, surface temperatures or track length, so those are unavailable. It adds brake bias (per-car offsets in `src/racing/sampler/games/ac/acc_brake_bias.yaml`, editable; unlisted cars report none), TC/ABS/engine map, brake pad life, rain intensity, track grip and race-control flags (including per-sector yellows). Other cars come from ACC's UDP broadcasting API, which the sampler uses alongside shared memory:
 
 1. In `Documents\Assetto Corsa Competizione\Config\broadcasting.json` set `"updListenerPort": 9000` (0 means disabled) and keep `connectionPassword` (default `asd`). Restart ACC after changing it.
-2. Leave `sampler.acc_broadcast.port` / `password` at `auto` to read them from that file, or set them explicitly.
+2. Leave `sampler.games.acc.broadcast.port` / `password` at `auto` to read them from that file, or set them explicitly.
 3. Check it while ACC is running: `python -m racing.devtools.record probe --game acc` should show `"registered": true`.
 
 With broadcasting the leaderboard, gaps (from race progress; best-lap deltas outside races), driver names, cars in the pits, own lap validity, track length and lap distance become available. Without it, ACC falls back to shared memory only and those tools are unavailable.
@@ -88,11 +88,11 @@ python -m racing.devtools.inspect_db data/race_engineer.db --session-id 1 --json
 List capability-filtered tools, call semantic tools, or stream filtered events against a live DB or `.rec` replay:
 
 ```powershell
-python -m racing.app.main --replay data/capture.rec --max-ticks 500 tools --provider canonical
-python -m racing.app.main --replay data/capture.rec --max-ticks 500 --json call get_race_summary
-python -m racing.app.main --replay data/capture.rec --max-ticks 500 events
-python -m racing.app.main call get_gap_to --arg target=ahead
-python -m racing.app.main events --follow --poll-ms 100
+python -m racing.cli.harness --replay data/capture.rec --max-ticks 500 tools --provider canonical
+python -m racing.cli.harness --replay data/capture.rec --max-ticks 500 --json call get_race_summary
+python -m racing.cli.harness --replay data/capture.rec --max-ticks 500 events
+python -m racing.cli.harness call get_gap_to --arg target=ahead
+python -m racing.cli.harness events --follow --poll-ms 100
 ```
 
 Incrementally simulate a captured SQLite database from an empty DB across race stages:
@@ -118,14 +118,14 @@ python -m racing.app.agent.audio.cli test --save-wav tmp/ptt_test.wav
 Runs with `config.yaml` using either `strategy: realtime` (WebSocket speech-to-speech in PTT or always-on `source: none` mode) or `strategy: turn_based` (PTT `STT -> streaming LLM with tool calling -> sentence-chunked TTS` pipeline), wiring `EventFeed` through `EventPolicy` (fixed WAV callouts, proactive LLM alerts, silent context injection, dedup/cooldown/burst throttling) and `TurnScheduler`:
 
 ```powershell
-python -m racing.app.main agent
-python -m racing.app.main agent --fake --duration 5
-python -m racing.app.main --replay data/capture.rec agent --fake --duration 2
+python -m racing.cli.harness agent
+python -m racing.cli.harness agent --fake --duration 5
+python -m racing.cli.harness --replay data/capture.rec agent --fake --duration 2
 ```
 
 ## Configuration
 
-Copy [`config.example.yaml`](config.example.yaml) to `config.yaml`. All CLIs (`racing.sampler.main`, `racing.app.main`, `racing.app.agent.audio.cli`) always read and update the centralised `config.yaml` at the repository root (falling back to built-in defaults if `config.yaml` is absent). All settings (`db.*`, `sampler.*`, `voice.*`, `log_level`) come from `config.yaml` or built-in defaults with no CLI or environment variable overrides. See [`config.example.yaml`](config.example.yaml) for the full schema and all valid options:
+Copy [`config.example.yaml`](config.example.yaml) to `config.yaml`. All CLIs (`racing.sampler.main`, `racing.cli.harness`, `racing.app.agent.audio.cli`) always read and update the centralised `config.yaml` at the repository root (falling back to built-in defaults if `config.yaml` is absent). All settings (`db.*`, `sampler.*`, `voice.*`, `log_level`) come from `config.yaml` or built-in defaults with no CLI or environment variable overrides. See [`config.example.yaml`](config.example.yaml) for the full schema and all valid options:
 
 ```yaml
 log_level: INFO

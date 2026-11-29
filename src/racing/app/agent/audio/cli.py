@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict
 import json
-from pathlib import Path
 import sys
 import time
+from dataclasses import asdict
+from pathlib import Path
 
-from racing.app.agent.audio.io import AudioFormat, Win32WaveInStream, list_input_devices, save_wav
+from racing.app.agent.audio.io import (
+    AudioFormat,
+    Win32WaveInStream,
+    list_input_devices,
+    save_wav,
+)
+from racing.app.agent.audio.keyboard import KeyboardBackend
 from racing.app.agent.audio.player import list_output_devices
-from racing.app.agent.audio.keyboard import KeyboardBackend, Win32KeyboardBackend
 from racing.app.agent.audio.ptt import CapturedClip, PushToTalk, bind_push_to_talk_key
 from racing.app.agent.audio.wheel import WheelBackend, Win32WheelBackend
 from racing.common.config import load_app_config
@@ -52,7 +57,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(
+def main(  # noqa: C901, PLR0915
     argv: list[str] | None = None,
     *,
     keyboard_backend: KeyboardBackend | None = None,

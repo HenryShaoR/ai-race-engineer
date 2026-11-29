@@ -5,32 +5,35 @@ from __future__ import annotations
 import json
 import math
 import re
-from typing import Any
+from typing import Any, Callable
 
-from racing.app.agent.voice.base import Turn
-from racing.app.harness import Harness
-from racing.common.canonical import EventRecord
+from racing.app.agent.voice.base import Turn, TurnSource
+from racing.app.harness import EventRecord, Harness
+from racing.common.events.catalog import EventType
 from racing.common.games import is_refueling_allowed
 from racing.common.laps import lap_completed_highlights
 
 _SILENCE_MARKERS = frozenset({"", "silent", "silence", "no response", "none"})
 _TAG_RE = re.compile(r"<[^>]+>")
-_OPTIONAL_EVENT_PREFIXES = (
-    "[event:lap_completed]",
-    "[event:position_changed]",
-    "[event:track_limits_warning]",
-)
-
-OPTIONAL_EVENT_PREFIXES = _OPTIONAL_EVENT_PREFIXES
 
 
 def is_track_limits_warning(event: EventRecord) -> bool:
     """A counted track-limits cut that is only a warning (LMU penalty points, AMS2 black-and-white)."""
     return (
-        event.type == "penalty_issued"
+        event.type == EventType.PENALTY_ISSUED
         and event.payload.get("category") == "warning"
         and "track_limits" in str(event.payload.get("infringement") or "")
     )
+
+
+def is_optional_event(event: EventRecord) -> bool:
+    """Events the model may answer with silence: routine laps, position changes, track-limit reminders."""
+    return event.type in (EventType.LAP_COMPLETED, EventType.POSITION_CHANGED) or is_track_limits_warning(event)
+
+
+def event_turn(event: EventRecord, **fields: Any) -> Turn:
+    """A Turn for a proactive event, tagged with its source and whether it is optional."""
+    return Turn(text_in=event_turn_tag(event), source=TurnSource.EVENT, optional=is_optional_event(event), **fields)
 
 
 def event_turn_tag(event: EventRecord) -> str:
@@ -67,7 +70,7 @@ def is_silence_only_text(text: str | None) -> bool:
 def is_silent_optional_turn(turn: Turn) -> bool:
     """Return True when an optional proactive event turn stayed silent with no audio/tools."""
     return (
-        any((turn.text_in or "").startswith(prefix) for prefix in _OPTIONAL_EVENT_PREFIXES)
+        turn.optional
         and not turn.audio_out
         and not turn.tool_calls
         and is_silence_only_text(turn.text_out)
@@ -205,6 +208,281 @@ def compact_pit_context(harness: Harness) -> dict[str, Any] | None:
     return context or None
 
 
+def _prompt_track_limits_warning(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str:
+    summary = event.payload.get("summary") or "Track limits warning"
+    return (
+        f"{header} OPTIONAL, gentle reminder (lap {event.lap}): a cut was counted against "
+        f"track limits. Race control: {summary}. If it is worth saying now, give ONE short, "
+        "calm sentence: note the running total if known and to keep it inside the lines. "
+        "No alarm, no lecture, never call it a penalty. If you reminded the driver very "
+        "recently or they are mid-battle, reply with only the word: silent. "
+        f"Event: {ev_json}"
+    )
+
+
+def _prompt_race_finished(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
+    summary = compact_race_finish_summary(harness)
+    summary_line = (
+        f" Summary: {to_llm_json(summary, separators=(',', ':'))}"
+        if summary
+        else ""
+    )
+    return (
+        f"{header} Chequered flag! The race/session has finished (lap={event.lap}). "
+        "Announce the finish and finishing position, tailoring your tone to the result "
+        "(celebrate a win or podium, commend solid points, or encourage after a tough finish)."
+        f"{summary_line} Event: {ev_json}"
+    )
+
+
+def _prompt_penalty_issued(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
+    if is_track_limits_warning(event):
+        return _prompt_track_limits_warning(event, harness, header, ev_json)
+    summary = event.payload.get("summary")
+    category = event.payload.get("category")
+    seconds = event.payload.get("penalty_seconds")
+    stop_go = event.payload.get("stop_go_seconds")
+    lines = [f"{header} Race control decision on lap {event.lap}."]
+    if summary:
+        lines.append(f"Decision: {summary} (category={category}).")
+    if seconds is not None:
+        lines.append(f"This IS a {seconds} second time penalty.")
+    elif stop_go is not None:
+        lines.append(
+            f"This IS a {stop_go} second stop-and-go penalty, served by stopping in the pit box; "
+            "it is not a time penalty added to the result."
+        )
+    else:
+        lines.append(
+            "There is NO time penalty in this decision: never mention seconds or a time "
+            "penalty unless penalty_seconds is present."
+        )
+    if category == "warning":
+        lines.append("It is only a warning; say so and advise how to avoid further warnings.")
+    elif category == "lap_invalidated":
+        lines.append("Only the lap time is deleted; it is not a penalty.")
+    elif category == "disqualification":
+        lines.append("The driver is disqualified from the session; say so plainly and calmly.")
+    lines.append(f"Inform the driver clearly and concisely. Event: {ev_json}")
+    return " ".join(lines)
+
+
+def _prompt_penalty_served(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
+    if event.payload.get("penalty") == "served_while_stopped":
+        return (
+            f"{header} The driver's penalty was served while stopped in the pit box (lap "
+            f"{event.lap}); the game does not say whether it was a stop-and-go or a time "
+            "penalty added to the stop. Confirm the penalty is served in one short line "
+            f"without naming its type. Event: {ev_json}"
+        )
+    kind = "stop-and-go" if event.payload.get("penalty") == "stop_go" else "drive-through"
+    return (
+        f"{header} The driver has served the {kind} penalty (lap {event.lap}). Confirm it is "
+        "done in one short line; do not mention any other penalty unless asked. "
+        f"Event: {ev_json}"
+    )
+
+
+def _prompt_drs_state_changed(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
+    native_code = str(event.payload.get("native_code") or "")
+    if native_code in {"partial_straight_mode_started", "partial_straight_mode_ended"}:
+        label = (
+            "Partial Straight Mode enabled (restricted active aero)"
+            if native_code == "partial_straight_mode_started"
+            else "Partial Straight Mode ended (full Straight Mode restored)"
+        )
+        return (
+            f"{header} Race control update (lap={event.lap}): {label}. "
+            f"Inform the driver briefly using Straight Mode terminology. Event: {ev_json}"
+        )
+    if native_code in {"overtake_mode_enabled", "overtake_mode_disabled"}:
+        ov_state = "enabled" if native_code == "overtake_mode_enabled" else "disabled"
+        return (
+            f"{header} Race control update (lap={event.lap}): Overtake Mode {ov_state}. "
+            f"Inform the driver briefly. Event: {ev_json}"
+        )
+    enabled = event.payload.get("enabled")
+    state = "enabled" if enabled is True else ("disabled" if enabled is False else "changed")
+    return (
+        f"{header} Race control update (lap={event.lap}): DRS {state}. "
+        f"Inform the driver briefly. Event: {ev_json}"
+    )
+
+
+def _prompt_tyre_wear_warning(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
+    tyre_summary = compact_tyre_summary(harness)
+    tyre_line = (
+        f" Tyres: {to_llm_json(tyre_summary, separators=(',', ':'))}"
+        if tyre_summary
+        else ""
+    )
+    return (
+        f"{header} Tyre wear warning (lap={event.lap}): {ev_json}.{tyre_line} "
+        "Warn the driver concisely with key wear details."
+    )
+
+
+def _prompt_low_fuel(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
+    fuel_res = harness.call("get_fuel_status", {})
+    fuel_data = (
+        fuel_res.data
+        if fuel_res.available and isinstance(fuel_res.data, dict)
+        else None
+    )
+    fuel_summary = (
+        {
+            k: v
+            for k, v in {
+                "fuel_remaining_laps": fuel_data.get("fuel_remaining_laps"),
+                "margin_laps": fuel_data.get("margin_laps"),
+                "refueling_allowed": fuel_data.get("refueling_allowed"),
+                "fuel_saving_needed": fuel_data.get("fuel_saving_needed"),
+            }.items()
+            if v is not None
+        }
+        if fuel_data is not None
+        else None
+    )
+    fuel_line = (
+        f" Fuel: {to_llm_json(fuel_summary, separators=(',', ':'))}"
+        if fuel_summary
+        else ""
+    )
+    refueling_allowed = (
+        fuel_data.get("refueling_allowed")
+        if fuel_data is not None and "refueling_allowed" in fuel_data
+        else is_refueling_allowed(harness.active_game_id())
+    )
+    if refueling_allowed is False:
+        return (
+            f"{header} Low fuel warning (lap={event.lap}): {ev_json}.{fuel_line} "
+            "Warn the driver concisely about the fuel range/margin and advise fuel saving "
+            "(lift-and-coast, short-shifting, or lean fuel mix). Refueling is prohibited in F1 — "
+            "NEVER tell the driver to pit to refuel."
+        )
+    return (
+        f"{header} Low fuel warning (lap={event.lap}): {ev_json}.{fuel_line} "
+        "Warn the driver concisely with remaining fuel range and margin."
+    )
+
+
+def _prompt_weather_change(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
+    return (
+        f"{header} Weather or track conditions changed (lap={event.lap}): {ev_json}. "
+        "Give a concise radio update on the weather direction."
+    )
+
+
+def _prompt_pit_entry(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
+    pit_ctx = compact_pit_context(harness)
+    context_line = (
+        f" Context: {to_llm_json(pit_ctx, separators=(',', ':'))}"
+        if pit_ctx
+        else ""
+    )
+    return (
+        f"{header} Player entered the pit lane (lap={event.lap}). "
+        "Acknowledge pit entry concisely and note relevant current tyres, position, "
+        "or remaining strategy context (e.g. laps remaining, damage, or fuel/tyre plan)."
+        f"{context_line} Event: {ev_json}"
+    )
+
+
+def _prompt_pit_exit(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
+    pit_ctx = compact_pit_context(harness)
+    context_line = (
+        f" Context: {to_llm_json(pit_ctx, separators=(',', ':'))}"
+        if pit_ctx
+        else ""
+    )
+    return (
+        f"{header} Player exited the pit lane (lap={event.lap}). "
+        "Update the driver concisely on: (1) fitted tyres (compound and fresh/age), "
+        "(2) rejoin position and cars ahead/behind, and (3) remaining race strategy "
+        "(laps remaining, pit stops done, tyre/fuel outlook to the finish)."
+        f"{context_line} Event: {ev_json}"
+    )
+
+
+def _prompt_lap_completed(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
+    highlights = lap_completed_highlights(event.payload)
+    lap_num = event.payload.get("lap_number", event.lap)
+    lap_time = event.payload.get("lap_time") or "unknown time"
+    delta_prev = event.payload.get("delta_to_prev_ms")
+    delta_text = (
+        f" Delta to previous lap: {float(delta_prev) / 1000.0:+.3f}s."
+        if delta_prev is not None
+        else ""
+    )
+    highlight_text = ", ".join(highlights) if highlights else "completed"
+    return (
+        f"{header} Lap {lap_num} completed in {lap_time}: {highlight_text}.{delta_text} "
+        f"Tell the driver in ONE short sentence. Event: {ev_json}"
+    )
+
+
+def _prompt_position_changed(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
+    prev_pos = event.payload.get("previous_position")
+    new_pos = event.payload.get("new_position")
+    delta = int(event.payload.get("delta") or 0)
+    if delta > 0:
+        change = f"GAINED {delta} place{'s' if delta != 1 else ''}"
+    elif delta < 0:
+        abs_d = abs(delta)
+        change = f"LOST {abs_d} place{'s' if abs_d != 1 else ''}"
+    else:
+        change = "changed position"
+    after_pit_stop = bool(event.payload.get("after_pit_stop"))
+    neighbour_parts: list[str] = []
+    ahead = event.payload.get("car_ahead")
+    if isinstance(ahead, dict) and ahead.get("driver_name"):
+        gap_s = ahead.get("gap_s")
+        gap_str = (
+            f" (+{float(gap_s):.1f}s)"
+            if isinstance(gap_s, (int, float)) and 0 < float(gap_s) < 30
+            else ""
+        )
+        neighbour_parts.append(
+            f"Car ahead: P{ahead.get('position')} {ahead['driver_name']}{gap_str}."
+        )
+    behind = event.payload.get("car_behind")
+    if isinstance(behind, dict) and behind.get("driver_name"):
+        gap_s = behind.get("gap_s")
+        gap_str = (
+            f" (-{float(gap_s):.1f}s)"
+            if isinstance(gap_s, (int, float)) and 0 < float(gap_s) < 30
+            else ""
+        )
+        neighbour_parts.append(
+            f"Car behind: P{behind.get('position')} {behind['driver_name']}{gap_str}."
+        )
+    neighbours = " ".join(neighbour_parts)
+    pit_suffix = " after the pit stop" if after_pit_stop else ""
+    neighbour_section = f"{neighbours} " if neighbours else ""
+    return (
+        f"{header} Position update (lap={event.lap}): the driver {change}: "
+        f"P{prev_pos} \u2192 P{new_pos}{pit_suffix}. {neighbour_section}"
+        "Confirm the new position and how many places were gained or lost in ONE short sentence. "
+        f"Never say there was no position change. Event: {ev_json}"
+    )
+
+
+# Event type -> its proactive prompt (None falls back to the generic prompt).
+_PROMPTS: dict[str, Callable[[EventRecord, Harness, str, str], str | None]] = {
+    EventType.RACE_FINISHED: _prompt_race_finished,
+    EventType.PENALTY_ISSUED: _prompt_penalty_issued,
+    EventType.PENALTY_SERVED: _prompt_penalty_served,
+    EventType.DRS_STATE_CHANGED: _prompt_drs_state_changed,
+    EventType.TYRE_WEAR_WARNING: _prompt_tyre_wear_warning,
+    EventType.LOW_FUEL: _prompt_low_fuel,
+    EventType.WEATHER_CHANGE: _prompt_weather_change,
+    EventType.PIT_ENTRY: _prompt_pit_entry,
+    EventType.PIT_EXIT: _prompt_pit_exit,
+    EventType.LAP_COMPLETED: _prompt_lap_completed,
+    EventType.POSITION_CHANGED: _prompt_position_changed,
+}
+
+
 def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
     """Format a proactive radio call prompt for an event using live Harness context."""
     header = (
@@ -212,239 +490,10 @@ def format_proactive_event_prompt(event: EventRecord, harness: Harness) -> str:
         "in 1-2 short radio sentences]"
     )
     ev_json = to_llm_json(event.payload, separators=(",", ":"))
-    if event.type == "race_finished":
-        summary = compact_race_finish_summary(harness)
-        summary_line = (
-            f" Summary: {to_llm_json(summary, separators=(',', ':'))}"
-            if summary
-            else ""
-        )
-        return (
-            f"{header} Chequered flag! The race/session has finished (lap={event.lap}). "
-            "Announce the finish and finishing position, tailoring your tone to the result "
-            "(celebrate a win or podium, commend solid points, or encourage after a tough finish)."
-            f"{summary_line} Event: {ev_json}"
-        )
-    if is_track_limits_warning(event):
-        summary = event.payload.get("summary") or "Track limits warning"
-        return (
-            f"{header} OPTIONAL, gentle reminder (lap {event.lap}): a cut was counted against "
-            f"track limits. Race control: {summary}. If it is worth saying now, give ONE short, "
-            "calm sentence: note the running total if known and to keep it inside the lines. "
-            "No alarm, no lecture, never call it a penalty. If you reminded the driver very "
-            "recently or they are mid-battle, reply with only the word: silent. "
-            f"Event: {ev_json}"
-        )
-    if event.type == "penalty_issued":
-        summary = event.payload.get("summary")
-        category = event.payload.get("category")
-        seconds = event.payload.get("penalty_seconds")
-        stop_go = event.payload.get("stop_go_seconds")
-        lines = [f"{header} Race control decision on lap {event.lap}."]
-        if summary:
-            lines.append(f"Decision: {summary} (category={category}).")
-        if seconds is not None:
-            lines.append(f"This IS a {seconds} second time penalty.")
-        elif stop_go is not None:
-            lines.append(
-                f"This IS a {stop_go} second stop-and-go penalty, served by stopping in the pit box; "
-                "it is not a time penalty added to the result."
-            )
-        else:
-            lines.append(
-                "There is NO time penalty in this decision: never mention seconds or a time "
-                "penalty unless penalty_seconds is present."
-            )
-        if category == "warning":
-            lines.append("It is only a warning; say so and advise how to avoid further warnings.")
-        elif category == "lap_invalidated":
-            lines.append("Only the lap time is deleted; it is not a penalty.")
-        elif category == "disqualification":
-            lines.append("The driver is disqualified from the session; say so plainly and calmly.")
-        lines.append(f"Inform the driver clearly and concisely. Event: {ev_json}")
-        return " ".join(lines)
-    if event.type == "penalty_served":
-        if event.payload.get("penalty") == "served_while_stopped":
-            return (
-                f"{header} The driver's penalty was served while stopped in the pit box (lap "
-                f"{event.lap}); the game does not say whether it was a stop-and-go or a time "
-                "penalty added to the stop. Confirm the penalty is served in one short line "
-                f"without naming its type. Event: {ev_json}"
-            )
-        kind = "stop-and-go" if event.payload.get("penalty") == "stop_go" else "drive-through"
-        return (
-            f"{header} The driver has served the {kind} penalty (lap {event.lap}). Confirm it is "
-            "done in one short line; do not mention any other penalty unless asked. "
-            f"Event: {ev_json}"
-        )
-    if event.type == "drs_state_changed":
-        native_code = str(event.payload.get("native_code") or "").upper()
-        if native_code in {"PMEN", "PMDI"}:
-            label = (
-                "Partial Straight Mode enabled (restricted active aero)"
-                if native_code == "PMEN"
-                else "Partial Straight Mode ended (full Straight Mode restored)"
-            )
-            return (
-                f"{header} Race control update (lap={event.lap}): {label}. "
-                f"Inform the driver briefly using Straight Mode terminology. Event: {ev_json}"
-            )
-        if native_code in {"OVEN", "OVDI"}:
-            ov_state = "enabled" if native_code == "OVEN" else "disabled"
-            return (
-                f"{header} Race control update (lap={event.lap}): Overtake Mode {ov_state}. "
-                f"Inform the driver briefly. Event: {ev_json}"
-            )
-        enabled = event.payload.get("enabled")
-        state = "enabled" if enabled is True else ("disabled" if enabled is False else "changed")
-        return (
-            f"{header} Race control update (lap={event.lap}): DRS {state}. "
-            f"Inform the driver briefly. Event: {ev_json}"
-        )
-    if event.type == "tyre_wear_warning":
-        tyre_summary = compact_tyre_summary(harness)
-        tyre_line = (
-            f" Tyres: {to_llm_json(tyre_summary, separators=(',', ':'))}"
-            if tyre_summary
-            else ""
-        )
-        return (
-            f"{header} Tyre wear warning (lap={event.lap}): {ev_json}.{tyre_line} "
-            "Warn the driver concisely with key wear details."
-        )
-    if event.type == "low_fuel":
-        fuel_res = harness.call("get_fuel_status", {})
-        fuel_data = (
-            fuel_res.data
-            if fuel_res.available and isinstance(fuel_res.data, dict)
-            else None
-        )
-        fuel_summary = (
-            {
-                k: v
-                for k, v in {
-                    "fuel_remaining_laps": fuel_data.get("fuel_remaining_laps"),
-                    "margin_laps": fuel_data.get("margin_laps"),
-                    "refueling_allowed": fuel_data.get("refueling_allowed"),
-                    "fuel_saving_needed": fuel_data.get("fuel_saving_needed"),
-                }.items()
-                if v is not None
-            }
-            if fuel_data is not None
-            else None
-        )
-        fuel_line = (
-            f" Fuel: {to_llm_json(fuel_summary, separators=(',', ':'))}"
-            if fuel_summary
-            else ""
-        )
-        refueling_allowed = (
-            fuel_data.get("refueling_allowed")
-            if fuel_data is not None and "refueling_allowed" in fuel_data
-            else is_refueling_allowed(harness.active_game_id())
-        )
-        if refueling_allowed is False:
-            return (
-                f"{header} Low fuel warning (lap={event.lap}): {ev_json}.{fuel_line} "
-                "Warn the driver concisely about the fuel range/margin and advise fuel saving "
-                "(lift-and-coast, short-shifting, or lean fuel mix). Refueling is prohibited in F1 — "
-                "NEVER tell the driver to pit to refuel."
-            )
-        return (
-            f"{header} Low fuel warning (lap={event.lap}): {ev_json}.{fuel_line} "
-            "Warn the driver concisely with remaining fuel range and margin."
-        )
-    if event.type == "weather_change":
-        return (
-            f"{header} Weather or track conditions changed (lap={event.lap}): {ev_json}. "
-            "Give a concise radio update on the weather direction."
-        )
-    if event.type == "pit_entry":
-        pit_ctx = compact_pit_context(harness)
-        context_line = (
-            f" Context: {to_llm_json(pit_ctx, separators=(',', ':'))}"
-            if pit_ctx
-            else ""
-        )
-        return (
-            f"{header} Player entered the pit lane (lap={event.lap}). "
-            "Acknowledge pit entry concisely and note relevant current tyres, position, "
-            "or remaining strategy context (e.g. laps remaining, damage, or fuel/tyre plan)."
-            f"{context_line} Event: {ev_json}"
-        )
-    if event.type == "pit_exit":
-        pit_ctx = compact_pit_context(harness)
-        context_line = (
-            f" Context: {to_llm_json(pit_ctx, separators=(',', ':'))}"
-            if pit_ctx
-            else ""
-        )
-        return (
-            f"{header} Player exited the pit lane (lap={event.lap}). "
-            "Update the driver concisely on: (1) fitted tyres (compound and fresh/age), "
-            "(2) rejoin position and cars ahead/behind, and (3) remaining race strategy "
-            "(laps remaining, pit stops done, tyre/fuel outlook to the finish)."
-            f"{context_line} Event: {ev_json}"
-        )
-    if event.type == "lap_completed":
-        highlights = lap_completed_highlights(event.payload)
-        lap_num = event.payload.get("lap_number", event.lap)
-        lap_time = event.payload.get("lap_time") or "unknown time"
-        delta_prev = event.payload.get("delta_to_prev_ms")
-        delta_text = (
-            f" Delta to previous lap: {float(delta_prev) / 1000.0:+.3f}s."
-            if delta_prev is not None
-            else ""
-        )
-        highlight_text = ", ".join(highlights) if highlights else "completed"
-        return (
-            f"{header} Lap {lap_num} completed in {lap_time}: {highlight_text}.{delta_text} "
-            f"Tell the driver in ONE short sentence. Event: {ev_json}"
-        )
-    if event.type == "position_changed":
-        prev_pos = event.payload.get("previous_position")
-        new_pos = event.payload.get("new_position")
-        delta = int(event.payload.get("delta") or 0)
-        if delta > 0:
-            change = f"GAINED {delta} place{'s' if delta != 1 else ''}"
-        elif delta < 0:
-            abs_d = abs(delta)
-            change = f"LOST {abs_d} place{'s' if abs_d != 1 else ''}"
-        else:
-            change = "changed position"
-        after_pit_stop = bool(event.payload.get("after_pit_stop"))
-        neighbour_parts: list[str] = []
-        ahead = event.payload.get("car_ahead")
-        if isinstance(ahead, dict) and ahead.get("driver_name"):
-            gap_s = ahead.get("gap_s")
-            gap_str = (
-                f" (+{float(gap_s):.1f}s)"
-                if isinstance(gap_s, (int, float)) and 0 < float(gap_s) < 30
-                else ""
-            )
-            neighbour_parts.append(
-                f"Car ahead: P{ahead.get('position')} {ahead['driver_name']}{gap_str}."
-            )
-        behind = event.payload.get("car_behind")
-        if isinstance(behind, dict) and behind.get("driver_name"):
-            gap_s = behind.get("gap_s")
-            gap_str = (
-                f" (-{float(gap_s):.1f}s)"
-                if isinstance(gap_s, (int, float)) and 0 < float(gap_s) < 30
-                else ""
-            )
-            neighbour_parts.append(
-                f"Car behind: P{behind.get('position')} {behind['driver_name']}{gap_str}."
-            )
-        neighbours = " ".join(neighbour_parts)
-        pit_suffix = " after the pit stop" if after_pit_stop else ""
-        neighbour_section = f"{neighbours} " if neighbours else ""
-        return (
-            f"{header} Position update (lap={event.lap}): the driver {change}: "
-            f"P{prev_pos} \u2192 P{new_pos}{pit_suffix}. {neighbour_section}"
-            "Confirm the new position and how many places were gained or lost in ONE short sentence. "
-            f"Never say there was no position change. Event: {ev_json}"
-        )
+    formatter = _PROMPTS.get(event.type)
+    prompt = formatter(event, harness, header, ev_json) if formatter is not None else None
+    if prompt is not None:
+        return prompt
     return (
         f"{header} Race event [{event.type}] (lap={event.lap}, critical={event.critical}): "
         f"{ev_json}"

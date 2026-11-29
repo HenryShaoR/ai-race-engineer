@@ -4,32 +4,19 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import wave
 from pathlib import Path
 from typing import Mapping
-import wave
 
 import numpy as np
 
 from racing.app.agent.audio.player import AudioFrame
-from racing.common.canonical import EventRecord
+from racing.app.harness import EventRecord
+from racing.common.events.catalog import EventType, Response, types_with
 
 logger = logging.getLogger("racing.app.agent.callouts")
 
-FIXED_CALLOUT_EVENT_TYPES: frozenset[str] = frozenset(
-    {
-        "red_flag",
-        "yellow_flag",
-        "green_flag",
-        "safety_car",
-        "low_fuel",
-        "car_damage",
-        "telemetry_lost",
-        "blue_flag",
-        "last_lap",
-        "black_flag",
-        "orange_flag",
-    }
-)
+FIXED_CALLOUT_EVENT_TYPES: frozenset[str] = types_with(Response.CALLOUT)
 
 DEFAULT_CALLOUT_PHRASES: dict[str, str] = {
     "red_flag": "Red flag, red flag. Session stopped.",
@@ -54,24 +41,13 @@ VARIANT_CLIP_FALLBACKS: dict[str, str] = {
 
 def clip_key(event: EventRecord) -> str:
     """Clip name for an event: a variant such as ``race_start`` or the event type itself."""
-    if event.type == "green_flag" and event.payload.get("race_start"):
+    if event.type == EventType.GREEN_FLAG and event.payload.get("race_start"):
         return "race_start"
     return event.type
 
 
-STANDARD_CALLOUT_FILES: tuple[str, ...] = (
-    "red_flag.wav",
-    "yellow_flag.wav",
-    "green_flag.wav",
-    "safety_car.wav",
-    "low_fuel.wav",
-    "car_damage.wav",
-    "telemetry_lost.wav",
-    "blue_flag.wav",
-    "last_lap.wav",
-    "black_flag.wav",
-    "orange_flag.wav",
-)
+# One clip per fixed-callout event type.
+STANDARD_CALLOUT_FILES: tuple[str, ...] = tuple(f"{t}.wav" for t in sorted(FIXED_CALLOUT_EVENT_TYPES))
 
 
 def load_wav_frame(path: Path | str) -> AudioFrame:
@@ -212,11 +188,11 @@ class CalloutLibrary:
 
     def describe_event(self, event: EventRecord) -> str:
         """Return a short radio phrase describing a fixed callout event."""
-        if event.type == "yellow_flag" and "sector" in event.payload:
+        if event.type == EventType.YELLOW_FLAG and "sector" in event.payload:
             return f"Yellow flag sector {event.payload['sector']}."
-        if event.type == "green_flag" and event.payload.get("race_start"):
+        if event.type == EventType.GREEN_FLAG and event.payload.get("race_start"):
             return DEFAULT_CALLOUT_PHRASES["race_start"]
-        if event.type == "green_flag" and event.payload.get("restart"):
+        if event.type == EventType.GREEN_FLAG and event.payload.get("restart"):
             return "Green flag, race restarted."
         return DEFAULT_CALLOUT_PHRASES.get(event.type, f"Event {event.type}.")
 

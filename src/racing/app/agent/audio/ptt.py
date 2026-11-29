@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from enum import Enum
 import logging
 import math
-from pathlib import Path
 import threading
 import time
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
 from typing import Callable
 
 import numpy as np
@@ -246,6 +246,13 @@ class _PttState(str, Enum):
     ALWAYS_ON = "always_on"
 
 
+@dataclass(frozen=True)
+class _PttListener:
+    on_press: Callable[[str], None] | None = None
+    on_release: Callable[[CapturedClip], None] | None = None
+    on_audio: Callable[[bytes], None] | None = None
+
+
 class PushToTalk:
     """Monitors keyboard/wheel PTT triggers (or always-on capture) and emits PCM audio."""
 
@@ -266,9 +273,7 @@ class PushToTalk:
         self.config = config
         self._clock = clock
         self._poll_interval_s = float(poll_interval_s)
-        self._on_press = on_press
-        self._on_release = on_release
-        self._on_audio = on_audio
+        self._listeners: list[_PttListener] = [_PttListener(on_press, on_release, on_audio)]
 
         if audio_stream is not None:
             self._audio_stream: AudioInputStream = audio_stream
@@ -412,11 +417,10 @@ class PushToTalk:
             clip.duration_ms,
             len(clip.pcm_bytes),
         )
-        if self._on_release is not None:
-            self._on_release(clip)
+        self._emit_release(clip)
         return clip
 
-    def step(
+    def step(  # noqa: C901, PLR0915
         self,
         now_s: float | None = None,
         pcm_chunk: bytes | None = None,
@@ -427,8 +431,8 @@ class PushToTalk:
 
         if self.is_always_on:
             self._state = _PttState.ALWAYS_ON
-            if chunk and self._on_audio is not None:
-                self._on_audio(chunk)
+            if chunk:
+                self._emit_audio(chunk)
             return None
 
         pressed, trig_src = self._poll_trigger(now)
@@ -446,8 +450,8 @@ class PushToTalk:
                 self._clip_buf = bytearray(pre_bytes)
                 if chunk:
                     self._clip_buf.extend(chunk)
-                if self._on_audio is not None and self._clip_buf:
-                    self._on_audio(bytes(self._clip_buf))
+                if self._clip_buf:
+                    self._emit_audio(bytes(self._clip_buf))
                 self._press_ts = now
                 self._active_source = trig_src
                 self._state = _PttState.RECORDING
@@ -456,8 +460,7 @@ class PushToTalk:
                     trig_src,
                     self._pre_roll_actual_ms,
                 )
-                if self._on_press is not None:
-                    self._on_press(trig_src)
+                self._emit_press(trig_src)
                 return None
 
             if chunk:
@@ -473,8 +476,7 @@ class PushToTalk:
         if self._state == _PttState.RECORDING:
             if chunk:
                 self._clip_buf.extend(chunk)
-                if self._on_audio is not None:
-                    self._on_audio(chunk)
+                self._emit_audio(chunk)
             held_ms = max(0.0, (now - self._press_ts) * 1000.0)
             if held_ms + 1e-6 >= self.config.max_clip_ms:
                 logger.warning("PTT reached max_clip_ms (%dms); finalizing clip", self.config.max_clip_ms)
@@ -495,8 +497,7 @@ class PushToTalk:
         if self._state == _PttState.TAIL_PADDING:
             if chunk:
                 self._clip_buf.extend(chunk)
-                if self._on_audio is not None:
-                    self._on_audio(chunk)
+                self._emit_audio(chunk)
             if pressed:
                 self._tail_pad_bytes_len = 0
                 self._active_source = trig_src or self._active_source
@@ -505,8 +506,7 @@ class PushToTalk:
                     "PTT re-pressed during tail padding; continuing recording (source=%s)",
                     self._active_source,
                 )
-                if self._on_press is not None:
-                    self._on_press(self._active_source)
+                self._emit_press(self._active_source)
                 return None
             if chunk:
                 self._tail_pad_bytes_len += len(chunk)
@@ -522,6 +522,40 @@ class PushToTalk:
             self._pre_roll.clear()
             self._state = _PttState.IDLE
         return None
+
+    # ------------------------------------------------------------------ listeners
+
+    def add_listener(
+        self,
+        *,
+        on_press: Callable[[str], None] | None = None,
+        on_release: Callable[[CapturedClip], None] | None = None,
+        on_audio: Callable[[bytes], None] | None = None,
+    ) -> Callable[[], None]:
+        """Also notify these callbacks; returns a function that removes them again."""
+        listener = _PttListener(on_press, on_release, on_audio)
+        self._listeners.append(listener)
+        return lambda: self._listeners.remove(listener)
+
+    def _emit_press(self, source: str) -> None:
+        for listener in list(self._listeners):
+            if listener.on_press is not None:
+                listener.on_press(source)
+
+    def _emit_release(self, clip: CapturedClip) -> None:
+        for listener in list(self._listeners):
+            if listener.on_release is not None:
+                listener.on_release(clip)
+
+    def _emit_audio(self, chunk: bytes) -> None:
+        for listener in list(self._listeners):
+            if listener.on_audio is not None:
+                listener.on_audio(chunk)
+
+    @property
+    def is_running(self) -> bool:
+        """True while the background capture thread runs."""
+        return self._thread is not None
 
     def start(self) -> None:
         """Start the underlying audio stream and background PTT polling thread."""

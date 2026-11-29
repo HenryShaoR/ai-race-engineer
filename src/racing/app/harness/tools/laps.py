@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from racing.app.harness.records import ToolResult
 from racing.app.harness.services.laps import LapService
 from racing.app.harness.tools.base import Tool
-from racing.common.canonical import ToolResult
 
 
 class LapTimesTool(Tool):

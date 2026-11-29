@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import sqlite3
 import sys
+from pathlib import Path
 from typing import Any
 
 from racing.app.harness import LocalHarness
-from racing.common.db import apply_migrations, connect_db
+from racing.common.db import UPSERT_CURRENT_STATE, UPSERT_HEARTBEAT, apply_migrations, connect_db
 
 
 def _update_standings_snapshot(
@@ -237,22 +237,12 @@ class IncrementalDbSimulator:
                     )
                 self._seq += 1
                 self._conn.execute(
-                    """
-                    INSERT INTO current_state (session_id, domain, payload, updated_at, seq)
-                    VALUES (?, 'session', ?, ?, ?)
-                    """,
-                    (self._target_session_id, json.dumps(init_sess), started_at, self._seq),
+                    UPSERT_CURRENT_STATE,
+                    (self._target_session_id, "session", json.dumps(init_sess), started_at, self._seq),
                 )
             self._conn.execute(
-                """
-                INSERT INTO heartbeat (id, updated_at, game_id, status)
-                VALUES (1, ?, ?, 'running')
-                ON CONFLICT (id) DO UPDATE SET
-                    updated_at = excluded.updated_at,
-                    game_id    = excluded.game_id,
-                    status     = excluded.status
-                """,
-                (self._now, self._session_row["game_id"]),
+                UPSERT_HEARTBEAT,
+                (self._now, self._session_row["game_id"], "running"),
             )
         self._session_started = True
         return self._now
@@ -378,14 +368,7 @@ class IncrementalDbSimulator:
                 self._seq += 1
                 for domain, (payload, _, _) in self._final_domains.items():
                     self._conn.execute(
-                        """
-                        INSERT INTO current_state (session_id, domain, payload, updated_at, seq)
-                        VALUES (?, ?, ?, ?, ?)
-                        ON CONFLICT (session_id, domain) DO UPDATE SET
-                            payload = excluded.payload,
-                            updated_at = excluded.updated_at,
-                            seq = excluded.seq
-                        """,
+                        UPSERT_CURRENT_STATE,
                         (self._target_session_id, domain, json.dumps(payload), target_ts, self._seq),
                     )
                 self._conn.execute(
@@ -407,16 +390,8 @@ class IncrementalDbSimulator:
                 for domain in ("own_car", "fuel", "tyres", "weather", "flags"):
                     if domain in sample_payload:
                         self._conn.execute(
-                            """
-                            INSERT INTO current_state (session_id, domain, payload, updated_at, seq)
-                            VALUES (?, ?, ?, ?, ?)
-                            ON CONFLICT (session_id, domain) DO UPDATE SET
-                                payload = excluded.payload,
-                                updated_at = excluded.updated_at,
-                                seq = excluded.seq
-                            """,
-                            (
-                                self._target_session_id,
+                            UPSERT_CURRENT_STATE,
+                            (self._target_session_id,
                                 domain,
                                 json.dumps(sample_payload[domain]),
                                 sample_ts,
@@ -433,15 +408,8 @@ class IncrementalDbSimulator:
                             1,
                         )
                     self._conn.execute(
-                        """
-                        INSERT INTO current_state (session_id, domain, payload, updated_at, seq)
-                        VALUES (?, 'session', ?, ?, ?)
-                        ON CONFLICT (session_id, domain) DO UPDATE SET
-                            payload = excluded.payload,
-                            updated_at = excluded.updated_at,
-                            seq = excluded.seq
-                        """,
-                        (self._target_session_id, json.dumps(adj_sess), sample_ts, self._seq),
+                        UPSERT_CURRENT_STATE,
+                        (self._target_session_id, "session", json.dumps(adj_sess), sample_ts, self._seq),
                     )
 
                 if "standings" in self._final_domains and "own_car" in sample_payload:
@@ -452,27 +420,13 @@ class IncrementalDbSimulator:
                         sample_lap,
                     )
                     self._conn.execute(
-                        """
-                        INSERT INTO current_state (session_id, domain, payload, updated_at, seq)
-                        VALUES (?, 'standings', ?, ?, ?)
-                        ON CONFLICT (session_id, domain) DO UPDATE SET
-                            payload = excluded.payload,
-                            updated_at = excluded.updated_at,
-                            seq = excluded.seq
-                        """,
-                        (self._target_session_id, json.dumps(adj_st), sample_ts, self._seq),
+                        UPSERT_CURRENT_STATE,
+                        (self._target_session_id, "standings", json.dumps(adj_st), sample_ts, self._seq),
                     )
 
             self._conn.execute(
-                """
-                INSERT INTO heartbeat (id, updated_at, game_id, status)
-                VALUES (1, ?, ?, 'running')
-                ON CONFLICT (id) DO UPDATE SET
-                    updated_at = excluded.updated_at,
-                    game_id    = excluded.game_id,
-                    status     = excluded.status
-                """,
-                (target_ts, self._session_row["game_id"]),
+                UPSERT_HEARTBEAT,
+                (target_ts, self._session_row["game_id"], "running"),
             )
 
         return {
@@ -501,15 +455,8 @@ class IncrementalDbSimulator:
                     (self._now, self._target_session_id),
                 )
             self._conn.execute(
-                """
-                INSERT INTO heartbeat (id, updated_at, game_id, status)
-                VALUES (1, ?, ?, 'stopped')
-                ON CONFLICT (id) DO UPDATE SET
-                    updated_at = excluded.updated_at,
-                    game_id    = excluded.game_id,
-                    status     = excluded.status
-                """,
-                (self._now, self._session_row["game_id"]),
+                UPSERT_HEARTBEAT,
+                (self._now, self._session_row["game_id"], "stopped"),
             )
         return self._now
 

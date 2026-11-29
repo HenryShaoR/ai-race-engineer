@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from racing.common.canonical import CanonicalFrame, DriverStanding
-from racing.common.event_types import EVENT_CATALOG
+from racing.common.canonical import CanonicalFrame
+from racing.common.events.catalog import EventType
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
+from racing.sampler.rules.neighbors import neighbor_context
 
 
 class PositionRule(EventRule):
@@ -28,49 +29,14 @@ class PositionRule(EventRule):
         self._saw_pit_since_confirm = False
         self._after_flashback = False
 
-    @staticmethod
-    def _neighbor_context(
-        frame: CanonicalFrame,
-        curr_pos: int,
-    ) -> dict[str, dict[str, Any]]:
-        if frame.standings is None or not frame.standings.entries:
-            return {}
-
-        p_idx = frame.standings.player_car_index
-        player_entry: DriverStanding | None = None
-        by_pos: dict[int, DriverStanding] = {}
-        for entry in frame.standings.entries:
-            by_pos[entry.position] = entry
-            if p_idx is not None and entry.car_index == p_idx:
-                player_entry = entry
-        if player_entry is None:
-            player_entry = by_pos.get(curr_pos)
-
-        result: dict[str, dict[str, Any]] = {}
-        ahead = by_pos.get(curr_pos - 1)
-        if ahead is not None:
-            result["car_ahead"] = {
-                "driver_name": ahead.driver_name,
-                "position": ahead.position,
-                "gap_s": player_entry.gap_to_car_ahead_s if player_entry is not None else None,
-            }
-        behind = by_pos.get(curr_pos + 1)
-        if behind is not None:
-            result["car_behind"] = {
-                "driver_name": behind.driver_name,
-                "position": behind.position,
-                "gap_s": behind.gap_to_car_ahead_s,
-            }
-        return result
+    def on_rewind(self, to_game_time_s: float | None) -> None:
+        # Keep the confirmed position; the next change is checked against it as after a flashback.
+        self._candidate_pos = None
+        self._candidate_since_ts = None
+        self._saw_pit_since_confirm = False
+        self._after_flashback = True
 
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
-        if ctx.session_changed:
-            self.reset()
-        elif ctx.rewound:
-            self._candidate_pos = None
-            self._candidate_since_ts = None
-            self._saw_pit_since_confirm = False
-            self._after_flashback = True
         if frame.own_car is None or frame.own_car.position is None or frame.own_car.position <= 0:
             return []
 
@@ -121,20 +87,13 @@ class PositionRule(EventRule):
             "after_pit_stop": after_pit,
             "after_flashback": after_flashback,
         }
-        payload.update(self._neighbor_context(frame, curr_pos))
+        payload.update(neighbor_context(frame, curr_pos))
 
-        spec = EVENT_CATALOG["position_changed"]
         return [
-            EmittedEvent(
-                event_type="position_changed",
-                priority=spec.priority,
+            EmittedEvent.from_catalog(
+                event_type=EventType.POSITION_CHANGED,
                 lap=lap,
                 created_at=frame.timestamp_s,
-                valid_until=(
-                    frame.timestamp_s + spec.default_ttl_s
-                    if spec.default_ttl_s is not None
-                    else None
-                ),
                 dedupe_key=f"pos:{previous_pos}->{curr_pos}:{lap}",
                 payload=payload,
             )

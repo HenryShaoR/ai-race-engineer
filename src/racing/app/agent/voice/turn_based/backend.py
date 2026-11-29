@@ -10,15 +10,14 @@ from typing import Any, Callable
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.voice.base import Turn, VoiceBackend
 from racing.app.agent.voice.events import (
-    to_llm_json,
     build_race_context_snapshot,
-    event_turn_tag,
+    event_turn,
     format_proactive_event_prompt,
     is_silent_optional_turn,
+    to_llm_json,
 )
 from racing.app.agent.voice.turn_based.pipeline import VoicePipeline
-from racing.app.harness import Harness
-from racing.common.canonical import EventRecord
+from racing.app.harness import EventRecord, Harness
 from racing.common.config import TurnBasedConfig
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based")
@@ -75,6 +74,12 @@ class TurnBasedBackend(VoiceBackend):
     def compaction_summary(self) -> str | None:
         """Latest compacted summary + live race state, if compaction has run."""
         return self._compaction_summary
+
+    def set_system_prompt(self, system_prompt: str) -> None:
+        self._system_prompt = system_prompt
+
+    def model_identity(self) -> tuple[str, str | None]:
+        return self.config.llm.provider, self.config.llm.model
 
     async def start(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
         self._tools = list(tools)
@@ -240,7 +245,7 @@ class TurnBasedBackend(VoiceBackend):
         async with self._turn_lock:
             prompt_text = format_proactive_event_prompt(event, self._harness)
             messages = self._build_messages()
-            turn = Turn(text_in=event_turn_tag(event))
+            turn = event_turn(event)
             cancel_evt = asyncio.Event()
             self._active_cancel_event = cancel_evt
             task = asyncio.create_task(

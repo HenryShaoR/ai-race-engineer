@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import math
 from statistics import median
-import time
-from typing import Any, Callable
+from typing import Any
 
-from racing.app.harness.repositories.base import LapRecord, RaceRepository, SampleRecord
-from racing.app.harness.services.capabilities import enrich_capabilities, telemetry_health
-from racing.common.canonical import DomainName, FuelState, Provenance, SessionType, ToolResult
+from racing.app.harness.records import ToolResult
+from racing.app.harness.repositories.base import LapRecord, SampleRecord
+from racing.app.harness.services.base import TelemetryService
+from racing.common.canonical import DomainName, FuelState, Provenance, SessionType
 from racing.common.games import is_refueling_allowed
+from racing.common.race_math import lap_fraction
+from racing.common.race_math import race_laps_remaining as race_laps_left
 
 
 def _derive_burn_from_laps(laps: list[LapRecord]) -> tuple[float | None, int]:
@@ -136,168 +138,48 @@ def _timed_laps_remaining(time_left_s: float, lap_s: float, lap_fraction: float)
     return round(rest_of_lap + extra, 2)
 
 
-class FuelService:
+class FuelService(TelemetryService):
     """Computes current fuel load, burn rate per lap, range, and race-distance margin."""
-
-    def __init__(
-        self,
-        repo: RaceRepository,
-        *,
-        clock: Callable[[], float] = time.time,
-        stale_threshold_s: float = 5.0,
-    ) -> None:
-        self._repo = repo
-        self._clock = clock
-        self._stale_threshold_s = float(stale_threshold_s)
 
     def get_fuel_status(self) -> ToolResult:
         """Return fuel in tank, burn per lap, remaining laps, and race finish margin."""
-        session = self._repo.active_session()
-        if session is None:
-            return ToolResult.unavailable("No active telemetry session")
-
-        now = self._clock()
-        caps = enrich_capabilities(session.capabilities)
-        if caps.get("fuel.fuel_in_tank_kg", Provenance.UNAVAILABLE) == Provenance.UNAVAILABLE:
-            health = telemetry_health(self._repo, now, self._stale_threshold_s)
-            return ToolResult.unavailable(
-                "Game does not expose fuel level telemetry",
-                data_age=health["data_age_s"],
-            )
-
-        fuel_snap = self._repo.current(DomainName.FUEL, session.id)
-        if (
-            fuel_snap is None
-            or fuel_snap.state is None
-            or fuel_snap.state.fuel_in_tank_kg is None
-        ):
-            health = telemetry_health(
-                self._repo,
-                now,
-                self._stale_threshold_s,
-                fuel_snap.updated_at if fuel_snap is not None else None,
-            )
-            return ToolResult.unavailable(
-                "No fuel telemetry received yet",
-                data_age=health["data_age_s"],
-            )
-
-        fuel: FuelState = fuel_snap.state
-        health = telemetry_health(
-            self._repo, now, self._stale_threshold_s, fuel_snap.updated_at
+        read = self._read(
+            DomainName.FUEL,
+            capability="fuel.fuel_in_tank_kg",
+            unsupported="Game does not expose fuel level telemetry",
+            missing="No fuel telemetry received yet",
+            ready=lambda s: s.fuel_in_tank_kg is not None,
         )
+        if isinstance(read, ToolResult):
+            return read
+        session, health = read.session, read.health
+        fuel: FuelState = read.state
         own_snap = self._repo.current(DomainName.OWN_CAR, session.id)
         sess_snap = self._repo.current(DomainName.SESSION, session.id)
-
         own_car = own_snap.state if own_snap is not None else None
         sess_state = sess_snap.state if sess_snap is not None else None
         current_lap = own_car.current_lap if own_car is not None else None
         track_length_m = sess_state.track_length_m if sess_state is not None else None
-        total_laps = sess_state.total_laps if sess_state is not None else None
 
         laps = self._repo.laps(n=8, session_id=session.id)
-        burn_per_lap_kg, burn_sample_laps = _derive_burn_from_laps(laps)
-        burn_source = "completed_laps" if burn_per_lap_kg is not None else None
-        if burn_per_lap_kg is None:
-            samples = self._repo.samples(limit=120, session_id=session.id)
-            burn_per_lap_kg = _derive_burn_from_samples(
-                samples, current_lap, track_length_m
-            )
-            if burn_per_lap_kg is not None:
-                burn_source = "current_lap_samples"
-
+        burn_per_lap_kg, burn_sample_laps, burn_source = self._burn(session.id, laps, current_lap, track_length_m)
         fuel_in_tank_kg = round(float(fuel.fuel_in_tank_kg), 3)
         derived_remaining_laps = (
             round(fuel_in_tank_kg / burn_per_lap_kg, 2)
             if (burn_per_lap_kg is not None and burn_per_lap_kg > 0.0)
             else None
         )
-
-        race_completed = False
-        race_laps_remaining: float | None = None
-        race_laps_source: str | None = None
-        lap_fraction = 0.0
-        if (
-            own_car is not None
-            and own_car.lap_distance_m is not None
-            and track_length_m is not None
-            and track_length_m > 0.0
-        ):
-            lap_fraction = min(1.0, max(0.0, own_car.lap_distance_m / track_length_m))
-        if total_laps is not None and total_laps > 0 and current_lap is not None:
-            race_laps_source = "lap_count"
-            race_completed = session.ended_at is not None or any(
-                lap.lap_number >= total_laps for lap in laps
-            )
-            if race_completed:
-                race_laps_remaining = 0.0
-            else:
-                race_laps_remaining = round(
-                    max(0.0, (total_laps - current_lap + 1) - lap_fraction), 2
-                )
-        elif (
-            session.session_type == SessionType.RACE
-            and sess_state is not None
-            and sess_state.session_time_left_s is not None
-            and session.ended_at is None
-        ):
-            # Timed race (common in endurance): estimate from the clock and recent pace.
-            lap_s = _reference_lap_s(laps)
-            if lap_s is not None and lap_s > 0.0:
-                race_laps_remaining = _timed_laps_remaining(
-                    float(sess_state.session_time_left_s), lap_s, lap_fraction
-                ) + float(sess_state.additional_laps or 0)
-                race_laps_source = "timed_estimate"
-
-        native_rem_cap = session.capabilities.get(
-            "fuel.fuel_remaining_laps", Provenance.UNAVAILABLE
+        fraction = lap_fraction(own_car.lap_distance_m if own_car is not None else None, track_length_m)
+        race_laps_remaining, race_laps_source, race_completed = _race_laps(
+            session, sess_state, laps, current_lap, fraction
         )
-        if native_rem_cap == Provenance.NATIVE and fuel.fuel_remaining_laps is not None:
-            remaining_laps: float | None = round(float(fuel.fuel_remaining_laps), 2)
-            remaining_prov = Provenance.NATIVE.value
-            remaining_reason: str | None = None
-        elif derived_remaining_laps is not None:
-            remaining_laps = derived_remaining_laps
-            remaining_prov = Provenance.DERIVED.value
-            remaining_reason = None
-        elif fuel.fuel_margin_laps is not None and race_laps_remaining is not None:
-            remaining_laps = round(
-                max(0.0, race_laps_remaining + float(fuel.fuel_margin_laps)), 2
-            )
-            remaining_prov = Provenance.DERIVED.value
-            remaining_reason = None
-        else:
-            remaining_laps = None
-            remaining_prov = Provenance.UNAVAILABLE.value
-            remaining_reason = (
-                "Insufficient clean lap history to derive fuel burn per lap"
-            )
-
+        remaining_laps, remaining_prov, remaining_reason = _fuel_range(
+            session, fuel, derived_remaining_laps, race_laps_remaining
+        )
         refueling_allowed = is_refueling_allowed(session.game_id)
-        margin_laps: float | None = None
-        margin_prov: str = Provenance.UNAVAILABLE.value
-        fuel_saving_needed: bool | None = None
-        pit_needed_for_fuel: bool | None = None
-        fuel_needed_to_finish_kg: float | None = None
-
-        if fuel.fuel_margin_laps is not None:
-            margin_laps = round(float(fuel.fuel_margin_laps), 2)
-            margin_prov = Provenance.NATIVE.value
-        elif race_laps_remaining is not None and remaining_laps is not None:
-            margin_laps = round(remaining_laps - race_laps_remaining, 2)
-            margin_prov = Provenance.DERIVED.value
-
-        if margin_laps is not None:
-            short_on_fuel = False if race_completed else (margin_laps < 0.0)
-            fuel_saving_needed = short_on_fuel
-            pit_needed_for_fuel = short_on_fuel and refueling_allowed
-            if burn_per_lap_kg is not None:
-                fuel_needed_to_finish_kg = (
-                    0.0
-                    if race_completed
-                    else round(max(0.0, -margin_laps * burn_per_lap_kg), 2)
-                )
-
+        finish = _finish_margin(
+            fuel, race_laps_remaining, remaining_laps, race_completed, burn_per_lap_kg, refueling_allowed
+        )
         energy = self._energy_status(session, fuel, race_laps_remaining, remaining_laps)
 
         data: dict[str, Any] = {
@@ -323,12 +205,12 @@ class FuelService:
             "burn_sample_laps": burn_sample_laps,
             "race_laps_remaining": race_laps_remaining,
             "race_laps_remaining_source": race_laps_source,
-            "margin_laps": margin_laps,
-            "margin_laps_provenance": margin_prov,
+            "margin_laps": finish["margin_laps"],
+            "margin_laps_provenance": finish["margin_laps_provenance"],
             "refueling_allowed": refueling_allowed,
-            "fuel_saving_needed": fuel_saving_needed,
-            "pit_needed_for_fuel": pit_needed_for_fuel,
-            "fuel_needed_to_finish_kg": fuel_needed_to_finish_kg,
+            "fuel_saving_needed": finish["fuel_saving_needed"],
+            "pit_needed_for_fuel": finish["pit_needed_for_fuel"],
+            "fuel_needed_to_finish_kg": finish["fuel_needed_to_finish_kg"],
             "units": {
                 "mass": "kg",
                 "burn_rate": "kg/lap",
@@ -340,6 +222,17 @@ class FuelService:
             data["energy"] = energy
             data["limiting_resource"] = energy.pop("limiting_resource")
         return ToolResult.ok(data, data_age=health["data_age_s"])
+
+    def _burn(
+        self, session_id: int, laps: list[LapRecord], current_lap: int | None, track_length_m: float | None
+    ) -> tuple[float | None, int, str | None]:
+        """Burn per lap from completed laps, else from this lap's samples: (kg, laps used, source)."""
+        burn, sample_laps = _derive_burn_from_laps(laps)
+        if burn is not None:
+            return burn, sample_laps, "completed_laps"
+        samples = self._repo.samples(limit=120, session_id=session_id)
+        burn = _derive_burn_from_samples(samples, current_lap, track_length_m)
+        return burn, sample_laps, "current_lap_samples" if burn is not None else None
 
     def _energy_status(
         self,
@@ -382,3 +275,73 @@ class FuelService:
             "units": {"level": "% of allowance", "use": "%/lap", "range": "laps"},
             "limiting_resource": limiting,
         }
+
+
+def _race_laps(
+    session: Any, sess_state: Any, laps: list[LapRecord], current_lap: int | None, fraction: float
+) -> tuple[float | None, str | None, bool]:
+    """Race laps left: (laps, source, race completed). Lap-count races, else a timed-race estimate."""
+    total_laps = sess_state.total_laps if sess_state is not None else None
+    if total_laps is not None and total_laps > 0 and current_lap is not None:
+        completed = session.ended_at is not None or any(lap.lap_number >= total_laps for lap in laps)
+        remaining = 0.0 if completed else round(race_laps_left(total_laps, current_lap, fraction), 2)
+        return remaining, "lap_count", completed
+    if (
+        session.session_type == SessionType.RACE
+        and sess_state is not None
+        and sess_state.session_time_left_s is not None
+        and session.ended_at is None
+    ):
+        # Timed race (common in endurance): estimate from the clock and recent pace.
+        lap_s = _reference_lap_s(laps)
+        if lap_s is not None and lap_s > 0.0:
+            remaining = _timed_laps_remaining(float(sess_state.session_time_left_s), lap_s, fraction) + float(
+                sess_state.additional_laps or 0
+            )
+            return remaining, "timed_estimate", False
+    return None, None, False
+
+
+def _fuel_range(
+    session: Any, fuel: FuelState, derived: float | None, race_laps_remaining: float | None
+) -> tuple[float | None, str, str | None]:
+    """Laps of fuel left: (laps, provenance, reason when unavailable). The game's value comes first."""
+    native = session.capabilities.get("fuel.fuel_remaining_laps", Provenance.UNAVAILABLE) == Provenance.NATIVE
+    if native and fuel.fuel_remaining_laps is not None:
+        return round(float(fuel.fuel_remaining_laps), 2), Provenance.NATIVE.value, None
+    if derived is not None:
+        return derived, Provenance.DERIVED.value, None
+    if fuel.fuel_margin_laps is not None and race_laps_remaining is not None:
+        return round(max(0.0, race_laps_remaining + float(fuel.fuel_margin_laps)), 2), Provenance.DERIVED.value, None
+    return None, Provenance.UNAVAILABLE.value, "Insufficient clean lap history to derive fuel burn per lap"
+
+
+def _finish_margin(
+    fuel: FuelState,
+    race_laps_remaining: float | None,
+    remaining_laps: float | None,
+    race_completed: bool,
+    burn_per_lap_kg: float | None,
+    refueling_allowed: bool,
+) -> dict[str, Any]:
+    """Laps of fuel beyond the finish, and what to do about a shortfall."""
+    out: dict[str, Any] = {
+        "margin_laps": None,
+        "margin_laps_provenance": Provenance.UNAVAILABLE.value,
+        "fuel_saving_needed": None,
+        "pit_needed_for_fuel": None,
+        "fuel_needed_to_finish_kg": None,
+    }
+    if fuel.fuel_margin_laps is not None:
+        margin = round(float(fuel.fuel_margin_laps), 2)
+        out["margin_laps_provenance"] = Provenance.NATIVE.value
+    elif race_laps_remaining is not None and remaining_laps is not None:
+        margin = round(remaining_laps - race_laps_remaining, 2)
+        out["margin_laps_provenance"] = Provenance.DERIVED.value
+    else:
+        return out
+    short = False if race_completed else margin < 0.0
+    out.update(margin_laps=margin, fuel_saving_needed=short, pit_needed_for_fuel=short and refueling_allowed)
+    if burn_per_lap_kg is not None:
+        out["fuel_needed_to_finish_kg"] = 0.0 if race_completed else round(max(0.0, -margin * burn_per_lap_kg), 2)
+    return out

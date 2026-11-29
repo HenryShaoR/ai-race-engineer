@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections import deque
 from dataclasses import dataclass
-import time
 from typing import Any, AsyncIterator, Callable, Mapping, Sequence
 
 import numpy as np
@@ -13,18 +13,17 @@ import numpy as np
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import (
-    LLMClient,
     STT,
-    StreamChunk,
     TTS,
+    LLMClient,
+    StreamChunk,
     TextDelta,
-    ToolCall,
     Turn,
     VoiceBackend,
 )
-from racing.app.agent.voice.events import event_turn_tag
-from racing.app.harness import Harness
-from racing.common.canonical import EventRecord, ToolResult
+from racing.app.agent.voice.events import event_turn
+from racing.app.agent.voice.tool_executor import ToolExecutor
+from racing.app.harness import EventRecord, Harness, ToolResult
 
 
 def synthesize_tone_pcm(
@@ -215,17 +214,10 @@ class FakeVoiceBackend(VoiceBackend):
         for tool_name, tool_args in spec.tool_calls:
             if self._cancelled:
                 break
-            t_tool = self._clock()
-            res = self._harness.call(tool_name, tool_args)
-            tool_ms_total += max(0.0, (self._clock() - t_tool) * 1000.0)
-            results.append(res)
-            executed.append(
-                {
-                    "name": tool_name,
-                    "arguments": dict(tool_args),
-                    "result": res.to_dict(),
-                }
-            )
+            call = ToolExecutor(self._harness, self._clock).call(tool_name, tool_args)
+            tool_ms_total += call.elapsed_ms
+            results.append(call.result)
+            executed.append(call.to_turn_entry())
 
         if spec.reply_fn is not None:
             reply_text = spec.reply_fn(results)
@@ -277,12 +269,7 @@ class FakeVoiceBackend(VoiceBackend):
             chunk_count=1,
             chunk_delay_s=0.0,
         )
-        turn = Turn(
-            text_in=event_turn_tag(event),
-            text_out=text_out,
-            audio_out=played_pcm,
-            cancelled=was_cancelled,
-        )
+        turn = event_turn(event, text_out=text_out, audio_out=played_pcm, cancelled=was_cancelled)
         self.history.append(turn)
         self._cancel_evt = None
         return turn

@@ -2,80 +2,32 @@
 
 from __future__ import annotations
 
-from abc import abstractmethod
 import asyncio
-from dataclasses import dataclass, field
 import logging
-import re
 import time
+from abc import abstractmethod
 from typing import Any, Callable, Mapping
 
 from racing.app.agent.audio.io import AudioIO
-from racing.app.agent.audio.player import AudioFrame
-from racing.app.agent.voice.base import Turn, VoiceBackend
+from racing.app.agent.voice.base import Turn, TurnSource, VoiceBackend
 from racing.app.agent.voice.events import (
-    to_llm_json,
     build_race_context_snapshot,
-    compact_pit_context,
-    compact_race_finish_summary,
-    compact_tyre_summary,
+    event_turn_tag,
     format_proactive_event_prompt,
     format_silent_event_text,
-    is_silence_only_text,
-    event_turn_tag,
-    is_silent_optional_turn,
+    is_optional_event,
+    to_llm_json,
 )
 from racing.app.agent.voice.realtime.transport import (
     AiohttpWebSocketTransport,
     TransportFactory,
     WebSocketTransport,
 )
-from racing.app.harness import Harness
-from racing.common.canonical import EventRecord, ToolResult
+from racing.app.agent.voice.realtime.turns import RealtimeTurns
+from racing.app.harness import EventRecord, Harness
 from racing.common.config import RealtimeConfig
 
 logger = logging.getLogger("racing.app.agent.voice.realtime")
-
-_is_silence_only_text = is_silence_only_text
-_is_silent_optional_turn = is_silent_optional_turn
-
-
-@dataclass
-class _TurnAccumulator:
-    """Mutable per-turn state collected from server frames while a response is in flight."""
-
-    started_at: float
-    audio_in: bytes | None = None
-    text_in_parts: list[str] = field(default_factory=list)
-    text_out_parts: list[str] = field(default_factory=list)
-    audio_out_chunks: list[bytes] = field(default_factory=list)
-    tool_calls: list[dict[str, Any]] = field(default_factory=list)
-    cancelled: bool = False
-    first_audio_ms: float | None = None
-    tool_ms: float = 0.0
-    is_explicit: bool = False
-    future: asyncio.Future[Turn] | None = None
-
-    def to_turn(self, now_s: float) -> Turn:
-        latency: dict[str, float] = {
-            "tool_ms": round(self.tool_ms, 2),
-            "total_ms": round(max(0.0, (now_s - self.started_at) * 1000.0), 2),
-        }
-        if self.first_audio_ms is not None:
-            latency["first_audio_ms"] = round(self.first_audio_ms, 2)
-        text_in = "".join(self.text_in_parts).strip() or None
-        text_out = "".join(self.text_out_parts).strip() or None
-        audio_out = b"".join(self.audio_out_chunks) if self.audio_out_chunks else None
-        return Turn(
-            audio_in=self.audio_in,
-            text_in=text_in,
-            text_out=text_out,
-            audio_out=audio_out,
-            tool_calls=list(self.tool_calls),
-            cancelled=self.cancelled,
-            latency_ms=latency,
-        )
-
 
 class RealtimeBackend(VoiceBackend):
     """Abstract base for realtime speech-to-speech WebSocket backends (PTT and no-PTT modes)."""
@@ -125,13 +77,17 @@ class RealtimeBackend(VoiceBackend):
 
         self._connect_lock = asyncio.Lock()
         self._turn_lock = asyncio.Lock()
-        self._active_turn: _TurnAccumulator | None = None
-        self._accepting_response: bool = False
-        self._tool_followup_pending: bool = False
-        self._tool_followup_timer: asyncio.TimerHandle | None = None
-        self._tool_followup_timeout_s: float = 10.0
-        self._on_turn_complete: Callable[[Turn], None] | None = None
-        self.history: list[Turn] = []
+        self.turns = RealtimeTurns(
+            harness=harness,
+            audio_io=audio_io,
+            clock=clock,
+            ptt_enabled=self._ptt_enabled,
+            output_sample_rate_hz=self.output_sample_rate_hz,
+        )
+
+    @property
+    def history(self) -> list[Turn]:
+        return self.turns.history
 
     @property
     def ptt_enabled(self) -> bool:
@@ -159,7 +115,7 @@ class RealtimeBackend(VoiceBackend):
 
     def set_turn_callback(self, callback: Callable[[Turn], None] | None) -> None:
         """Register callback invoked when an always-on server-VAD turn completes."""
-        self._on_turn_complete = callback
+        self.turns.on_turn_complete = callback
 
     @abstractmethod
     def _build_ws_url_and_headers(self) -> tuple[str, dict[str, str]]:
@@ -210,142 +166,6 @@ class RealtimeBackend(VoiceBackend):
     def _mark_resync_needed(self) -> None:
         self._resync_needed = True
 
-    def _ensure_active_turn(
-        self,
-        *,
-        audio_in: bytes | None = None,
-        is_explicit: bool = False,
-    ) -> _TurnAccumulator:
-        if self._active_turn is None:
-            self._active_turn = _TurnAccumulator(
-                started_at=self._clock(),
-                audio_in=audio_in,
-                is_explicit=is_explicit,
-            )
-        elif audio_in is not None and self._active_turn.audio_in is None:
-            self._active_turn.audio_in = audio_in
-        return self._active_turn
-
-    def _should_ignore_server_response(self) -> bool:
-        return self._ptt_enabled and (self._active_turn is None or not self._accepting_response)
-
-    def _record_input_transcript(self, text: str) -> None:
-        if self._should_ignore_server_response():
-            logger.debug("Ignoring stale server input transcript while no PTT turn is awaiting response")
-            return
-        cleaned = text.strip()
-        if cleaned:
-            acc = self._ensure_active_turn()
-            acc.text_in_parts.append(text)
-
-    def _record_output_text(self, text: str) -> None:
-        if self._should_ignore_server_response():
-            logger.debug("Ignoring stale server output text while no PTT turn is awaiting response")
-            return
-        if text:
-            acc = self._ensure_active_turn()
-            acc.text_out_parts.append(text)
-
-    def _record_output_audio(self, pcm_bytes: bytes) -> None:
-        if not pcm_bytes:
-            return
-        if self._should_ignore_server_response():
-            logger.debug("Ignoring stale server output audio (%d bytes) while no PTT turn is awaiting response", len(pcm_bytes))
-            return
-        acc = self._ensure_active_turn()
-        if acc.first_audio_ms is None:
-            acc.first_audio_ms = max(0.0, (self._clock() - acc.started_at) * 1000.0)
-            logger.debug("First output audio chunk (%d bytes, first_audio_ms=%.1fms)", len(pcm_bytes), acc.first_audio_ms)
-        else:
-            logger.debug("Output audio chunk (%d bytes)", len(pcm_bytes))
-        acc.audio_out_chunks.append(pcm_bytes)
-        self._audio_io.play(
-            AudioFrame(
-                pcm_bytes=pcm_bytes,
-                sample_rate_hz=self.output_sample_rate_hz,
-                channels=1,
-            )
-        )
-
-    def _execute_tool(self, name: str, args: Mapping[str, Any]) -> tuple[ToolResult, float]:
-        t0 = self._clock()
-        result = self._harness.call(name, args)
-        elapsed_ms = max(0.0, (self._clock() - t0) * 1000.0)
-        logger.info(
-            "Tool call %s(%s) -> available=%s (%.1fms)%s",
-            name,
-            dict(args),
-            result.available,
-            elapsed_ms,
-            "" if result.available else f" reason={result.reason}",
-        )
-        acc = self._ensure_active_turn()
-        acc.tool_ms += elapsed_ms
-        acc.tool_calls.append(
-            {
-                "name": name,
-                "arguments": dict(args),
-                "result": result.to_dict(),
-            }
-        )
-        return result, elapsed_ms
-
-    def _handle_barge_in(self, *, mark_cancelled: bool = True) -> None:
-        logger.info("Barge-in detected; flushed output audio (mark_cancelled=%s)", mark_cancelled)
-        self._audio_io.flush_output()
-        if self._active_turn is not None and mark_cancelled:
-            self._active_turn.cancelled = True
-
-    def _cancel_tool_followup_timer(self) -> None:
-        if self._tool_followup_timer is not None:
-            self._tool_followup_timer.cancel()
-            self._tool_followup_timer = None
-
-    def _arm_tool_followup_timeout(self, acc: _TurnAccumulator) -> None:
-        self._cancel_tool_followup_timer()
-        loop = asyncio.get_running_loop()
-
-        def _on_timeout() -> None:
-            self._tool_followup_timer = None
-            if self._active_turn is acc:
-                logger.warning("Gemini tool follow-up timed out")
-                self._complete_active_turn()
-
-        self._tool_followup_timer = loop.call_later(self._tool_followup_timeout_s, _on_timeout)
-
-    def _complete_active_turn(self) -> None:
-        self._tool_followup_pending = False
-        self._cancel_tool_followup_timer()
-        self._accepting_response = False
-        acc = self._active_turn
-        self._active_turn = None
-        if acc is None:
-            return
-        turn = acc.to_turn(self._clock())
-        silent_optional = _is_silent_optional_turn(turn)
-        if silent_optional:
-            turn.text_out = None
-        self.history.append(turn)
-        if silent_optional:
-            logger.debug(
-                "Optional %s turn stayed silent (latency=%s)",
-                turn.text_in,
-                turn.latency_ms,
-            )
-        else:
-            logger.info(
-                "Turn completed (cancelled=%s, tools=%d, latency=%s) | driver=%r | engineer=%r",
-                turn.cancelled,
-                len(turn.tool_calls),
-                turn.latency_ms,
-                turn.text_in,
-                turn.text_out,
-            )
-        if acc.future is not None and not acc.future.done():
-            acc.future.set_result(turn)
-        if not acc.is_explicit and self._on_turn_complete is not None:
-            self._on_turn_complete(turn)
-
     @staticmethod
     def _is_inactivity_close(exc: BaseException) -> bool:
         return "inactivity" in str(exc).lower()
@@ -375,21 +195,11 @@ class RealtimeBackend(VoiceBackend):
                 else:
                     logger.warning("Realtime WebSocket disconnected (%s); marking session for reconnect", exc)
                     self._resync_needed = True
-                acc = self._active_turn
-                self._active_turn = None
-                if acc is not None:
-                    acc.cancelled = True
-                    turn = acc.to_turn(self._clock())
-                    self.history.append(turn)
-                    if acc.future is not None and not acc.future.done():
-                        acc.future.set_exception(exc)
+                self.turns.abandon(error=exc)
             else:
                 logger.exception("Realtime receive loop failed")
                 self._mark_setup_complete(error=exc)
-                acc = self._active_turn
-                self._active_turn = None
-                if acc is not None and acc.future is not None and not acc.future.done():
-                    acc.future.set_exception(exc)
+                self.turns.abandon(error=exc, record=False)
         finally:
             logger.debug("Realtime receive loop exited")
             if not self._setup_completed and self._setup_error is None:
@@ -398,14 +208,7 @@ class RealtimeBackend(VoiceBackend):
                 )
             elif self._setup_evt is not None and not self._setup_evt.is_set():
                 self._setup_evt.set()
-            acc = self._active_turn
-            self._active_turn = None
-            if acc is not None:
-                acc.cancelled = True
-                turn = acc.to_turn(self._clock())
-                self.history.append(turn)
-                if acc.future is not None and not acc.future.done():
-                    acc.future.set_result(turn)
+            self.turns.abandon()
 
     async def _close_transport(self) -> None:
         recv = self._recv_task
@@ -438,8 +241,7 @@ class RealtimeBackend(VoiceBackend):
         self._transport = transport
         self._session_started_at = self._clock()
         self._resync_needed = False
-        self._tool_followup_pending = False
-        self._cancel_tool_followup_timer()
+        self.turns.reset_followup()
         self._recv_task = asyncio.create_task(self._receive_loop(transport))
         try:
             await self._send_session_setup()
@@ -516,14 +318,14 @@ class RealtimeBackend(VoiceBackend):
                 raise
 
     async def _maybe_resync(self) -> None:
-        if not self._started or self._active_turn is not None:
+        if not self._started or self.turns.active is not None:
             return
         if self._needs_reconnect():
             await self.resync_session(force=False)
 
     async def maybe_resync(self) -> bool:
         """Resync the session if aging/goAway-flagged while idle; return True if resynced."""
-        if not self._started or self._active_turn is not None:
+        if not self._started or self.turns.active is not None:
             return False
         if self._idle_disconnected and self._ptt_enabled:
             return False
@@ -538,7 +340,13 @@ class RealtimeBackend(VoiceBackend):
                 return False
         return False
 
-    async def prewarm_connection(self) -> None:
+    def set_system_prompt(self, system_prompt: str) -> None:
+        self._system_prompt = system_prompt
+
+    def model_identity(self) -> tuple[str, str | None]:
+        return self.config.provider, self.config.model
+
+    async def prewarm(self) -> None:
         """Reconnect in the background on PTT press if the idle session was closed by the peer."""
         if not self._started or not self._needs_reconnect():
             return
@@ -576,15 +384,7 @@ class RealtimeBackend(VoiceBackend):
         async with self._turn_lock:
             await self._maybe_resync()
             logger.debug("Starting driver_turn (%d bytes PCM)", len(audio_clip))
-            loop = asyncio.get_running_loop()
-            turn_future: asyncio.Future[Turn] = loop.create_future()
-            self._accepting_response = False
-            self._active_turn = _TurnAccumulator(
-                started_at=self._clock(),
-                audio_in=bytes(audio_clip),
-                is_explicit=True,
-                future=turn_future,
-            )
+            turn_future = self.turns.begin(accepting=False, audio_in=bytes(audio_clip))
 
             if self._ptt_enabled:
                 await self._send_turn_start()
@@ -599,22 +399,13 @@ class RealtimeBackend(VoiceBackend):
                 )
 
             # Reset start timestamp right at turn end so latency measures response generation wait
-            if self._active_turn is not None:
-                self._active_turn.started_at = self._clock()
-            self._accepting_response = True
+            if self.turns.active is not None:
+                self.turns.active.started_at = self._clock()
+            self.turns.accepting_response = True
             if self._ptt_enabled:
                 await self._send_turn_end()
 
             return await turn_future
-
-    def _compact_race_finish_summary(self) -> dict[str, Any] | None:
-        return compact_race_finish_summary(self._harness)
-
-    def _compact_tyre_summary(self) -> dict[str, Any] | None:
-        return compact_tyre_summary(self._harness)
-
-    def _compact_pit_context(self) -> dict[str, Any] | None:
-        return compact_pit_context(self._harness)
 
     def _format_proactive_event_prompt(self, event: EventRecord) -> str:
         return format_proactive_event_prompt(event, self._harness)
@@ -634,31 +425,26 @@ class RealtimeBackend(VoiceBackend):
             await self._maybe_resync()
             prompt_text = self._format_proactive_event_prompt(event)
             logger.debug("Starting proactive event_turn [%s]", event.type)
-            loop = asyncio.get_running_loop()
-            turn_future: asyncio.Future[Turn] = loop.create_future()
-            self._active_turn = _TurnAccumulator(
-                started_at=self._clock(),
-                is_explicit=True,
-                future=turn_future,
+            turn_future = self.turns.begin(
+                accepting=True, source=TurnSource.EVENT, optional=is_optional_event(event)
             )
-            self._active_turn.text_in_parts.append(event_turn_tag(event))
-            self._accepting_response = True
+            self.turns.active.text_in_parts.append(event_turn_tag(event))
             await self._inject_context_text(prompt_text, respond=True)
             return await turn_future
 
     async def cancel(self) -> None:
         """Flush local audio immediately, tell provider to cancel, and unblock active turn."""
-        logger.debug("RealtimeBackend.cancel() called (active_turn=%s)", self._active_turn is not None)
-        self._accepting_response = False
+        logger.debug("RealtimeBackend.cancel() called (active_turn=%s)", self.turns.active is not None)
+        self.turns.accepting_response = False
         self._audio_io.flush_output()
         if self._transport is not None and self._transport.connected:
             try:
                 await self._send_cancel()
             except Exception:
                 pass
-        if self._active_turn is not None:
-            self._active_turn.cancelled = True
-            self._complete_active_turn()
+        if self.turns.active is not None:
+            self.turns.active.cancelled = True
+            self.turns.complete()
 
     async def stop(self) -> None:
         """Cancel any active response, close WebSocket transport, and mark stopped."""

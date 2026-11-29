@@ -10,13 +10,13 @@ from typing import Any, AsyncIterator, Mapping, Sequence
 
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import LLMClient, StreamChunk, TextDelta, ToolCall
-from racing.app.agent.voice.gemini_schema import sanitize_gemini_function_declarations
 from racing.app.agent.voice.turn_based.providers.http import (
     BaseAiohttpClient,
     SessionFactory,
     iter_sse_data,
     pcm16_to_wav_bytes,
 )
+from racing.common.gemini_schema import sanitize_gemini_function_declarations
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based.llm")
 
@@ -71,7 +71,7 @@ class GeminiLLMClient(BaseAiohttpClient, LLMClient):
         return f"{self.base_url}/models/{model_id}:streamGenerateContent?alt=sse"
 
     @staticmethod
-    def _convert_messages(
+    def _convert_messages(  # noqa: C901
         messages: Sequence[Mapping[str, Any]],
     ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
         system_texts: list[str] = []
@@ -153,7 +153,7 @@ class GeminiLLMClient(BaseAiohttpClient, LLMClient):
         )
         return sys_inst, contents
 
-    async def stream(
+    async def stream(  # noqa: C901
         self,
         messages: Sequence[Mapping[str, Any]],
         tools: Sequence[Mapping[str, Any]],
@@ -317,7 +317,7 @@ class OpenAILLMClient(BaseAiohttpClient, LLMClient):
                 )
         return converted
 
-    async def stream(
+    async def stream(  # noqa: C901, PLR0915
         self,
         messages: Sequence[Mapping[str, Any]],
         tools: Sequence[Mapping[str, Any]],

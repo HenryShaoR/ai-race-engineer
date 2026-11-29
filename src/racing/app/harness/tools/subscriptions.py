@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from racing.app.harness.services.capabilities import telemetry_health
+from racing.app.harness.records import ToolResult
 from racing.app.harness.subscriptions.service import SubscriptionService
 from racing.app.harness.tools.base import Tool
-from racing.common.canonical import ToolResult
 
 
 class GetEventTypesTool(Tool):

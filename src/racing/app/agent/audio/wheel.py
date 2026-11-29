@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 import ctypes
-from ctypes import wintypes
-from dataclasses import dataclass
 import sys
 import time
+from abc import ABC, abstractmethod
+from ctypes import wintypes
+from dataclasses import dataclass
 from typing import Callable, Sequence
 
 

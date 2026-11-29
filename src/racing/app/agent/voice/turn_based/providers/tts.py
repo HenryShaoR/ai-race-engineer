@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
-from pathlib import Path
 import re
 import shutil
 import subprocess
+from pathlib import Path
 from typing import Any, AsyncIterator
 
 from racing.app.agent.audio.player import AudioFrame
@@ -17,7 +17,6 @@ from racing.app.agent.voice.turn_based.providers.http import (
     BaseAiohttpClient,
     SessionFactory,
 )
-
 from racing.common.config import DEFAULT_TURN_BASED_TTS_MODELS
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based.tts")

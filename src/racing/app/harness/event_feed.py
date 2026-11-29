@@ -5,10 +5,10 @@ from __future__ import annotations
 import time
 from typing import Callable
 
+from racing.app.harness.records import EventRecord
 from racing.app.harness.repositories.base import RaceRepository
 from racing.app.harness.subscriptions.service import SubscriptionService
-from racing.common.canonical import EventRecord
-from racing.common.event_types import EVENT_CATALOG
+from racing.common.events.catalog import EVENT_CATALOG, EventType
 
 
 class EventFeed:
@@ -80,13 +80,13 @@ class EventFeed:
                 ):
                     session = self._repo.active_session()
                     if session is not None and session.ended_at is None:
-                        spec = EVENT_CATALOG["telemetry_lost"]
+                        spec = EVENT_CATALOG[EventType.TELEMETRY_LOST]
                         ttl = spec.default_ttl_s or 20.0
                         survivors.append(
                             EventRecord(
                                 id=None,
                                 session_id=session.id,
-                                type="telemetry_lost",
+                                type=EventType.TELEMETRY_LOST,
                                 priority=spec.priority,
                                 lap=self._subscriptions.current_lap(session.id),
                                 created_at=now,

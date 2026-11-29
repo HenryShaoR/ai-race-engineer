@@ -3,7 +3,7 @@
 # Runs inside Assetto Corsa's embedded Python 3.3, which has struct and mmap built in but no
 # ctypes (_ctypes.pyd is not shipped with AC), so the layout is described with struct formats.
 # Keep the syntax 3.3-compatible (no f-strings, no annotations). The sampler keeps a ctypes copy
-# (racing.sampler.decoders.maps.ac_structs.AcAppBlock); a test checks the offsets match.
+# (racing.sampler.games.ac.structs.AcAppBlock); a test checks the offsets match.
 
 import struct
 

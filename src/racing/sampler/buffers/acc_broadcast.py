@@ -18,30 +18,28 @@ CompositeBuffer next to ShmBuffer and in one recording):
 
 from __future__ import annotations
 
-from collections import deque
 import logging
-from pathlib import Path
 import socket
 import struct
 import threading
 import time
+from pathlib import Path
 from typing import Callable, Protocol
 
-from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot, TelemetryBuffer
-from racing.sampler.decoders.maps.acc_broadcast import (
+from racing.sampler.buffers.base import RawEvent, RawSnapshot, SlotStore, TelemetryBuffer
+from racing.sampler.protocols.acc_broadcast import (
     DEFAULT_BROADCASTING_PORT,
     DEFAULT_CONNECTION_PASSWORD,
     BroadcastParseError,
     Inbound,
-    default_broadcasting_json,
-    read_broadcasting_json,
+    RegistrationResult,
     encode_register,
     encode_request_entry_list,
     encode_request_track_data,
     encode_unregister,
     parse_message,
-    RegistrationResult,
 )
+from racing.sampler.protocols.acc_broadcasting_settings import default_broadcasting_json, read_broadcasting_json
 
 logger = logging.getLogger("racing.sampler.acc_broadcast")
 
@@ -168,11 +166,8 @@ class AccBroadcastBuffer(TelemetryBuffer):
         self._monotonic = monotonic
         self.on_datagram = on_datagram
 
-        self._lock = threading.Lock()
         self._send_lock = threading.Lock()
-        self._slots: dict[str, RawSlot] = {}
-        self._events: deque[RawEvent] = deque()
-        self._seq = 0
+        self._store = SlotStore()
         self._last_ts = 0.0
 
         self._sock: _Socket | None = None
@@ -233,15 +228,10 @@ class AccBroadcastBuffer(TelemetryBuffer):
     # ---------------------------------------------------------------- buffer API
 
     def snapshot(self) -> RawSnapshot:
-        with self._lock:
-            slots = dict(self._slots)
-            events = tuple(self._pop_events_locked())
-            ts = self._last_ts
-        return RawSnapshot(timestamp_s=ts, slots=slots, events=events)
+        return self._store.snapshot()
 
     def drain_events(self) -> list[RawEvent]:
-        with self._lock:
-            return self._pop_events_locked()
+        return self._store.drain_events()
 
     # ---------------------------------------------------------------- protocol
 
@@ -288,14 +278,7 @@ class AccBroadcastBuffer(TelemetryBuffer):
 
         channel, is_event = route
         ts = self._clock() if timestamp_s is None else float(timestamp_s)
-        with self._lock:
-            self._seq += 1
-            seq = self._seq
-            self._last_ts = ts
-            if is_event:
-                self._events.append(RawEvent(channel=channel, data=data, timestamp_s=ts, seq=seq))
-            else:
-                self._slots[channel] = RawSlot(channel=channel, data=data, timestamp_s=ts, seq=seq)
+        self._store.put(channel, data, ts, is_event=is_event)
         hook = self.on_datagram
         if hook is not None:
             hook(channel, is_event, data, ts)

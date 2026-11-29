@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import argparse
 import os
-from pathlib import Path
 import re
 import shutil
 import sys
+from pathlib import Path
 
 APP_NAME = "AiRaceEngineer"
 AC_FOLDER = "assettocorsa"

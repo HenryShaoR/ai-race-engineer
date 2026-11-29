@@ -124,85 +124,88 @@ class OpenAIRealtimeBackend(RealtimeBackend):
         logger.debug("Sending OpenAI response.cancel")
         await self._send_json({"type": "response.cancel"})
 
+    _HANDLERS: dict[str, str] = {
+        "error": "_on_error",
+        "session.updated": "_on_session_updated",
+        "input_audio_buffer.speech_started": "_on_speech_started",
+        "conversation.item.input_audio_transcription.completed": "_on_input_transcript",
+        "response.output_audio.delta": "_on_audio_delta",
+        "response.audio.delta": "_on_audio_delta",
+        "response.output_audio_transcript.delta": "_on_text_delta",
+        "response.audio_transcript.delta": "_on_text_delta",
+        "response.output_text.delta": "_on_text_delta",
+        "response.text.delta": "_on_text_delta",
+        "response.function_call_arguments.done": "_on_function_call",
+        "response.done": "_on_response_done",
+    }
+
     async def _handle_server_message(self, msg: dict[str, Any]) -> None:
         msg_type = str(msg.get("type", ""))
         logger.debug("Received OpenAI message type=%s", msg_type)
-        if msg_type == "error":
-            logger.error("OpenAI Realtime error: %s", msg.get("error", msg))
-            raise RuntimeError(f"OpenAI Realtime error: {msg.get('error', msg)}")
+        handler = self._HANDLERS.get(msg_type)
+        if handler is not None:
+            await getattr(self, handler)(msg)
 
-        if msg_type == "session.updated":
-            self._mark_setup_complete()
+    async def _on_error(self, msg: dict[str, Any]) -> None:
+        logger.error("OpenAI Realtime error: %s", msg.get("error", msg))
+        raise RuntimeError(f"OpenAI Realtime error: {msg.get('error', msg)}")
+
+    async def _on_session_updated(self, msg: dict[str, Any]) -> None:
+        self._mark_setup_complete()
+
+    async def _on_speech_started(self, msg: dict[str, Any]) -> None:
+        if not self.ptt_enabled:
+            logger.info("OpenAI server VAD detected speech_started (barge-in)")
+            self.turns.barge_in(mark_cancelled=False)
+
+    async def _on_input_transcript(self, msg: dict[str, Any]) -> None:
+        transcript = str(msg.get("transcript", ""))
+        if transcript:
+            self.turns.record_input_transcript(transcript)
+
+    async def _on_audio_delta(self, msg: dict[str, Any]) -> None:
+        delta = msg.get("delta")
+        if delta:
+            self.turns.record_output_audio(base64.b64decode(str(delta)))
+
+    async def _on_text_delta(self, msg: dict[str, Any]) -> None:
+        delta = msg.get("delta")
+        if delta:
+            self.turns.record_output_text(str(delta))
+
+    async def _on_function_call(self, msg: dict[str, Any]) -> None:
+        if self.turns.ignore_response():
+            logger.debug("Ignoring stale OpenAI tool call after cancelled PTT turn")
             return
+        raw_args = msg.get("arguments", "{}")
+        if isinstance(raw_args, str):
+            args = json.loads(raw_args) if raw_args.strip() else {}
+        else:
+            args = raw_args if isinstance(raw_args, dict) else {}
+        result, _elapsed = self.turns.execute_tool(str(msg.get("name", "")), args)
+        self._tool_triggered_in_response = True
+        await self._send_json(
+            {
+                "type": "conversation.item.create",
+                "item": {
+                    "type": "function_call_output",
+                    "call_id": str(msg.get("call_id", "")),
+                    "output": to_llm_json(result.to_dict()),
+                },
+            }
+        )
+        await self._send_json({"type": "response.create"})
 
-        if msg_type == "input_audio_buffer.speech_started":
-            if not self.ptt_enabled:
-                logger.info("OpenAI server VAD detected speech_started (barge-in)")
-                self._handle_barge_in(mark_cancelled=False)
+    async def _on_response_done(self, msg: dict[str, Any]) -> None:
+        resp_obj = msg.get("response")
+        status = resp_obj.get("status") if isinstance(resp_obj, dict) else None
+        if status == "cancelled":
+            self._tool_triggered_in_response = False
+            self.turns.barge_in(mark_cancelled=True)
+            self.turns.complete()
             return
-
-        if msg_type == "conversation.item.input_audio_transcription.completed":
-            transcript = str(msg.get("transcript", ""))
-            if transcript:
-                self._record_input_transcript(transcript)
+        if self._tool_triggered_in_response:
+            # The tool output's response.create starts the follow-up response; the turn goes on.
+            self._tool_triggered_in_response = False
             return
-
-        if msg_type in {"response.output_audio.delta", "response.audio.delta"}:
-            delta = msg.get("delta")
-            if delta:
-                pcm = base64.b64decode(str(delta))
-                self._record_output_audio(pcm)
-            return
-
-        if msg_type in {
-            "response.output_audio_transcript.delta",
-            "response.audio_transcript.delta",
-            "response.output_text.delta",
-            "response.text.delta",
-        }:
-            delta = msg.get("delta")
-            if delta:
-                self._record_output_text(str(delta))
-            return
-
-        if msg_type == "response.function_call_arguments.done":
-            if self._should_ignore_server_response():
-                logger.debug("Ignoring stale OpenAI tool call after cancelled PTT turn")
-                return
-            call_id = str(msg.get("call_id", ""))
-            name = str(msg.get("name", ""))
-            raw_args = msg.get("arguments", "{}")
-            if isinstance(raw_args, str):
-                args = json.loads(raw_args) if raw_args.strip() else {}
-            elif isinstance(raw_args, dict):
-                args = raw_args
-            else:
-                args = {}
-
-            result, _elapsed = self._execute_tool(name, args)
-            self._tool_triggered_in_response = True
-            await self._send_json(
-                {
-                    "type": "conversation.item.create",
-                    "item": {
-                        "type": "function_call_output",
-                        "call_id": call_id,
-                        "output": to_llm_json(result.to_dict()),
-                    },
-                }
-            )
-            await self._send_json({"type": "response.create"})
-            return
-
-        if msg_type == "response.done":
-            resp_obj = msg.get("response")
-            status = resp_obj.get("status") if isinstance(resp_obj, dict) else None
-            if status == "cancelled":
-                self._tool_triggered_in_response = False
-                self._handle_barge_in(mark_cancelled=True)
-                self._complete_active_turn()
-                return
-            if self._tool_triggered_in_response:
-                self._tool_triggered_in_response = False
-                return
-            self._complete_active_turn()
+        self.turns.complete()

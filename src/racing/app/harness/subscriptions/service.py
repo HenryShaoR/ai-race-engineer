@@ -2,30 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
+from racing.app.harness.records import EventRecord
 from racing.app.harness.repositories.base import (
     RaceRepository,
     SessionRecord,
     SubscriptionRecord,
     SubscriptionRepository,
 )
-from racing.app.harness.services.capabilities import enrich_capabilities
-from racing.common.canonical import (
-    DomainName,
-    EventRecord,
-    FlagType,
-    Provenance,
-    SafetyCarStatus,
-    SessionType,
-)
-from racing.common.event_types import (
+from racing.app.harness.services.health import enrich_capabilities
+from racing.common.canonical import DomainName, FlagsState, FlagType, Provenance, SafetyCarStatus, SessionType
+from racing.common.events.catalog import (
     EVENT_CATALOG,
+    EventType,
     get_preset_for_session,
     is_mandatory,
 )
-
-
+from racing.common.race_math import lap_fraction, race_laps_remaining
 
 _SIMPLE_FLAG_EVENTS: dict[str, FlagType] = {
     "blue_flag": FlagType.BLUE,
@@ -176,121 +170,156 @@ class SubscriptionService:
         event_type: str,
         session: SessionRecord,
     ) -> tuple[bool, str | None]:
+        """Whether the condition the event type announces is already true (and why)."""
+        detector = self._active_detectors().get(event_type)
+        if detector is None:
+            return False, None
         flags_snap = self._race_repo.current(DomainName.FLAGS, session_id=session.id)
-        flags = flags_snap.state if flags_snap is not None else None
+        return detector(event_type, session, flags_snap.state if flags_snap is not None else None)
 
-        if event_type == "yellow_flag" and flags is not None:
-            if flags.flag in (FlagType.YELLOW, FlagType.DOUBLE_YELLOW) or any(
-                sf in (FlagType.YELLOW, FlagType.DOUBLE_YELLOW) for sf in flags.sector_flags
-            ):
-                return True, f"Yellow flag currently active ({flags.flag.value})"
-        elif event_type == "red_flag" and flags is not None:
-            if flags.flag == FlagType.RED:
-                return True, "Red flag is currently active"
-        elif event_type == "green_flag" and flags is not None:
-            if flags.flag == FlagType.GREEN:
-                return True, "Green flag is currently active"
-        elif event_type in _SIMPLE_FLAG_EVENTS and flags is not None:
-            if flags.flag == _SIMPLE_FLAG_EVENTS[event_type]:
-                return True, f"{flags.flag.value.capitalize()} flag is currently shown"
-        elif event_type == "race_finished":
-            if (flags is not None and flags.flag == FlagType.CHEQUERED) or session.ended_at is not None:
-                return True, "Chequered flag / session finished is already active"
-        elif event_type == "safety_car" and flags is not None:
-            if flags.safety_car in (SafetyCarStatus.VIRTUAL, SafetyCarStatus.FULL):
-                return True, f"Safety car currently active ({flags.safety_car.value})"
-        elif event_type == "low_fuel":
-            fuel_snap = self._race_repo.current(DomainName.FUEL, session_id=session.id)
-            fuel = fuel_snap.state if fuel_snap is not None else None
-            if fuel is not None:
-                rem = fuel.fuel_remaining_laps
-                margin = fuel.fuel_margin_laps
-                if margin is None and rem is not None:
-                    sess_snap = self._race_repo.current(DomainName.SESSION, session_id=session.id)
-                    own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
-                    sess_state = sess_snap.state if sess_snap is not None else None
-                    own_car = own_snap.state if own_snap is not None else None
-                    if (
-                        sess_state is not None
-                        and sess_state.session_type == SessionType.RACE
-                        and sess_state.total_laps is not None
-                        and sess_state.total_laps > 0
-                        and own_car is not None
-                        and own_car.current_lap is not None
-                    ):
-                        if own_car.current_lap > sess_state.total_laps:
-                            race_rem = 0.0
-                        else:
-                            lap_dist = own_car.lap_distance_m
-                            track_len = sess_state.track_length_m
-                            lap_frac = (
-                                min(1.0, max(0.0, lap_dist / track_len))
-                                if (
-                                    lap_dist is not None
-                                    and track_len is not None
-                                    and track_len > 0.0
-                                )
-                                else 0.0
-                            )
-                            race_rem = max(
-                                0.0,
-                                (sess_state.total_laps - own_car.current_lap + 1) - lap_frac,
-                            )
-                        margin = rem - race_rem
+    def _active_detectors(self) -> dict[str, Callable[[str, SessionRecord, FlagsState | None], tuple[bool, str | None]]]:
+        return {
+            EventType.YELLOW_FLAG: self._active_yellow,
+            EventType.RED_FLAG: self._active_red,
+            EventType.GREEN_FLAG: self._active_green,
+            **{t: self._active_simple_flag for t in _SIMPLE_FLAG_EVENTS},
+            EventType.RACE_FINISHED: self._active_race_finished,
+            EventType.SAFETY_CAR: self._active_safety_car,
+            EventType.LOW_FUEL: self._active_low_fuel,
+            EventType.TYRE_WEAR_WARNING: self._active_tyre_wear,
+            EventType.CAR_DAMAGE: self._active_car_damage,
+            EventType.DRS_STATE_CHANGED: self._active_drs,
+            EventType.PIT_ENTRY: self._active_in_pits,
+            EventType.PIT_EXIT: self._active_in_pits,
+            EventType.TELEMETRY_LOST: self._active_telemetry_lost,
+        }
 
-                if margin is not None:
-                    if margin >= 0.0:
-                        return False, None
-                    if rem is not None and rem <= 5.0:
-                        return True, (
-                            f"Low fuel condition already active "
-                            f"({rem:.2f} laps remaining, {margin:+.2f} margin)"
-                        )
-                    if margin <= -0.1:
-                        return True, (
-                            f"Low fuel condition already active ({margin:+.2f} laps margin)"
-                        )
-                elif rem is not None and rem <= 5.0:
+    def _active_yellow(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
+        if flags is None:
+            return False, None
+        if flags.flag in (FlagType.YELLOW, FlagType.DOUBLE_YELLOW) or any(
+            sf in (FlagType.YELLOW, FlagType.DOUBLE_YELLOW) for sf in flags.sector_flags
+        ):
+            return True, f"Yellow flag currently active ({flags.flag.value})"
+        return False, None
+
+    def _active_red(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
+        if flags is None:
+            return False, None
+        if flags.flag == FlagType.RED:
+            return True, "Red flag is currently active"
+        return False, None
+
+    def _active_green(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
+        if flags is None:
+            return False, None
+        if flags.flag == FlagType.GREEN:
+            return True, "Green flag is currently active"
+        return False, None
+
+    def _active_simple_flag(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
+        if flags is None:
+            return False, None
+        if flags.flag == _SIMPLE_FLAG_EVENTS[event_type]:
+            return True, f"{flags.flag.value.capitalize()} flag is currently shown"
+        return False, None
+
+    def _active_race_finished(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
+        if (flags is not None and flags.flag == FlagType.CHEQUERED) or session.ended_at is not None:
+            return True, "Chequered flag / session finished is already active"
+        return False, None
+
+    def _active_safety_car(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
+        if flags is None:
+            return False, None
+        if flags.safety_car in (SafetyCarStatus.VIRTUAL, SafetyCarStatus.FULL):
+            return True, f"Safety car currently active ({flags.safety_car.value})"
+        return False, None
+
+    def _active_low_fuel(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
+        fuel_snap = self._race_repo.current(DomainName.FUEL, session_id=session.id)
+        fuel = fuel_snap.state if fuel_snap is not None else None
+        if fuel is not None:
+            rem = fuel.fuel_remaining_laps
+            margin = fuel.fuel_margin_laps
+            if margin is None and rem is not None:
+                sess_snap = self._race_repo.current(DomainName.SESSION, session_id=session.id)
+                own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
+                sess_state = sess_snap.state if sess_snap is not None else None
+                own_car = own_snap.state if own_snap is not None else None
+                if (
+                    sess_state is not None
+                    and sess_state.session_type == SessionType.RACE
+                    and sess_state.total_laps is not None
+                    and sess_state.total_laps > 0
+                    and own_car is not None
+                    and own_car.current_lap is not None
+                ):
+                    fraction = lap_fraction(own_car.lap_distance_m, sess_state.track_length_m)
+                    margin = rem - race_laps_remaining(sess_state.total_laps, own_car.current_lap, fraction)
+
+            if margin is not None:
+                if margin >= 0.0:
+                    return False, None
+                if rem is not None and rem <= 5.0:
                     return True, (
                         f"Low fuel condition already active "
-                        f"({rem:.2f} laps remaining)"
+                        f"({rem:.2f} laps remaining, {margin:+.2f} margin)"
                     )
-        elif event_type == "tyre_wear_warning":
-            tyres_snap = self._race_repo.current(DomainName.TYRES, session_id=session.id)
-            if tyres_snap is not None and tyres_snap.state is not None:
-                wears = [
-                    w
-                    for w in (
-                        tyres_snap.state.fl.wear_pct,
-                        tyres_snap.state.fr.wear_pct,
-                        tyres_snap.state.rl.wear_pct,
-                        tyres_snap.state.rr.wear_pct,
+                if margin <= -0.1:
+                    return True, (
+                        f"Low fuel condition already active ({margin:+.2f} laps margin)"
                     )
-                    if w is not None
-                ]
-                if wears and max(wears) >= 60.0:
-                    return True, f"High tyre wear already active (max {max(wears):.1f}%)"
-        elif event_type == "car_damage":
-            own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
-            if own_snap is not None and own_snap.state is not None:
-                fl_dmg = own_snap.state.wing_damage_fl_pct or 0.0
-                fr_dmg = own_snap.state.wing_damage_fr_pct or 0.0
-                if fl_dmg > 0.0 or fr_dmg > 0.0:
-                    return True, f"Front wing damage already present (FL={fl_dmg:.0f}%, FR={fr_dmg:.0f}%)"
-        elif event_type == "drs_state_changed":
-            own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
-            if own_snap is not None and own_snap.state is not None and own_snap.state.drs_allowed is True:
-                return True, "DRS is currently enabled"
-        elif event_type in ("pit_entry", "pit_exit"):
-            own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
-            if own_snap is not None and own_snap.state is not None and own_snap.state.in_pits is True:
-                return True, "Car is currently in the pit lane"
-        elif event_type == "telemetry_lost":
-            hb = self._race_repo.heartbeat()
-            if hb is None or hb.status != "running":
-                status = hb.status if hb is not None else "missing"
-                return True, f"Sampler heartbeat is not running (status={status})"
+            elif rem is not None and rem <= 5.0:
+                return True, (
+                    f"Low fuel condition already active "
+                    f"({rem:.2f} laps remaining)"
+                )
+        return False, None
 
+    def _active_tyre_wear(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
+        tyres_snap = self._race_repo.current(DomainName.TYRES, session_id=session.id)
+        if tyres_snap is not None and tyres_snap.state is not None:
+            wears = [
+                w
+                for w in (
+                    tyres_snap.state.fl.wear_pct,
+                    tyres_snap.state.fr.wear_pct,
+                    tyres_snap.state.rl.wear_pct,
+                    tyres_snap.state.rr.wear_pct,
+                )
+                if w is not None
+            ]
+            if wears and max(wears) >= 60.0:
+                return True, f"High tyre wear already active (max {max(wears):.1f}%)"
+        return False, None
+
+    def _active_car_damage(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
+        own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
+        if own_snap is not None and own_snap.state is not None:
+            fl_dmg = own_snap.state.wing_damage_fl_pct or 0.0
+            fr_dmg = own_snap.state.wing_damage_fr_pct or 0.0
+            if fl_dmg > 0.0 or fr_dmg > 0.0:
+                return True, f"Front wing damage already present (FL={fl_dmg:.0f}%, FR={fr_dmg:.0f}%)"
+        return False, None
+
+    def _active_drs(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
+        own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
+        if own_snap is not None and own_snap.state is not None and own_snap.state.drs_allowed is True:
+            return True, "DRS is currently enabled"
+        return False, None
+
+    def _active_in_pits(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
+        own_snap = self._race_repo.current(DomainName.OWN_CAR, session_id=session.id)
+        if own_snap is not None and own_snap.state is not None and own_snap.state.in_pits is True:
+            return True, "Car is currently in the pit lane"
+        return False, None
+
+    def _active_telemetry_lost(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
+        hb = self._race_repo.heartbeat()
+        if hb is None or hb.status != "running":
+            status = hb.status if hb is not None else "missing"
+            return True, f"Sampler heartbeat is not running (status={status})"
         return False, None
 
     def catalog(self) -> list[dict[str, Any]]:

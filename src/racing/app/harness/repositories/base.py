@@ -6,10 +6,9 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 
+from racing.app.harness.records import ConversationTurnRecord, EventRecord
 from racing.common.canonical import (
-    ConversationTurnRecord,
     DomainName,
-    EventRecord,
     FlagsState,
     FuelState,
     OwnCarState,

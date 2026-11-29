@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 import logging
-from pathlib import Path
 import sqlite3
 import time
+from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from racing.app.harness.event_feed import EventFeed
+from racing.app.harness.records import ConversationTurnRecord, EventRecord, ToolResult
 from racing.app.harness.registry import ToolRegistry
 from racing.app.harness.repositories.base import (
     ConversationRepository,
@@ -22,21 +23,12 @@ from racing.app.harness.repositories.sqlite import (
     SqliteSubscriptionRepository,
 )
 from racing.app.harness.services import (
-    CapabilityService,
-    ErsService,
-    EventQueryService,
-    FuelService,
-    GapService,
-    LapService,
-    RaceSummaryService,
-    TrackMapService,
-    TyreService,
     latest_telemetry_timestamp,
     telemetry_health,
 )
-from racing.app.harness.subscriptions import SubscriptionService
+from racing.app.harness.services.bundle import HarnessServices
 from racing.app.harness.tools import build_default_registry
-from racing.common.canonical import ConversationTurnRecord, DomainName, EventRecord, Provenance, ToolResult
+from racing.common.canonical import DomainName, Provenance
 from racing.common.db import apply_migrations, connect_db
 
 logger = logging.getLogger("racing.app.harness")
@@ -44,6 +36,10 @@ logger = logging.getLogger("racing.app.harness")
 
 class Harness(ABC):
     """Narrow boundary between the harness package and the voice agent."""
+
+    def now(self) -> float:
+        """The harness's clock (data ages are measured against it)."""
+        return time.time()
 
     @abstractmethod
     def call(self, name: str, args: Mapping[str, Any] | None = None) -> ToolResult:
@@ -71,7 +67,7 @@ class Harness(ABC):
         return []
 
     def active_game_id(self) -> str | None:
-        """Return the effective game/regulation profile identifier of the active session (e.g. 'f1_25' for a 2025 car under 'f1_26' telemetry)."""
+        """The game id whose rules apply to the active session (its ruleset, e.g. f1_25 for F1 26 under the 2025 rules)."""
         return None
 
     def active_session_id(self) -> int | None:
@@ -102,78 +98,20 @@ class LocalHarness(Harness):
         self._stale_threshold_s = float(stale_threshold_s)
         self._owned_connections = list(owned_connections)
 
-        self._capability_service = CapabilityService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
+        self.services = HarnessServices.build(
+            race_repo, sub_repo, clock=clock, stale_threshold_s=stale_threshold_s, wear_cliff_pct=wear_cliff_pct
         )
-        self._subscription_service = SubscriptionService(race_repo, sub_repo)
-        self._tyre_service = TyreService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-            wear_cliff_pct=wear_cliff_pct,
-        )
-        self._fuel_service = FuelService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._gap_service = GapService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._lap_service = LapService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._ers_service = ErsService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._track_map_service = TrackMapService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._event_query_service = EventQueryService(
-            race_repo,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._summary_service = RaceSummaryService(
-            race_repo,
-            tyre_service=self._tyre_service,
-            fuel_service=self._fuel_service,
-            gap_service=self._gap_service,
-            event_query_service=self._event_query_service,
-            subscription_service=self._subscription_service,
-            ers_service=self._ers_service,
-            clock=clock,
-            stale_threshold_s=stale_threshold_s,
-        )
-        self._registry: ToolRegistry = build_default_registry(
-            capability_service=self._capability_service,
-            tyre_service=self._tyre_service,
-            fuel_service=self._fuel_service,
-            gap_service=self._gap_service,
-            lap_service=self._lap_service,
-            ers_service=self._ers_service,
-            track_map_service=self._track_map_service,
-            event_query_service=self._event_query_service,
-            summary_service=self._summary_service,
-            subscription_service=self._subscription_service,
-        )
+        self._registry: ToolRegistry = build_default_registry(self.services)
         self._event_feed = EventFeed(
             race_repo,
-            self._subscription_service,
+            self.services.subscriptions,
             clock=clock,
             heartbeat_timeout_s=heartbeat_timeout_s,
             initial_cursor=initial_cursor,
         )
+
+    def now(self) -> float:
+        return self._clock()
 
     @classmethod
     def from_db(
@@ -237,7 +175,7 @@ class LocalHarness(Harness):
         if session is None:
             defs = self._registry.as_function_defs(provider, capabilities=None)
         else:
-            caps = self._capability_service.effective_capabilities(session.id)
+            caps = self.services.capabilities.effective_capabilities(session.id)
             defs = self._registry.as_function_defs(provider, capabilities=caps)
         logger.debug("Harness.list_tools(provider=%s) -> %d tools", provider, len(defs))
         return defs
@@ -251,7 +189,7 @@ class LocalHarness(Harness):
 
         session = self._race_repo.active_session()
         if session is not None and tool.required_fields:
-            caps = self._capability_service.effective_capabilities(session.id)
+            caps = self.services.capabilities.effective_capabilities(session.id)
             missing = [
                 field_path
                 for field_path in tool.required_fields
@@ -361,12 +299,6 @@ class LocalHarness(Harness):
         sess = self._race_repo.active_session()
         if sess is None:
             return None
-        if sess.game_id == "f1_26":
-            own_snap = self._race_repo.current(DomainName.OWN_CAR, sess.id)
-            if (
-                own_snap is not None
-                and own_snap.state is not None
-                and own_snap.state.regulations_2026 is False
-            ):
-                return "f1_25"
-        return sess.game_id
+        snap = self._race_repo.current(DomainName.SESSION, sess.id)
+        ruleset = snap.state.ruleset if snap is not None and snap.state is not None else None
+        return ruleset or sess.game_id

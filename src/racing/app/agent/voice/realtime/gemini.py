@@ -8,12 +8,11 @@ import logging
 from typing import Any
 from urllib.parse import urlencode
 
-from racing.app.agent.voice.gemini_schema import sanitize_gemini_function_declarations
 from racing.app.agent.voice.realtime.base import RealtimeBackend
+from racing.common.gemini_schema import sanitize_gemini_function_declarations
 
 logger = logging.getLogger("racing.app.agent.voice.gemini")
 
-_sanitize_gemini_function_declarations = sanitize_gemini_function_declarations
 
 
 class GeminiLiveBackend(RealtimeBackend):
@@ -66,7 +65,7 @@ class GeminiLiveBackend(RealtimeBackend):
         }
         if self._tools:
             setup_payload["tools"] = [
-                {"functionDeclarations": _sanitize_gemini_function_declarations(self._tools)}
+                {"functionDeclarations": sanitize_gemini_function_declarations(self._tools)}
             ]
 
         logger.debug(
@@ -115,7 +114,7 @@ class GeminiLiveBackend(RealtimeBackend):
 
     async def _send_cancel(self) -> None:
         # Gemini Live ends/interrupts model output via session reconnect when cancelling an in-flight PTT turn.
-        if self._ptt_enabled and self._active_turn is not None and not self._stopped:
+        if self._ptt_enabled and self.turns.active is not None and not self._stopped:
             logger.info("Cancelling in-flight Gemini PTT turn; marking session for clean reconnect")
             self._mark_resync_needed()
         return None
@@ -125,101 +124,81 @@ class GeminiLiveBackend(RealtimeBackend):
         if "error" in msg:
             logger.error("Gemini Live error: %s", msg["error"])
             raise RuntimeError(f"Gemini Live error: {msg['error']}")
-
         if "setupComplete" in msg:
             self._mark_setup_complete()
-
         if "goAway" in msg:
             logger.warning("Gemini Live sent goAway (%s); marking session for resync", msg["goAway"])
             self._mark_resync_needed()
-
         tool_call = msg.get("toolCall")
         if isinstance(tool_call, dict):
-            if self._should_ignore_server_response():
+            if self.turns.ignore_response():
                 logger.debug("Ignoring stale Gemini toolCall after cancelled PTT turn")
                 return
-            responses: list[dict[str, Any]] = []
-            for call in tool_call.get("functionCalls", []):
-                if not isinstance(call, dict):
-                    continue
-                call_id = str(call.get("id", ""))
-                name = str(call.get("name", ""))
-                raw_args = call.get("args") or {}
-                if isinstance(raw_args, str):
-                    args = json.loads(raw_args) if raw_args.strip() else {}
-                elif isinstance(raw_args, dict):
-                    args = raw_args
-                else:
-                    args = {}
-                result, _elapsed = self._execute_tool(name, args)
-                responses.append(
-                    {
-                        "id": call_id,
-                        "name": name,
-                        "response": {"output": result.to_dict()},
-                    }
-                )
-            if responses:
-                self._tool_followup_pending = True
-                await self._send_json({"toolResponse": {"functionResponses": responses}})
-
+            await self._on_tool_call(tool_call)
         server_content = msg.get("serverContent")
-        if not isinstance(server_content, dict):
-            return
+        if isinstance(server_content, dict):
+            self._on_server_content(server_content)
 
-        if server_content.get("interrupted"):
-            self._handle_barge_in(mark_cancelled=self.ptt_enabled)
+    async def _on_tool_call(self, tool_call: dict[str, Any]) -> None:
+        """Run every function call and send the results back; the model answers in a follow-up turn."""
+        responses: list[dict[str, Any]] = []
+        for call in tool_call.get("functionCalls", []):
+            if not isinstance(call, dict):
+                continue
+            name = str(call.get("name", ""))
+            raw_args = call.get("args") or {}
+            if isinstance(raw_args, str):
+                args = json.loads(raw_args) if raw_args.strip() else {}
+            else:
+                args = raw_args if isinstance(raw_args, dict) else {}
+            result, _elapsed = self.turns.execute_tool(name, args)
+            responses.append({"id": str(call.get("id", "")), "name": name, "response": {"output": result.to_dict()}})
+        if responses:
+            self.turns.tool_followup_pending = True
+            await self._send_json({"toolResponse": {"functionResponses": responses}})
 
-        input_tx = server_content.get("inputTranscription")
+    def _on_server_content(self, content: dict[str, Any]) -> None:
+        if content.get("interrupted"):
+            self.turns.barge_in(mark_cancelled=self.ptt_enabled)
+        input_tx = content.get("inputTranscription")
         if isinstance(input_tx, dict) and input_tx.get("text"):
-            self._record_input_transcript(str(input_tx["text"]))
-
-        output_tx = server_content.get("outputTranscription")
+            self.turns.record_input_transcript(str(input_tx["text"]))
+        output_tx = content.get("outputTranscription")
         if isinstance(output_tx, dict) and output_tx.get("text"):
-            self._tool_followup_pending = False
-            self._cancel_tool_followup_timer()
-            self._record_output_text(str(output_tx["text"]))
-
-        model_turn = server_content.get("modelTurn")
+            self.turns.reset_followup()
+            self.turns.record_output_text(str(output_tx["text"]))
+        model_turn = content.get("modelTurn")
         if isinstance(model_turn, dict):
-            parts = model_turn.get("parts", [])
-            has_model_output = any(
-                isinstance(part, dict)
-                and (
-                    bool(part.get("text"))
-                    or (
-                        isinstance(part.get("inlineData"), dict)
-                        and bool(part["inlineData"].get("data"))
-                        and (
-                            not str(part["inlineData"].get("mimeType", "")).strip()
-                            or str(part["inlineData"].get("mimeType", "")).lower().startswith("audio/")
-                        )
-                    )
-                )
-                for part in parts
-            )
-            if has_model_output:
-                self._tool_followup_pending = False
-                self._cancel_tool_followup_timer()
-            for part in parts:
-                if not isinstance(part, dict):
-                    continue
-                if part.get("text"):
-                    self._record_output_text(str(part["text"]))
-                inline = part.get("inlineData")
-                if isinstance(inline, dict) and inline.get("data"):
-                    mime = str(inline.get("mimeType", "")).lower()
-                    if not mime or mime.startswith("audio/"):
-                        pcm = base64.b64decode(str(inline["data"]))
-                        self._record_output_audio(pcm)
+            self._on_model_turn(model_turn.get("parts", []))
+        if content.get("turnComplete"):
+            self._on_turn_complete()
 
-        if server_content.get("turnComplete"):
-            if self._tool_followup_pending:
-                logger.debug(
-                    "Ignoring intermediate Gemini turnComplete after toolResponse; awaiting follow-up"
-                )
-                self._tool_followup_pending = False
-                if self._active_turn is not None:
-                    self._arm_tool_followup_timeout(self._active_turn)
-                return
-            self._complete_active_turn()
+    def _on_model_turn(self, parts: list[Any]) -> None:
+        parts = [part for part in parts if isinstance(part, dict)]
+        if any(part.get("text") or _audio_data(part) for part in parts):
+            self.turns.reset_followup()  # the model is answering: no longer waiting after a tool call
+        for part in parts:
+            if part.get("text"):
+                self.turns.record_output_text(str(part["text"]))
+            data = _audio_data(part)
+            if data:
+                self.turns.record_output_audio(base64.b64decode(str(data)))
+
+    def _on_turn_complete(self) -> None:
+        if self.turns.tool_followup_pending:
+            # Gemini ends the turn that made the tool call; the answer comes in the next one.
+            logger.debug("Ignoring intermediate Gemini turnComplete after toolResponse; awaiting follow-up")
+            self.turns.tool_followup_pending = False
+            if self.turns.active is not None:
+                self.turns.arm_followup_timeout(self.turns.active)
+            return
+        self.turns.complete()
+
+
+def _audio_data(part: dict[str, Any]) -> Any:
+    """The base64 audio of a model-turn part (inline data with an audio or no MIME type), else None."""
+    inline = part.get("inlineData")
+    if not isinstance(inline, dict) or not inline.get("data"):
+        return None
+    mime = str(inline.get("mimeType", "")).strip().lower()
+    return inline["data"] if not mime or mime.startswith("audio/") else None

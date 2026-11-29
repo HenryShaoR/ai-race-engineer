@@ -2,28 +2,16 @@
 
 from __future__ import annotations
 
-import time
-from typing import Callable, Sequence
+from typing import Sequence
 
-from racing.app.harness.repositories.base import RaceRepository
-from racing.app.harness.services.capabilities import latest_telemetry_timestamp, telemetry_health
-from racing.common.canonical import ToolResult
-from racing.common.event_types import EVENT_CATALOG
+from racing.app.harness.records import ToolResult
+from racing.app.harness.services.base import TelemetryService
+from racing.app.harness.services.health import latest_telemetry_timestamp, telemetry_health
+from racing.common.events.catalog import EVENT_CATALOG
 
 
-class EventQueryService:
+class EventQueryService(TelemetryService):
     """Queries recorded race events for retrospective driver questions."""
-
-    def __init__(
-        self,
-        repo: RaceRepository,
-        *,
-        clock: Callable[[], float] = time.time,
-        stale_threshold_s: float = 5.0,
-    ) -> None:
-        self._repo = repo
-        self._clock = clock
-        self._stale_threshold_s = float(stale_threshold_s)
 
     def get_recent_events(
         self,
