@@ -17,10 +17,10 @@ def _areas(events) -> list[str]:
     return [ev.payload["area"] for ev in events]
 
 
-def test_a_hit_fires_once_after_two_samples() -> None:
+def test_a_hit_fires_once_it_stopped_rising() -> None:
     drive = RuleDriver(DamageRule())
-    assert drive(_f(0, 0.0)) == []
-    assert drive(_f(1, 12.0)) == []  # debouncing
+    assert drive(_f(0, 0.0, engine_damage_pct=0.0)) == []
+    assert drive(_f(1, 12.0, engine_damage_pct=0.0)) == []  # waiting for the hit to finish
     (ev,) = drive(_f(2, 12.0, engine_damage_pct=0.0))
     assert ev.payload == {"area": "aero", "damage_pct": 12.0, "increase_pct": 12.0, "aero_damage_pct": 12.0,
                           "engine_damage_pct": 0.0, "suspension_damage_pct": None, "part_detached": None,
@@ -50,18 +50,19 @@ def test_damage_from_before_the_first_sample_is_not_new() -> None:
 def test_a_part_off_or_overheating_fires_and_comes_first() -> None:
     drive = RuleDriver(DamageRule())
     drive(_f(0, 0.0, part_detached=False, engine_overheating=False))
-    events = drive.run([_f(1, 20.0, part_detached=True, engine_overheating=False)] * 2)
+    events = drive.run([_f(t, 20.0, part_detached=True, engine_overheating=False) for t in (1, 2)])
     assert _areas(events) == ["detached"]
     assert (events[0].payload["damage_pct"], events[0].payload["aero_damage_pct"]) == (None, 20.0)
     assert events[0].dedupe_key == "car_damage:detached:on"
     # The aero rise was announced with it; overheating later is new.
-    assert _areas(drive.run([_f(2, 20.0, part_detached=True, engine_overheating=True)] * 2)) == ["overheating"]
+    assert _areas(drive.run([_f(t, 20.0, part_detached=True, engine_overheating=True) for t in (3, 4)])) == [
+        "overheating"]
 
 
 def test_the_largest_rise_names_the_area() -> None:
     drive = RuleDriver(DamageRule())
     drive(_f(0, 0.0, engine_damage_pct=0.0, suspension_damage_pct=0.0))
-    events = drive.run([_f(1, 8.0, engine_damage_pct=0.0, suspension_damage_pct=30.0)] * 2)
+    events = drive.run([_f(t, 8.0, engine_damage_pct=0.0, suspension_damage_pct=30.0) for t in (1, 2)])
     assert _areas(events) == ["suspension"]
 
 
@@ -74,11 +75,16 @@ def test_a_repair_resets_the_baseline() -> None:
 
 def test_a_cooled_engine_can_overheat_again() -> None:
     drive = RuleDriver(DamageRule())
-    hot, cool = _f(0, engine_overheating=True), _f(0, engine_overheating=False)
-    drive(cool)
-    assert _areas(drive.run([hot, hot])) == ["overheating"]
-    assert drive.run([cool, cool]) == []
-    assert _areas(drive.run([hot, hot])) == ["overheating"]
+    def hot(t: float):
+        return _f(t, engine_overheating=True)
+
+    def cool(t: float):
+        return _f(t, engine_overheating=False)
+
+    drive(cool(0))
+    assert _areas(drive.run([hot(1), hot(2)])) == ["overheating"]
+    assert drive.run([cool(3), cool(4)]) == []
+    assert _areas(drive.run([hot(5), hot(6)])) == ["overheating"]
 
 
 def test_a_rewind_to_before_the_hit_announces_it_again_if_it_happens_again() -> None:
@@ -105,3 +111,19 @@ def test_a_new_session_starts_from_a_new_baseline() -> None:
 def test_games_without_damage_emit_nothing() -> None:
     drive = RuleDriver(DamageRule())
     assert drive.run([_f(t, aero=None) for t in range(4)] + [frame(9.0)]) == []
+
+
+def test_a_hit_climbing_in_steps_is_one_event() -> None:
+    drive = RuleDriver(DamageRule())  # ACC: one impact reaches its full damage over ~80 ms
+    drive(_f(0.0, 0.0, suspension_damage_pct=0.0))
+    steps = [(57.92, 13.6, 14.1), (57.93, 13.7, 16.2), (57.98, 13.7, 22.8), (58.00, 13.7, 26.2)]
+    assert drive.run([_f(t, aero, suspension_damage_pct=susp) for t, aero, susp in steps]) == []
+    (ev,) = drive.run([_f(t, 13.7, suspension_damage_pct=26.2) for t in (58.2, 58.4, 58.6)])
+    assert (ev.payload["area"], ev.payload["damage_pct"], ev.payload["aero_damage_pct"]) == ("suspension", 26.2, 13.7)
+
+
+def test_damage_that_keeps_creeping_up_is_announced_after_2_seconds() -> None:
+    drive = RuleDriver(DamageRule())
+    drive(_f(0.0, engine_damage_pct=0.0))
+    frames = [_f(1.0 + i * 0.25, engine_damage_pct=6.0 + i) for i in range(9)]  # changes every sample
+    assert _areas(drive.run(frames)) == ["engine"]

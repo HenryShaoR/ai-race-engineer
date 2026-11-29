@@ -9,7 +9,6 @@ from racing.common.canonical import CanonicalFrame, OwnCarState
 from racing.common.events.catalog import EventType
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
-from racing.sampler.rules.debounce import Debouncer
 
 # A damage percentage must rise this much above the last announced level to be new damage.
 MIN_DAMAGE_INCREASE_PCT = 5.0
@@ -61,21 +60,46 @@ def _areas() -> tuple[DamageArea, ...]:
     )
 
 
-class DamageRule(EventRule):
-    """Emits car_damage when a damage level rises or a part comes off, debounced over samples."""
+class HitTimer:
+    """Waits for a hit to finish: damage climbs in steps over a fraction of a second, so it is
+    announced once the levels stopped changing for ``settle_s``, or ``max_wait_s`` after the
+    rise began (damage that keeps creeping up)."""
 
-    def __init__(self, debounce_samples: int = 2) -> None:
+    def __init__(self, settle_s: float, max_wait_s: float) -> None:
+        self.settle_s = settle_s
+        self.max_wait_s = max_wait_s
+        self.reset()
+
+    def reset(self) -> None:
+        self.started_at: float | None = None
+        self.changed_at: float | None = None
+        self.levels: tuple[float, ...] | None = None
+
+    def finished(self, levels: tuple[float, ...], ts: float) -> bool:
+        """Feed the rising hit's levels at ``ts``; True once it is over."""
+        if self.started_at is None or self.changed_at is None:
+            self.started_at = self.changed_at = ts
+        elif levels != self.levels:
+            self.changed_at = ts
+        self.levels = levels
+        return ts - self.changed_at >= self.settle_s or ts - self.started_at >= self.max_wait_s
+
+
+class DamageRule(EventRule):
+    """Emits car_damage once per hit: a damage level rising, or a part coming off."""
+
+    def __init__(self, settle_s: float = 0.5, max_wait_s: float = 2.0) -> None:
         self._areas = _areas()
-        self._debounce: Debouncer[tuple[str, ...] | None] = Debouncer(None, debounce_samples)
+        self._hit = HitTimer(settle_s, max_wait_s)
 
     def reset(self) -> None:
         for area in self._areas:
             area.baseline = None
-        self._debounce.drop_candidate()
+        self._hit.reset()
 
     def on_rewind(self, to_game_time_s: float | None) -> None:
         # Keep the baselines: damage the rewind undid lowers them like a repair.
-        self._debounce.drop_candidate()
+        self._hit.reset()
 
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
         own = frame.own_car
@@ -86,11 +110,11 @@ class DamageRule(EventRule):
             area.follow(level)
         rising = {area: inc for area, level in levels.items() if (inc := area.increase(level)) is not None}
         if not rising:
-            self._debounce.drop_candidate()
+            self._hit.reset()  # a one-sample spike that fell back is not a hit
             return []
-        if not self._debounce.confirmed(tuple(area.name for area in rising)):
+        if not self._hit.finished(tuple(levels.values()), frame.timestamp_s):
             return []
-        self._debounce.drop_candidate()
+        self._hit.reset()
         for area in rising:
             area.baseline = levels[area]
 
