@@ -11,6 +11,7 @@ from racing.app.harness.tools.fuel import FuelTool
 from racing.app.harness.tools.gap import GapTool
 from racing.app.harness.tools.laps import LapTimesTool
 from racing.app.harness.tools.leaderboard import LeaderboardTool
+from racing.app.harness.tools.pit_rejoin import PitRejoinTool
 from racing.app.harness.tools.subscriptions import (
     GetEventTypesTool,
     MuteForTool,
@@ -32,6 +33,7 @@ def build_default_registry(services: HarnessServices) -> ToolRegistry:
         ErsStatusTool(services.ers),
         LeaderboardTool(services.gaps),
         GapTool(services.gaps),
+        PitRejoinTool(services.pit_rejoin),
         TrackMapTool(services.track_map),
         LapTimesTool(services.laps),
         CapabilitiesTool(services.capabilities, registry),
@@ -53,6 +55,7 @@ __all__ = [
     "GetEventTypesTool",
     "LapTimesTool",
     "LeaderboardTool",
+    "PitRejoinTool",
     "MuteForTool",
     "RaceSummaryTool",
     "RecentEventsTool",

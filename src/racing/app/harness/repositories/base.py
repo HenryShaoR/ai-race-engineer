@@ -75,6 +75,30 @@ class LapRecord:
 
 
 @dataclass(frozen=True)
+class PitStopRecord:
+    """One car's pit-lane visit, persisted by PitStopSink."""
+
+    car_index: int
+    is_player: bool
+    lap: int | None
+    entered_at: float
+    exited_at: float
+    entry_distance_m: float | None
+    exit_distance_m: float | None
+    stationary_s: float | None  # the player's only; unknown for other cars
+
+
+@dataclass(frozen=True)
+class LapProfile:
+    """Time into a lap against distance into it (from the 10 Hz trace), and the lap's time."""
+
+    lap_number: int
+    lap_time_s: float
+    distance_m: tuple[float, ...]
+    time_s: tuple[float, ...]
+
+
+@dataclass(frozen=True)
 class SampleRecord:
     """Downsampled historical telemetry snapshot persisted by SampleSink."""
 
@@ -183,6 +207,14 @@ class RaceRepository(ABC):
     @abstractmethod
     def capabilities(self, session_id: int | None = None) -> dict[str, Provenance]:
         """Return declared field capabilities for the active or specified session."""
+
+    @abstractmethod
+    def pit_stops(self, session_id: int) -> list[PitStopRecord]:
+        """Every car's pit-lane visits in the session, oldest first."""
+
+    @abstractmethod
+    def reference_lap_profile(self, session_id: int) -> LapProfile | None:
+        """The player's fastest valid lap without a pit visit, as time against distance (None without a trace)."""
 
 
 class SubscriptionRepository(ABC):

@@ -728,6 +728,7 @@
      "get_fuel_status",
      "get_leaderboard",
      "get_gap_to",
+     "get_pit_rejoin_estimate",
      "get_track_map",
      "get_lap_times",
      "get_capabilities",
@@ -1511,6 +1512,66 @@
    "data_age": 0.0,
    "reason": null
   },
+  "get_pit_rejoin_estimate": {
+   "available": true,
+   "data": {
+    "breakdown": {
+     "drive_throughs_pending": 0,
+     "penalties_s": 0.0,
+     "pit_lane_loss_s": 20.0,
+     "pit_lane_loss_source": "rough default for this game",
+     "stationary_s": 15.0,
+     "stationary_source": "rough default for this game",
+     "stop_go_pending_s": [],
+     "time_penalties_s": 0
+    },
+    "car_ahead": {
+     "car_index": 2,
+     "driver_name": "Back",
+     "gap_s": 31.0,
+     "in_pits_now": false,
+     "position_now": 3
+    },
+    "car_behind": null,
+    "current_position": 2,
+    "estimated_position": 3,
+    "notes": [],
+    "rejoin_lap_distance_m": 2497.7,
+    "total_time_lost_s": 35.0
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_pit_rejoin_estimate({\"stationary_s\": 30.0})": {
+   "available": true,
+   "data": {
+    "breakdown": {
+     "drive_throughs_pending": 0,
+     "penalties_s": 0.0,
+     "pit_lane_loss_s": 20.0,
+     "pit_lane_loss_source": "rough default for this game",
+     "stationary_s": 30.0,
+     "stationary_source": "given",
+     "stop_go_pending_s": [],
+     "time_penalties_s": 0
+    },
+    "car_ahead": {
+     "car_index": 2,
+     "driver_name": "Back",
+     "gap_s": 46.0,
+     "in_pits_now": false,
+     "position_now": 3
+    },
+    "car_behind": null,
+    "current_position": 2,
+    "estimated_position": 3,
+    "notes": [],
+    "rejoin_lap_distance_m": 1485.2,
+    "total_time_lost_s": 50.0
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
   "get_race_summary": {
    "available": true,
    "data": {
@@ -2105,6 +2166,7 @@
    "get_gap_to",
    "get_lap_times",
    "get_leaderboard",
+   "get_pit_rejoin_estimate",
    "get_race_summary",
    "get_recent_events",
    "get_track_map",

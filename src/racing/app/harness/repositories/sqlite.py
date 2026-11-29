@@ -11,7 +11,9 @@ from racing.app.harness.repositories.base import (
     ConversationRepository,
     DomainSnapshot,
     HeartbeatRecord,
+    LapProfile,
     LapRecord,
+    PitStopRecord,
     RaceRepository,
     SampleRecord,
     SessionRecord,
@@ -412,6 +414,51 @@ class SqliteRaceRepository(RaceRepository):
             else self.active_session()
         )
         return dict(sess.capabilities) if sess is not None else {}
+
+    def pit_stops(self, session_id: int) -> list[PitStopRecord]:
+        rows = self._conn.execute(
+            """
+            SELECT car_index, is_player, lap, entered_at, exited_at, entry_distance_m, exit_distance_m, stationary_s
+            FROM pit_stops WHERE session_id = ? ORDER BY exited_at, id
+            """,
+            (int(session_id),),
+        ).fetchall()
+        return [
+            PitStopRecord(
+                car_index=int(r["car_index"]), is_player=bool(r["is_player"]), lap=r["lap"],
+                entered_at=float(r["entered_at"]), exited_at=float(r["exited_at"]),
+                entry_distance_m=r["entry_distance_m"], exit_distance_m=r["exit_distance_m"],
+                stationary_s=r["stationary_s"],
+            )
+            for r in rows
+        ]
+
+    def reference_lap_profile(self, session_id: int) -> LapProfile | None:
+        # Fastest valid laps first; the first one with a usable trace and no pit visit wins.
+        laps = self._conn.execute(
+            """
+            SELECT lap_number, lap_time_ms FROM laps
+            WHERE session_id = ? AND is_valid = 1 AND lap_time_ms > 0 ORDER BY lap_time_ms LIMIT 5
+            """,
+            (int(session_id),),
+        ).fetchall()
+        for lap in laps:
+            rows = self._conn.execute(
+                """
+                SELECT recorded_at, lap_distance_m, status FROM traces
+                WHERE session_id = ? AND lap_number = ? AND lap_distance_m IS NOT NULL ORDER BY id
+                """,
+                (int(session_id), int(lap["lap_number"])),
+            ).fetchall()
+            if len(rows) < 20 or any(int(r["status"]) & 2 for r in rows):  # 2 = in the pits
+                continue
+            start = float(rows[0]["recorded_at"])
+            points = sorted({float(r["lap_distance_m"]): float(r["recorded_at"]) - start for r in rows}.items())
+            return LapProfile(
+                lap_number=int(lap["lap_number"]), lap_time_s=float(lap["lap_time_ms"]) / 1000.0,
+                distance_m=tuple(d for d, _ in points), time_s=tuple(t for _, t in points),
+            )
+        return None
 
 
 class SqliteSubscriptionRepository(SubscriptionRepository):

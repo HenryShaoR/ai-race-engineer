@@ -801,6 +801,7 @@
      "get_fuel_status",
      "get_leaderboard",
      "get_gap_to",
+     "get_pit_rejoin_estimate",
      "get_track_map",
      "get_lap_times",
      "get_capabilities",
@@ -1509,6 +1510,58 @@
    "data_age": 0.0,
    "reason": null
   },
+  "get_pit_rejoin_estimate": {
+   "available": true,
+   "data": {
+    "breakdown": {
+     "drive_throughs_pending": 0,
+     "penalties_s": 0.0,
+     "pit_lane_loss_s": 25.0,
+     "pit_lane_loss_source": "rough default for this game",
+     "stationary_s": 30.0,
+     "stationary_source": "rough default for this game",
+     "stop_go_pending_s": [],
+     "time_penalties_s": 0
+    },
+    "car_ahead": null,
+    "car_behind": null,
+    "current_position": 1,
+    "estimated_position": 1,
+    "notes": [
+     "A penalty of unknown kind is pending; it is not included."
+    ],
+    "rejoin_lap_distance_m": 1190.0,
+    "total_time_lost_s": 55.0
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_pit_rejoin_estimate({\"stationary_s\": 30.0})": {
+   "available": true,
+   "data": {
+    "breakdown": {
+     "drive_throughs_pending": 0,
+     "penalties_s": 0.0,
+     "pit_lane_loss_s": 25.0,
+     "pit_lane_loss_source": "rough default for this game",
+     "stationary_s": 30.0,
+     "stationary_source": "given",
+     "stop_go_pending_s": [],
+     "time_penalties_s": 0
+    },
+    "car_ahead": null,
+    "car_behind": null,
+    "current_position": 1,
+    "estimated_position": 1,
+    "notes": [
+     "A penalty of unknown kind is pending; it is not included."
+    ],
+    "rejoin_lap_distance_m": 1190.0,
+    "total_time_lost_s": 55.0
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
   "get_race_summary": {
    "available": true,
    "data": {
@@ -2104,6 +2157,7 @@
    "get_gap_to",
    "get_lap_times",
    "get_leaderboard",
+   "get_pit_rejoin_estimate",
    "get_race_summary",
    "get_recent_events",
    "get_track_map",

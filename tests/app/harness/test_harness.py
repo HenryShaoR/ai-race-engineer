@@ -996,13 +996,13 @@ class FullRaceDatabaseTests(unittest.TestCase):
             try:
                 clock = FakeClock(initial=620.0)
                 with LocalHarness.from_db(conn, clock=clock, initial_cursor=0) as harness:
-                    self.assertEqual(len(harness.list_tools("canonical")), 14)
+                    self.assertEqual(len(harness.list_tools("canonical")), 15)
 
                     caps_res = harness.call("get_capabilities")
                     self.assertTrue(caps_res.available)
                     assert caps_res.data is not None
                     self.assertEqual(caps_res.data["counts"]["native"], 78)
-                    self.assertEqual(len(caps_res.data["available_tools"]), 14)
+                    self.assertEqual(len(caps_res.data["available_tools"]), 15)
                     self.assertEqual(len(caps_res.data["supported_event_types"]), 22)
                     self.assertEqual(caps_res.data["telemetry"]["heartbeat_status"], "stopped")
                     self.assertTrue(caps_res.data["telemetry"]["telemetry_stale"])
@@ -1269,7 +1269,7 @@ class IncrementalSessionSimulationTests(unittest.TestCase):
                 ) as harness:
                     # Stage 0 (pre-session, t=5.0s): empty DB
                     sim.set_clock(5.0)
-                    self.assertEqual(len(harness.list_tools()), 14)
+                    self.assertEqual(len(harness.list_tools()), 15)
                     pre_sum = harness.call("get_race_summary")
                     self.assertFalse(pre_sum.available)
                     self.assertIn("No active telemetry session", pre_sum.reason or "")

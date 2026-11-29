@@ -1218,6 +1218,18 @@
    "data_age": 0.0,
    "reason": "Tool 'get_leaderboard' is unavailable for this game/session (missing fields: standings.entries)"
   },
+  "get_pit_rejoin_estimate": {
+   "available": false,
+   "data": null,
+   "data_age": 0.0,
+   "reason": "Tool 'get_pit_rejoin_estimate' is unavailable for this game/session (missing fields: standings.entries)"
+  },
+  "get_pit_rejoin_estimate({\"stationary_s\": 30.0})": {
+   "available": false,
+   "data": null,
+   "data_age": 0.0,
+   "reason": "Tool 'get_pit_rejoin_estimate' is unavailable for this game/session (missing fields: standings.entries)"
+  },
   "get_race_summary": {
    "available": true,
    "data": {

@@ -770,6 +770,7 @@
      "get_fuel_status",
      "get_leaderboard",
      "get_gap_to",
+     "get_pit_rejoin_estimate",
      "get_track_map",
      "get_lap_times",
      "get_capabilities",
@@ -1480,6 +1481,66 @@
    "data_age": 0.0,
    "reason": null
   },
+  "get_pit_rejoin_estimate": {
+   "available": true,
+   "data": {
+    "breakdown": {
+     "drive_throughs_pending": 0,
+     "penalties_s": 0.0,
+     "pit_lane_loss_s": 10.0,
+     "pit_lane_loss_source": "your last stop this session",
+     "stationary_s": 30.0,
+     "stationary_source": "rough default for this game",
+     "stop_go_pending_s": [],
+     "time_penalties_s": 0
+    },
+    "car_ahead": {
+     "car_index": 4,
+     "driver_name": "Driver 4",
+     "gap_s": 41.5,
+     "in_pits_now": false,
+     "position_now": 1
+    },
+    "car_behind": null,
+    "current_position": 2,
+    "estimated_position": 2,
+    "notes": [],
+    "rejoin_lap_distance_m": 572.4,
+    "total_time_lost_s": 40.0
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_pit_rejoin_estimate({\"stationary_s\": 30.0})": {
+   "available": true,
+   "data": {
+    "breakdown": {
+     "drive_throughs_pending": 0,
+     "penalties_s": 0.0,
+     "pit_lane_loss_s": 10.0,
+     "pit_lane_loss_source": "your last stop this session",
+     "stationary_s": 30.0,
+     "stationary_source": "given",
+     "stop_go_pending_s": [],
+     "time_penalties_s": 0
+    },
+    "car_ahead": {
+     "car_index": 4,
+     "driver_name": "Driver 4",
+     "gap_s": 41.5,
+     "in_pits_now": false,
+     "position_now": 1
+    },
+    "car_behind": null,
+    "current_position": 2,
+    "estimated_position": 2,
+    "notes": [],
+    "rejoin_lap_distance_m": 572.4,
+    "total_time_lost_s": 40.0
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
   "get_race_summary": {
    "available": true,
    "data": {
@@ -2090,6 +2151,7 @@
    "get_gap_to",
    "get_lap_times",
    "get_leaderboard",
+   "get_pit_rejoin_estimate",
    "get_race_summary",
    "get_recent_events",
    "get_track_map",

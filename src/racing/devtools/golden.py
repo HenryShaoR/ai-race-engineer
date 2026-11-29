@@ -52,6 +52,8 @@ _TOOL_CALLS: tuple[tuple[str, dict[str, Any]], ...] = (
     ("get_gap_to", {"target": "ahead"}),
     ("get_gap_to", {"target": "behind"}),
     ("get_gap_to", {"target": "leader"}),
+    ("get_pit_rejoin_estimate", {}),
+    ("get_pit_rejoin_estimate", {"stationary_s": 30.0}),
     ("get_track_map", {}),
     ("get_race_summary", {}),
 )
