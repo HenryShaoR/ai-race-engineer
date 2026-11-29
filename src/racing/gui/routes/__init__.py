@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from aiohttp import web
 
-from racing.gui.routes import agent, config, live, processes, sessions, status, voice
+from racing.gui.routes import agent, config, live, processes, sessions, status, tracks, voice
 
 
 def add_routes(app: web.Application) -> None:
-    for module in (status, processes, sessions, live, config, voice, agent):
+    for module in (status, processes, sessions, live, config, voice, agent, tracks):
         app.add_routes(module.routes)
