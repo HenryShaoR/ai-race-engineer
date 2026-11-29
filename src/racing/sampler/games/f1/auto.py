@@ -32,7 +32,14 @@ def classify_f1_packet(payload: bytes) -> tuple[str, bool]:
 
 def f1_udp_buffer(cfg: SamplerConfig) -> UdpBuffer:
     """The F1 UDP listener; one classifier serves F1 25 and F1 26 packets."""
-    return UdpBuffer(host=cfg.udp_host, port=cfg.udp_port, classifier=classify_f1_packet)
+    udp = cfg.games.f1.udp
+    return UdpBuffer(host=udp.host, port=udp.port, classifier=classify_f1_packet)
+
+
+def f1_udp_description(cfg: SamplerConfig) -> str:
+    """Where F1 live data comes from, for the startup log."""
+    udp = cfg.games.f1.udp
+    return f"udp={udp.host}:{udp.port}"
 
 
 class F1AutoDecoder(GameDecoder):
@@ -119,6 +126,9 @@ class F1AutoSpec(GameSpec):
 
     def build_base_live_buffer(self, cfg: SamplerConfig) -> TelemetryBuffer:
         return f1_udp_buffer(cfg)
+
+    def describe_live(self, cfg: SamplerConfig) -> str:
+        return f1_udp_description(cfg)
 
 
 F1_AUTO_SPEC = F1AutoSpec()

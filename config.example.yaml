@@ -12,15 +12,11 @@ db:
 
 sampler:
   # Supported game profile IDs: f1 (auto-detect F1 25/26) | f1_25 | f1_26 | ac | acc | rf2 | lmu | ams2
-  # (AC, ACC, rF2, LMU and AMS2 use Windows shared memory on the same PC; udp_* settings are ignored
-  # for them. rF2 needs the shared-memory plugin: see docs/setup/rfactor2.md)
+  # (F1 sends UDP telemetry; AC, ACC, rF2, LMU and AMS2 use Windows shared memory on the same PC.
+  # rF2 needs the shared-memory plugin: see docs/setup/rfactor2.md)
   game_id: f1
   # Telemetry sampling frequency in Hz
   tick_hz: 20.0
-  # UDP bind address for incoming game telemetry packets
-  udp_host: 127.0.0.1
-  # UDP listen port for incoming game telemetry packets
-  udp_port: 20777
   shm:
     # Re-open a shared-memory block whose update counter has not changed for this long (s)
     stall_s: 2.0
@@ -43,6 +39,13 @@ sampler:
         command_password: auto
         # How often ACC sends realtime updates (ms)
         update_ms: 250
+    # F1 25 / F1 26 (game_id f1, f1_25 and f1_26): the game's UDP telemetry output.
+    f1:
+      udp:
+        # UDP bind address for incoming game telemetry packets
+        host: 127.0.0.1
+        # UDP listen port for incoming game telemetry packets (1-65535; must match the game's UDP port)
+        port: 20777
     # LMU: builtin = LMU's own export (Settings > Gameplay > Enable Plugins);
     # rf2_plugin = the rF2 shared-memory plugin installed in LMU (fallback).
     lmu:

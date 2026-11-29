@@ -68,7 +68,10 @@ class ConfigAndLoggingTests(unittest.TestCase):
                 "sampler:\n"
                 "  game_id: f1\n"
                 "  tick_hz: 15.0\n"
-                "  udp_port: 20778\n",
+                "  games:\n"
+                "    f1:\n"
+                "      udp:\n"
+                "        port: 20778\n",
                 encoding="utf-8",
             )
             cfg = load_config(cfg_path)
@@ -76,7 +79,26 @@ class ConfigAndLoggingTests(unittest.TestCase):
             self.assertEqual(cfg.db.busy_timeout_ms, 2500)
             self.assertEqual(cfg.sampler.game_id, "f1")
             self.assertEqual(cfg.sampler.tick_hz, 15.0)
-            self.assertEqual(cfg.sampler.udp_port, 20778)
+            self.assertEqual(cfg.sampler.games.f1.udp.port, 20778)
+            self.assertEqual(cfg.sampler.games.f1.udp.host, "127.0.0.1")
+
+    def test_moved_udp_keys_name_their_new_location(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "racing.yaml"
+            cfg_path.write_text("sampler:\n  udp_host: 0.0.0.0\n  udp_port: 20778\n", encoding="utf-8")
+            with self.assertRaises(ValueError) as ctx:
+                load_config(cfg_path)
+            message = str(ctx.exception)
+            self.assertIn("config.sampler.udp_port moved to sampler.games.f1.udp.port", message)
+            self.assertIn("config.sampler.udp_host moved to sampler.games.f1.udp.host", message)
+
+    def test_f1_udp_port_must_be_valid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "racing.yaml"
+            for port in (0, 70000):
+                cfg_path.write_text(f"sampler:\n  games:\n    f1:\n      udp:\n        port: {port}\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "sampler.games.f1.udp.port must be 1-65535"):
+                    load_config(cfg_path)
 
     def test_load_yaml_config_and_reject_toml(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

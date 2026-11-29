@@ -62,3 +62,11 @@ def test_live_buffer_builds_from_the_default_config(game_id: str) -> None:
     buffer = SPECS[game_id].build_live_buffer(cfg)
     assert hasattr(buffer, "snapshot")
     assert SPECS[game_id].describe_live(cfg)
+
+
+@pytest.mark.parametrize("game_id", sorted(g for g, s in SPECS.items() if s.transport == "udp"))
+def test_udp_games_describe_their_configured_address(game_id: str) -> None:
+    cfg = SamplerConfig()
+    cfg.games.f1.udp.host = "192.168.1.50"
+    cfg.games.f1.udp.port = 20799
+    assert SPECS[game_id].describe_live(cfg) == "udp=192.168.1.50:20799"

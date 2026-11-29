@@ -10,7 +10,7 @@ from __future__ import annotations
 import types
 from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
-from typing import Any, Mapping, TypeVar, Union, get_args, get_origin, get_type_hints
+from typing import Any, ClassVar, Mapping, TypeVar, Union, get_args, get_origin, get_type_hints
 
 T = TypeVar("T")
 
@@ -115,6 +115,11 @@ def from_mapping(cls: type[T], data: Any, path: str) -> T:
     hints = get_type_hints(cls)
     known = {f.name: f for f in fields(cls) if f.init}
     unknown = sorted(set(data) - set(known))
+    moved: dict[str, str] = getattr(cls, "moved_keys", {})
+    if any(key in moved for key in unknown):
+        raise ValueError(
+            "; ".join(f"{path}.{key} moved to {moved[key]}" for key in unknown if key in moved)
+        )
     if unknown:
         raise ValueError(f"Unknown config key(s) under {path}: {', '.join(unknown)}")
     kwargs = {
@@ -205,11 +210,30 @@ class LmuConfig:
 
 
 @dataclass
+class F1UdpConfig:
+    """F1 UDP telemetry listener (the game's Settings > Telemetry UDP IP and port)."""
+
+    host: str = "127.0.0.1"
+    port: int = 20777
+
+    def validate(self) -> None:
+        _check(0 < self.port < 65536, "sampler.games.f1.udp.port must be 1-65535")
+
+
+@dataclass
+class F1GameConfig:
+    """F1 25 / F1 26 (game_id f1, f1_25 and f1_26)."""
+
+    udp: F1UdpConfig = field(default_factory=F1UdpConfig)
+
+
+@dataclass
 class GamesConfig:
     """Settings that only apply to one game."""
 
     ac: AcGameConfig = field(default_factory=AcGameConfig)
     acc: AccGameConfig = field(default_factory=AccGameConfig)
+    f1: F1GameConfig = field(default_factory=F1GameConfig)
     lmu: LmuConfig = field(default_factory=LmuConfig)
 
 
@@ -217,10 +241,14 @@ class GamesConfig:
 class SamplerConfig:
     """Sampler loop and transport configuration."""
 
+    #: Keys that used to live in this section -> where they are now (named in the load error).
+    moved_keys: ClassVar[dict[str, str]] = {
+        "udp_host": "sampler.games.f1.udp.host",
+        "udp_port": "sampler.games.f1.udp.port",
+    }
+
     game_id: str = "f1"
     tick_hz: float = 20.0
-    udp_host: str = "127.0.0.1"
-    udp_port: int = 20777
     shm: ShmConfig = field(default_factory=ShmConfig)
     games: GamesConfig = field(default_factory=GamesConfig)
 

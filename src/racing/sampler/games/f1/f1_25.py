@@ -636,6 +636,11 @@ class F125Spec(GameSpec):
 
         return f1_udp_buffer(cfg)
 
+    def describe_live(self, cfg: SamplerConfig) -> str:
+        from racing.sampler.games.f1.auto import f1_udp_description  # f1.py builds on this module
+
+        return f1_udp_description(cfg)
+
     def build_decoder(self) -> F1Decoder:
         return F1Decoder(
             packets=F1Packets(self),

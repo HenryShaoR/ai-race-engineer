@@ -134,8 +134,11 @@ db:
 sampler:
   game_id: f1
   tick_hz: 20.0
-  udp_host: 127.0.0.1
-  udp_port: 20777
+  games:
+    f1:
+      udp:
+        host: 127.0.0.1
+        port: 20777
 voice:
   strategy: realtime  # realtime | turn_based
   providers:

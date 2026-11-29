@@ -72,9 +72,7 @@ class GameSpec(ABC):
         return self.build_base_live_buffer(cfg)
 
     def describe_live(self, cfg: SamplerConfig) -> str:
-        """Where live data comes from, for the startup log."""
-        if self.transport == "udp":
-            return f"udp={cfg.udp_host}:{cfg.udp_port}"
+        """Where live data comes from, for the startup log. A UDP game overrides this with its own address."""
         desc = "shared memory (game must run on this PC; waiting until it starts)"
         ext = self.extension()
         if ext is not None and ext.enabled(cfg):
