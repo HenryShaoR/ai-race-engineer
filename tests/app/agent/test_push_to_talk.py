@@ -593,6 +593,7 @@ class WheelMatchingAndPushToTalkTests(unittest.TestCase):
         for _ in range(40):
             ptt.step(pcm_chunk=_tone_dbfs(fmt, 20, -20.0))
         assert ptt.ambient_dbfs is not None
+        assert ptt.level_dbfs is not None and abs(ptt.level_dbfs - -20.0) < 1.5  # the meter follows the mic
         self.assertGreater(ptt.ambient_dbfs, -26.0)
         kb.press("F9")
         ptt.step(pcm_chunk=_tone_dbfs(fmt, 60, -22.0))

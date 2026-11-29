@@ -311,6 +311,7 @@ class PushToTalk:
         self._pre_roll_actual_ms: float = 0.0
         self._active_source: str = ""
         self._ambient_dbfs: float | None = None
+        self._level_dbfs: float | None = None
         self._pre_roll_bytes_len: int = 0
         self._tail_pad_bytes_len: int = 0
 
@@ -321,6 +322,11 @@ class PushToTalk:
     def ambient_dbfs(self) -> float | None:
         """Estimated idle ambient microphone noise floor in dBFS."""
         return self._ambient_dbfs
+
+    @property
+    def level_dbfs(self) -> float | None:
+        """The microphone's current level in dBFS, smoothed (None before any audio)."""
+        return self._level_dbfs
 
     @property
     def is_always_on(self) -> bool:
@@ -428,6 +434,9 @@ class PushToTalk:
         """Advance one PTT polling/capture step; returns CapturedClip when a clip completes."""
         now = self._clock() if now_s is None else float(now_s)
         chunk = self._audio_stream.read_available() if pcm_chunk is None else pcm_chunk
+        if chunk:
+            dbfs = _pcm_dbfs(chunk)
+            self._level_dbfs = dbfs if self._level_dbfs is None else 0.6 * self._level_dbfs + 0.4 * dbfs
 
         if self.is_always_on:
             self._state = _PttState.ALWAYS_ON

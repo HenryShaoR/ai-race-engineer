@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Callable
+import os
+from typing import Any, Callable
 
 from racing.app.agent.audio.callouts import CalloutLibrary
 from racing.app.agent.audio.io import AudioIO
@@ -23,6 +24,13 @@ logger = logging.getLogger("racing.app.agent.engineer")
 def _collect_outcome(fut: asyncio.Future[object]) -> None:
     if not fut.cancelled():
         fut.exception()
+
+
+STATUS_EVERY_S = 0.25
+
+
+def _rounded(value: float | None) -> float | None:
+    return None if value is None else round(value, 1)
 
 
 class RaceEngineerAgent:
@@ -195,6 +203,7 @@ class RaceEngineerAgent:
         if not self._started:
             await self.start()
         decision = self.policy.decide(event)
+        self._record_decision(event, decision)
         if decision.action == EventAction.DROP:
             logger.debug(
                 "Event [%s] (lap=%s, critical=%s) -> drop (%s)",
@@ -223,6 +232,54 @@ class RaceEngineerAgent:
         elif decision.action == EventAction.INJECT_SILENT:
             await self.backend.event_turn(event, respond=False)
         return decision
+
+    def _record_decision(self, event: EventRecord, decision: EventDecision) -> None:
+        try:
+            self.harness.record_decision(event, decision.action.value, decision.reason)
+        except Exception:
+            logger.exception("Failed to record the decision for event %s", event.type)
+
+    def status(self) -> dict[str, Any]:
+        """What the agent is doing now, for the GUI's engineer view."""
+        provider, model = self.backend.model_identity()
+        active = self.scheduler.active_item
+        ptt = self.ptt
+        return {
+            "pid": os.getpid(),
+            "running": self._started and not self._stop_requested,
+            "backend": type(self.backend).__name__,
+            "provider": provider,
+            "model": model,
+            "game_id": self._active_game_id,
+            "session_id": self._active_session_id,
+            "speaking": None if active is None else {
+                "kind": active.kind.value, "event_type": active.event.type if active.event is not None else None,
+            },
+            "queued": self.scheduler.queued_count,
+            "ptt": None if ptt is None else {
+                "source": ptt.config.source,
+                "held": self.scheduler.ptt_held,
+                "recording": ptt.is_recording,
+                "level_dbfs": _rounded(ptt.level_dbfs),
+                "ambient_dbfs": _rounded(ptt.ambient_dbfs),
+                "min_rms_dbfs": ptt.config.min_rms_dbfs,
+                "max_gate_dbfs": ptt.config.max_gate_dbfs,
+            },
+            "policy": {
+                "decisions": self.policy.decisions_count,
+                "dropped_expired": self.policy.dropped_expired,
+                "dropped_duplicate": self.policy.dropped_duplicate,
+                "dropped_throttled": self.policy.dropped_throttled,
+            },
+            "turns": len(self.completed_turns),
+            "callout_types": sorted(self.policy.fixed_callout_types),
+        }
+
+    def _publish_status(self) -> None:
+        try:
+            self.harness.publish_status(self.status())
+        except Exception:
+            logger.exception("Failed to publish the agent status")
 
     async def _sync_session(self) -> None:
         """Start a fresh conversation when the active session changes (e.g. a restarted race).
@@ -311,6 +368,7 @@ class RaceEngineerAgent:
             await self.backend.stop()
         self.audio_io.stop()
         self._started = False
+        self._publish_status()
 
     async def run(  # noqa: C901, PLR0915
         self,
@@ -344,6 +402,7 @@ class RaceEngineerAgent:
                 ptt_started_here = True
 
         deadline = (loop.time() + duration_s) if duration_s is not None else None
+        status_due = loop.time()
         logger.info(
             "RaceEngineerAgent loop started (poll_interval=%.3fs, duration=%s, ptt=%s)",
             poll_interval_s,
@@ -400,6 +459,10 @@ class RaceEngineerAgent:
                     and self.scheduler.queued_count == 0
                 ):
                     await self.backend.maybe_resync()
+
+                if loop.time() >= status_due:
+                    status_due = loop.time() + STATUS_EVERY_S
+                    self._publish_status()
 
                 if deadline is not None and loop.time() >= deadline:
                     logger.info("RaceEngineerAgent duration_s=%.1fs elapsed; exiting loop.", duration_s)
