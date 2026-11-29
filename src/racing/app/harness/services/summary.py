@@ -132,6 +132,7 @@ class RaceSummaryService:
                 "air_temp_c": weather.air_temp_c if weather is not None else None,
                 "track_temp_c": weather.track_temp_c if weather is not None else None,
                 "rain_pct": weather.rain_pct if weather is not None else None,
+                "rain_chance_pct": weather.rain_chance_pct if weather is not None else None,
                 "track_grip": weather.track_grip if weather is not None else None,
             },
             "car_settings": car_settings,

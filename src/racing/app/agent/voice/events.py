@@ -192,6 +192,7 @@ def compact_pit_context(harness: Harness) -> dict[str, Any] | None:
             "safety_car": conditions.get("safety_car"),
             "weather_condition": conditions.get("weather_condition"),
             "rain_pct": conditions.get("rain_pct"),
+            "rain_chance_pct": conditions.get("rain_chance_pct"),
         }.items()
         if v is not None
     }

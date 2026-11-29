@@ -203,7 +203,8 @@ class WeatherState(Serde):
     air_temp_c: float | None = None
     track_temp_c: float | None = None
     weather_condition: str | None = None
-    rain_pct: float | None = None
+    rain_pct: float | None = None  # rain falling now, 0-100
+    rain_chance_pct: float | None = None  # forecast chance of rain (F1)
     track_grip: str | None = None
 
 

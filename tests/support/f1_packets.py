@@ -86,7 +86,7 @@ class F1PacketWriter:
         session_time_left_s: int = 3600,
         safety_car_status: int = 0,
         marshal_zones: list[tuple[float, int]] | None = None,
-        rain_pct: int = 0,
+        rain_chance_pct: int = 0,
         **extra_tail: Any,
     ) -> bytes:
         """Build a full-size PacketSessionData payload (753B for F1 25, 926B for F1 26)."""
@@ -127,7 +127,7 @@ class F1PacketWriter:
             if idx == 0:
                 weather_bytes.extend(
                     _WEATHER_SAMPLE_STRUCT.pack(
-                        session_type, 0, weather, track_temp_c, 2, air_temp_c, 2, rain_pct
+                        session_type, 0, weather, track_temp_c, 2, air_temp_c, 2, rain_chance_pct
                     )
                 )
             else:

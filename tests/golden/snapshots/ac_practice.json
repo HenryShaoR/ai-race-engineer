@@ -127,6 +127,7 @@
    "domain": "weather",
    "payload": {
     "air_temp_c": 29.4,
+    "rain_chance_pct": null,
     "rain_pct": null,
     "track_grip": null,
     "track_temp_c": 36.200001,
@@ -388,6 +389,7 @@
     },
     "weather": {
      "air_temp_c": 29.4,
+     "rain_chance_pct": null,
      "rain_pct": null,
      "track_grip": null,
      "track_temp_c": 36.200001,
@@ -501,6 +503,7 @@
     },
     "weather": {
      "air_temp_c": 29.4,
+     "rain_chance_pct": null,
      "rain_pct": null,
      "track_grip": null,
      "track_temp_c": 36.200001,
@@ -511,7 +514,7 @@
    "sector": 2,
    "session_id": 1
   },
-  "sha256": "c8c9ce1e2316c47adb43760af0b9c6da2371b86301bb44473735e6078df9a847"
+  "sha256": "16c890a027f392d79d222696cbd20c417ab949a5f95549db698284f8bea7e497"
  },
  "sessions": [
   {
@@ -605,6 +608,7 @@
     "tyres.rr.wear_pct": "native",
     "tyres.visual_compound": "unavailable",
     "weather.air_temp_c": "native",
+    "weather.rain_chance_pct": "unavailable",
     "weather.rain_pct": "unavailable",
     "weather.track_grip": "unavailable",
     "weather.track_temp_c": "native",
@@ -637,7 +641,7 @@
     "counts": {
      "derived": 1,
      "native": 49,
-     "unavailable": 43
+     "unavailable": 44
     },
     "fields": {
      "derived": {
@@ -762,6 +766,7 @@
        "tyres.visual_compound"
       ],
       "weather": [
+       "weather.rain_chance_pct",
        "weather.rain_pct",
        "weather.track_grip",
        "weather.weather_condition"
@@ -1202,6 +1207,7 @@
     "conditions": {
      "air_temp_c": 29.4,
      "flag": "none",
+     "rain_chance_pct": null,
      "rain_pct": null,
      "safety_car": "none",
      "track_grip": null,

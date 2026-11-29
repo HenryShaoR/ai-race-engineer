@@ -42,7 +42,7 @@ def _build_f1_replay_fixture(rec_path: Path) -> float:
                 weather=1,
                 air_temp_c=24,
                 track_temp_c=36,
-                rain_pct=5,
+                rain_chance_pct=5,
             ),
             "f1.participants": F1_25_PACKETS.pack_participants_packet(
                 session_uid=4242,

@@ -183,7 +183,8 @@
    "domain": "weather",
    "payload": {
     "air_temp_c": 24.0,
-    "rain_pct": 5.0,
+    "rain_chance_pct": 5.0,
+    "rain_pct": 0.0,
     "track_grip": null,
     "track_temp_c": 36.0,
     "weather_condition": "light_cloud"
@@ -672,7 +673,8 @@
     },
     "weather": {
      "air_temp_c": 24.0,
-     "rain_pct": 5.0,
+     "rain_chance_pct": 5.0,
+     "rain_pct": 0.0,
      "track_grip": null,
      "track_temp_c": 36.0,
      "weather_condition": "light_cloud"
@@ -790,7 +792,8 @@
     },
     "weather": {
      "air_temp_c": 24.0,
-     "rain_pct": 5.0,
+     "rain_chance_pct": 5.0,
+     "rain_pct": 0.0,
      "track_grip": null,
      "track_temp_c": 36.0,
      "weather_condition": "light_cloud"
@@ -800,7 +803,7 @@
    "sector": 2,
    "session_id": 1
   },
-  "sha256": "4f6e41ad8b35d8c9a88987c5b09673bd4fd38609c83c3693c3a1fe5ae274621f"
+  "sha256": "7a380e3365decf2d1ef60d88fc6fada4833878309d14158fa2f4eab07b3d2903"
  },
  "sessions": [
   {
@@ -894,6 +897,7 @@
     "tyres.rr.wear_pct": "native",
     "tyres.visual_compound": "native",
     "weather.air_temp_c": "native",
+    "weather.rain_chance_pct": "native",
     "weather.rain_pct": "native",
     "weather.track_grip": "unavailable",
     "weather.track_temp_c": "native",
@@ -929,7 +933,7 @@
     ],
     "counts": {
      "derived": 0,
-     "native": 73,
+     "native": 74,
      "unavailable": 20
     },
     "fields": {
@@ -1018,6 +1022,7 @@
       ],
       "weather": [
        "weather.air_temp_c",
+       "weather.rain_chance_pct",
        "weather.rain_pct",
        "weather.track_temp_c",
        "weather.weather_condition"
@@ -1746,7 +1751,8 @@
     "conditions": {
      "air_temp_c": 24.0,
      "flag": "none",
-     "rain_pct": 5.0,
+     "rain_chance_pct": 5.0,
+     "rain_pct": 0.0,
      "safety_car": "none",
      "track_grip": null,
      "track_temp_c": 36.0,

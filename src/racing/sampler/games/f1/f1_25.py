@@ -100,6 +100,8 @@ _WEATHER_NAMES: dict[int, str] = {
     4: "heavy_rain",
     5: "storm",
 }
+# Rain falling now, from the weather name (the forecast's chance of rain is rain_chance_pct).
+_RAIN_NOW_PCT: dict[int, float] = {3: 35.0, 4: 75.0, 5: 100.0}
 
 _ACTUAL_COMPOUNDS: dict[int, str] = {
     16: "C5",
@@ -304,14 +306,12 @@ class F125Spec(GameSpec):
             zones.append((float(zone_start), _ZONE_FLAGS.get(int(zone_flag_id), FlagType.NONE)))
 
         sc_raw = int(payload[_SAFETY_CAR_OFFSET]) if len(payload) > _SAFETY_CAR_OFFSET else 0
-        rain_pct = 0.0
+        rain_chance_pct: float | None = None
         if len(payload) >= _SAFETY_CAR_OFFSET + 3 + _WEATHER_SAMPLE_STRUCT.size:
             num_samples = int(payload[_SAFETY_CAR_OFFSET + 2])
             if num_samples > 0:
                 sample = _WEATHER_SAMPLE_STRUCT.unpack_from(payload, _SAFETY_CAR_OFFSET + 3)
-                rain_pct = float(sample[7])
-        elif weather_id >= 3:
-            rain_pct = {3: 35.0, 4: 75.0, 5: 100.0}.get(weather_id, 0.0)
+                rain_chance_pct = float(sample[7])
 
         return {
             "header": hdr,
@@ -325,7 +325,8 @@ class F125Spec(GameSpec):
             "session_time_left_s": session_time_left,
             "marshal_zones": zones,
             "safety_car": _SAFETY_CAR_MAP.get(sc_raw, SafetyCarStatus.NONE),
-            "rain_pct": rain_pct,
+            "rain_pct": _RAIN_NOW_PCT.get(weather_id, 0.0),
+            "rain_chance_pct": rain_chance_pct,
         }
 
     def _parse_car_array(self, payload: bytes, record: CarRecord) -> tuple[F1Header, list[Any]]:
@@ -502,6 +503,7 @@ class F125Spec(GameSpec):
             "weather.track_temp_c": FieldSpec(SESSION, session("track_temp_c"), min_val=-40.0, max_val=90.0),
             "weather.weather_condition": FieldSpec(SESSION, session("weather_condition")),
             "weather.rain_pct": FieldSpec(SESSION, session("rain_pct"), min_val=0.0, max_val=100.0),
+            "weather.rain_chance_pct": FieldSpec(SESSION, session("rain_chance_pct"), min_val=0.0, max_val=100.0),
             # flags
             "flags.safety_car": FieldSpec(SESSION, session("safety_car")),
             # own car: lap data

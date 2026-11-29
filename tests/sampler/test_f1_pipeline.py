@@ -91,7 +91,7 @@ def _sample_f1_packets(
             track_length_m=5793,
             safety_car_status=safety_car,
             marshal_zones=marshal_zones or [(0.1, 0)],
-            rain_pct=0,
+            rain_chance_pct=0,
         ),
         "f1.participants": F1_25_PACKETS.pack_participants_packet(
             session_uid=session_uid,
@@ -734,7 +734,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             if no_zones:  # the helper substitutes a default zone for an empty list
                 pkts["f1.session"] = F1_25_PACKETS.pack_session_packet(
                     session_uid=999, track_id=11, session_type=15, total_laps=53, track_length_m=5793,
-                    safety_car_status=packet_kw.get("safety_car", 0), marshal_zones=[], rain_pct=0,
+                    safety_car_status=packet_kw.get("safety_car", 0), marshal_zones=[], rain_chance_pct=0,
                 )
             seq[0] += 10
             slots = {ch: RawSlot(ch, d, ts, seq[0] + i) for i, (ch, d) in enumerate(pkts.items())}
