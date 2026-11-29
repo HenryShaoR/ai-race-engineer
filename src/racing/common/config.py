@@ -12,6 +12,8 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Mapping, TypeVar, Union, get_args, get_origin, get_type_hints
 
+from racing.common.games import GAMES
+
 T = TypeVar("T")
 
 CONFIG_PATH = Path("config.yaml")
@@ -45,6 +47,8 @@ _VALID_VOICE_STRATEGIES = frozenset({"realtime", "turn_based"})
 _VALID_STT_PROVIDERS = frozenset({"gemini", "openai", "local_whisper"})
 _VALID_LLM_PROVIDERS = frozenset({"gemini", "openai"})
 _VALID_TTS_PROVIDERS = frozenset({"gemini", "openai", "piper"})
+_VALID_LMU_SOURCES = frozenset({"builtin", "rf2_plugin"})
+_VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 DEFAULT_TURN_BASED_LLM_MODEL = "gemini-3.8-flash"
 DEFAULT_TURN_BASED_OPENAI_LLM_MODEL = "gpt-6-luna"
 DEFAULT_TURN_BASED_STT_MODELS = {
@@ -72,9 +76,14 @@ def derive_realtime_provider(model: str) -> str:
 # ---------------------------------------------------------------------- loading
 
 
-def _auto(default: Any = None) -> Any:
+def _auto(default: Any = None, **meta: Any) -> Any:
     """A field where ``auto`` (or null) means "read it from the game's own settings file"."""
-    return field(default=default, metadata={"auto": True})
+    return field(default=default, metadata={"auto": True, **meta})
+
+
+def _meta(default: Any = None, **meta: Any) -> Any:
+    """A field with editor metadata: ``secret=True`` (never shown) or ``choices`` (the allowed values)."""
+    return field(default=default, metadata=meta)
 
 
 def _convert(hint: Any, value: Any, path: str, *, auto: bool = False) -> Any:
@@ -168,8 +177,8 @@ class AccBroadcastConfig:
     enabled: bool = True
     host: str = "127.0.0.1"
     port: int | None = _auto()
-    password: str | None = _auto()
-    command_password: str | None = _auto()
+    password: str | None = _auto(secret=True)
+    command_password: str | None = _auto(secret=True)
     update_ms: int = 250
 
     def validate(self) -> None:
@@ -200,13 +209,13 @@ class LmuConfig:
 
     # builtin = LMU's own LMU_Data export (Settings > Gameplay > Enable Plugins);
     # rf2_plugin = TheIronWolf's rF2 plugin installed in LMU (fallback, not yet verified live).
-    source: str = "builtin"
+    source: str = _meta("builtin", choices=_VALID_LMU_SOURCES)
 
     def __post_init__(self) -> None:
         self.source = self.source.strip().lower()
 
     def validate(self) -> None:
-        _one_of(self.source, frozenset({"builtin", "rf2_plugin"}), "sampler.games.lmu.source")
+        _one_of(self.source, _VALID_LMU_SOURCES, "sampler.games.lmu.source")
 
 
 @dataclass
@@ -247,7 +256,7 @@ class SamplerConfig:
         "udp_port": "sampler.games.f1.udp.port",
     }
 
-    game_id: str = "f1"
+    game_id: str = _meta("f1", choices=frozenset(GAMES))
     tick_hz: float = 20.0
     shm: ShmConfig = field(default_factory=ShmConfig)
     games: GamesConfig = field(default_factory=GamesConfig)
@@ -258,7 +267,7 @@ class PushToTalkConfig:
     """Push-to-talk hotkey, wheel button, and clip-window configuration."""
 
     # keyboard | wheel | both | none (null also means none: always-on microphone)
-    source: str | None = "both"
+    source: str | None = _meta("both", choices=_VALID_PTT_SOURCES)
     key_binding: str = "F9"
     wheel_device: str | None = None
     wheel_button: int | None = None
@@ -312,7 +321,7 @@ class AudioConfig:
 class ProviderCredentialsConfig:
     """Shared API credentials and optional base URL override for a voice model provider."""
 
-    api_key: str | None = None
+    api_key: str | None = _meta(None, secret=True)
     base_url: str | None = None
 
 
@@ -341,7 +350,7 @@ _PROVIDER_DEFAULT_VOICE = "<provider default>"
 class RealtimeConfig:
     """Realtime voice model transport configuration."""
 
-    model: str = DEFAULT_REALTIME_MODEL
+    model: str = _meta(DEFAULT_REALTIME_MODEL, choices=frozenset(REALTIME_MODEL_TO_PROVIDER))
     # Omitted: the provider's default voice; null: no voice setting.
     voice: str | None = _PROVIDER_DEFAULT_VOICE
     session_max_age_s: float = 540.0
@@ -366,7 +375,7 @@ class RealtimeConfig:
 class TurnBasedSTTConfig:
     """Speech-to-text stage configuration for TurnBasedBackend."""
 
-    provider: str = "gemini"
+    provider: str = _meta("gemini", choices=_VALID_STT_PROVIDERS)
     # None: the provider's default model.
     model: str | None = None
     language: str | None = None
@@ -385,7 +394,7 @@ class TurnBasedSTTConfig:
 class TurnBasedLLMConfig:
     """Streaming LLM stage configuration for TurnBasedBackend."""
 
-    provider: str = "gemini"
+    provider: str = _meta("gemini", choices=_VALID_LLM_PROVIDERS)
     # None: the provider's default model.
     model: str | None = None
     accepts_audio: bool = False
@@ -412,7 +421,7 @@ class TurnBasedLLMConfig:
 class TurnBasedTTSConfig:
     """Text-to-speech stage configuration for TurnBasedBackend."""
 
-    provider: str = "gemini"
+    provider: str = _meta("gemini", choices=_VALID_TTS_PROVIDERS)
     # None: the provider's default model.
     model: str | None = None
     voice: str | None = None
@@ -460,7 +469,7 @@ class TurnBasedConfig:
 class VoiceConfig:
     """Top-level voice agent configuration."""
 
-    strategy: str = "realtime"
+    strategy: str = _meta("realtime", choices=_VALID_VOICE_STRATEGIES)
     providers: VoiceProvidersConfig = field(default_factory=VoiceProvidersConfig)
     push_to_talk: PushToTalkConfig = field(default_factory=PushToTalkConfig)
     realtime: RealtimeConfig = field(default_factory=RealtimeConfig)
@@ -506,7 +515,7 @@ class AppConfig:
     sampler: SamplerConfig = field(default_factory=SamplerConfig)
     voice: VoiceConfig = field(default_factory=VoiceConfig)
     gui: GuiConfig = field(default_factory=GuiConfig)
-    log_level: str = "INFO"
+    log_level: str = _meta("INFO", choices=_VALID_LOG_LEVELS)
 
     def __post_init__(self) -> None:
         self.log_level = self.log_level.upper()
