@@ -4,7 +4,7 @@ import { analyseLaps } from "../lib/laps";
 import type { Lap, RaceEvent, SampleColumns } from "../lib/types";
 import { LapTable } from "./SessionLaps";
 import { eventSummary } from "./SessionRadio";
-import { overlayByDistance } from "./SessionTelemetry";
+import { overlayByDistance, runs, statusBands } from "../lib/traces";
 
 const cols = (dist: (number | null)[], speed: number[]): SampleColumns => ({
   recorded_at: dist.map((_, i) => i), game_time_s: [], lap: [], total: dist.length, stride: 1,
@@ -18,10 +18,19 @@ const lap = (n: number, ms: number, extra: Partial<Lap> = {}): Lap => ({
 
 describe("session detail", () => {
   it("overlays two laps on one distance axis", () => {
-    const { x, ya, yb } = overlayByDistance(cols([0, 100.4, null], [80, 200, 0]), cols([50, 100], [150, 210]));
+    const { x, a, b } = overlayByDistance(cols([0, 100.4, null], [80, 200, 0]), cols([50, 100], [150, 210]), ["own_car.speed_kph"]);
     expect(x).toEqual([0, 50, 100]);
-    expect(ya).toEqual([80, null, 200]);
-    expect(yb).toEqual([null, 150, 210]);
+    expect(a["own_car.speed_kph"]).toEqual([80, null, 200]);
+    expect(b["own_car.speed_kph"]).toEqual([null, 150, 210]);
+  });
+
+  it("turns status bits into shaded runs", () => {
+    const x = [0, 10, 20, 30, 40, 50];
+    const status = [0, 1, 1, 0, 1 | 4, 4];
+    expect(runs(x, status, 1)).toEqual([[10, 20], [40, 40]]);
+    expect(runs(x, status, 4)).toEqual([[40, 50]]);
+    const bands = statusBands(x, status, "top");
+    expect(bands.map((band) => [band.from, band.to, band.half])).toEqual([[40, 50, "top"], [10, 20, "top"], [40, 40, "top"]]);
   });
 
   it("summarises an event from its scalar payload values", () => {
