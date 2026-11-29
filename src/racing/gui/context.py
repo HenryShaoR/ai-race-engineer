@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from aiohttp import web
 
@@ -19,6 +20,8 @@ class GuiContext:
     db: DbAccess
     hub: LiveHub
     supervisor: Supervisor
+    # Held while racing-ptt waits for a push-to-talk press (one bind at a time).
+    bind_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 GUI = web.AppKey("gui", GuiContext)
