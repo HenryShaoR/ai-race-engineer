@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import secrets
 import socket
 import webbrowser
 from pathlib import Path
@@ -43,11 +42,10 @@ def _lan_addresses() -> list[str]:
     return [addr for addr in dict.fromkeys(addresses) if not addr.startswith("127.")]
 
 
-def _urls(host: str, port: int, token: str | None) -> list[str]:
+def _urls(host: str, port: int) -> list[str]:
     """The URLs to open the GUI with: localhost first, then each LAN address when listening on all of them."""
     hosts = ["127.0.0.1", *_lan_addresses()] if host in {"0.0.0.0", "::"} else [host]
-    query = f"?token={token}" if token else ""
-    return [f"http://{h}:{port}/{query}" for h in hosts]
+    return [f"http://{h}:{port}/" for h in hosts]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -64,10 +62,9 @@ def main(argv: list[str] | None = None) -> int:
         logger.error("Refusing to listen on %s: set gui.allow_remote: true in config.yaml first", host)
         return 2
     settings = GuiSettings.from_config(
-        cfg, Path.cwd(), host=host, port=args.port, dev=args.dev,
-        token=secrets.token_urlsafe(16) if remote else None, config_error=config_error,
+        cfg, Path.cwd(), host=host, port=args.port, dev=args.dev, config_error=config_error,
     )
-    urls = _urls(settings.host, settings.port, settings.token)
+    urls = _urls(settings.host, settings.port)
     logger.info("GUI listening on %s:%d (database %s, replays %s)", settings.host, settings.port,
                 settings.live_db, settings.replay_db)
     for url in urls:

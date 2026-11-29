@@ -20,8 +20,6 @@ class GuiSettings:
     busy_timeout_ms: int = 5000
     host: str = "127.0.0.1"
     port: int = 8765
-    # When set, every API call and the WebSocket must carry it (required to listen beyond localhost).
-    token: str | None = None
     static_dir: Path = STATIC_DIR
     python_exe: str = sys.executable
     # Also accept the Vite dev server's origin (npm run dev on port 5173).

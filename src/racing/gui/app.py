@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import hmac
 import logging
 from typing import AsyncIterator, Awaitable, Callable
 from urllib.parse import urlsplit
@@ -41,22 +40,13 @@ def _origin_allowed(request: web.Request, settings: GuiSettings) -> bool:
     return origin in allowed
 
 
-def _token_ok(request: web.Request, settings: GuiSettings) -> bool:
-    if settings.token is None:
-        return True
-    given = request.headers.get("X-Gui-Token") or request.query.get("token") or ""
-    return hmac.compare_digest(given, settings.token)
-
-
 @web.middleware
 async def access_middleware(request: web.Request, handler: Handler) -> web.StreamResponse:
-    """API and WebSocket calls need a same-site Origin and, when one is set, the access token."""
+    """API and WebSocket calls must come from the GUI's own pages (no cross-site requests)."""
     settings = request.app[GUI].settings
     guarded = request.path.startswith("/api/") or request.path == "/ws"
     if guarded and not _origin_allowed(request, settings):
         return web.json_response({"error": "cross-origin request refused"}, status=403)
-    if guarded and not _token_ok(request, settings):
-        return web.json_response({"error": "missing or wrong access token"}, status=401)
     try:
         return await handler(request)
     except web.HTTPException:

@@ -169,5 +169,6 @@ gui:
   replay_db_path: data/gui_replay.db
   # Directory the GUI lists .rec recordings from
   recordings_dir: data
-  # Allow other devices (e.g. a tablet) to connect; they need the access token printed at start
+  # Allow other devices (e.g. a tablet) to connect. There is no login: anyone on the network can then
+  # start/stop the processes and edit this config, so only use it on a network you trust.
   allow_remote: false

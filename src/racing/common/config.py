@@ -488,8 +488,8 @@ class GuiConfig:
     replay_db_path: Path = Path("data/gui_replay.db")
     # Where the GUI lists .rec recordings from.
     recordings_dir: Path = Path("data")
-    # Listening on anything but localhost exposes process control and config to the network;
-    # it also requires the per-launch access token.
+    # Listening on anything but localhost lets every device on the network start and stop the
+    # processes and edit the config: it has to be turned on explicitly.
     allow_remote: bool = False
 
     def validate(self) -> None:

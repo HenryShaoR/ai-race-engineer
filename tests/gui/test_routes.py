@@ -98,18 +98,6 @@ def test_cross_origin_requests_are_refused(settings) -> None:
     _run(settings, scenario)
 
 
-def test_the_token_is_required_when_set(settings) -> None:
-    async def scenario(client: TestClient) -> None:
-        assert (await client.get("/api/status")).status == 401
-        assert (await client.get("/api/status", headers={"X-Gui-Token": "wrong"})).status == 401
-        assert (await client.get("/api/status", headers={"X-Gui-Token": "s3cret"})).status == 200
-        assert (await client.get("/api/status?token=s3cret")).status == 200
-        page = await client.get("/")  # the page itself loads; it then calls the API with the token
-        assert page.status == 200
-
-    _run(replace(settings, token="s3cret"), scenario)
-
-
 def test_the_page_explains_how_to_build_the_frontend(settings) -> None:
     async def scenario(client: TestClient) -> None:
         resp = await client.get("/sessions/3")
