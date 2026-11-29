@@ -17,6 +17,7 @@ from aiohttp import web
 from racing.common.config import CONFIG_PATH, AppConfig, load_config
 from racing.common.config_file import comments_supported, read_raw, update_config
 from racing.common.config_schema import config_schema, mask_secrets
+from racing.common.voice_catalog import voice_catalog
 from racing.gui.config_help import example_help
 from racing.gui.context import GUI, GuiContext, json_error
 
@@ -129,6 +130,12 @@ async def save_config(request: web.Request) -> web.Response:
         "comments_kept": result.comments_kept,
         "restart_required": _restart_required(gui, [*set_values, *unset], time.time()),
     })
+
+
+@routes.get("/api/config/catalog")
+async def get_catalog(request: web.Request) -> web.Response:
+    """Known models and voices per provider (choices for the voice settings)."""
+    return web.json_response(voice_catalog())
 
 
 @routes.get("/api/config/example")
