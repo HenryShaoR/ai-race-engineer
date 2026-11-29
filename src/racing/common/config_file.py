@@ -77,9 +77,14 @@ def _unset(data: Any, dotted: str) -> None:
 
 
 def update_config(
-    path: Path | str, set_values: Mapping[str, Any] | None = None, unset: Iterable[str] = ()
+    path: Path | str, set_values: Mapping[str, Any] | None = None, unset: Iterable[str] = (), *,
+    dry_run: bool = False,
 ) -> UpdateResult:
-    """Apply ``set_values`` (dotted path -> value) and ``unset`` (dotted paths) to the file."""
+    """Apply ``set_values`` (dotted path -> value) and ``unset`` (dotted paths) to the file.
+
+    Raises ``ValueError`` (nothing written) when the result is not a valid config. With
+    ``dry_run`` it only checks: the file is left as it is either way.
+    """
     cfg_path = Path(path)
     _require_yaml_path(cfg_path)
     rt = _round_trip()
@@ -100,7 +105,8 @@ def update_config(
         _unset(data, dotted)
     config = from_mapping(AppConfig, data, "config")  # raises before anything is written
 
-    _write_atomically(cfg_path, data, rt)
+    if not dry_run:
+        _write_atomically(cfg_path, data, rt)
     return UpdateResult(path=cfg_path, comments_kept=rt is not None, config=config)
 
 

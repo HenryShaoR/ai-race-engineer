@@ -64,6 +64,13 @@ def test_an_invalid_edit_leaves_the_file_untouched(cfg: Path) -> None:
     assert [p.name for p in cfg.parent.iterdir()] == ["config.yaml"]  # no temp files left behind
 
 
+def test_a_dry_run_validates_without_writing(cfg: Path) -> None:
+    before = cfg.read_bytes()
+    result = update_config(cfg, {"log_level": "DEBUG"}, dry_run=True)
+    assert result.config.log_level == "DEBUG"
+    assert cfg.read_bytes() == before and not cfg.with_name("config.yaml.bak").exists()
+
+
 def test_the_previous_file_is_kept_as_a_backup(cfg: Path) -> None:
     update_config(cfg, {"log_level": "DEBUG"})
     assert cfg.with_name("config.yaml.bak").read_text(encoding="utf-8") == ORIGINAL
