@@ -14,6 +14,8 @@
   --info: #4aa3ff;
   --series-1: #4aa3ff;
   --series-2: #ff8a3d;
+  --series-3: #3ccf7a;
+  --series-4: #c084fc;
   --me: rgba(255, 90, 54, 0.14);
   font-family: Inter, "Segoe UI", system-ui, sans-serif;
   font-size: 14px;
@@ -37,6 +39,8 @@
     --info: #1f6fd1;
     --series-1: #1f6fd1;
     --series-2: #d2611a;
+    --series-3: #148a4a;
+    --series-4: #8b3fd9;
     --me: rgba(224, 69, 31, 0.1);
   }
 }
@@ -200,3 +204,21 @@ kbd { font-family: "Cascadia Mono", Consolas, monospace; font-size: 13px; paddin
 .log-gui { color: var(--info); }
 .log-warn { color: var(--warn); }
 .log-error { color: var(--bad); }
+
+/* Session detail */
+.detail-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; margin-bottom: 12px; }
+.detail-head h1 { font-size: 20px; margin: 0; }
+.detail-head .spacer { margin-left: auto; }
+.stats-row { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 12px; }
+.chart-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.table td.best { color: var(--series-4); font-weight: 600; }
+.table td.invalid { text-decoration: line-through; color: var(--muted); }
+.table tr.stint-start td { border-top: 2px solid var(--border); }
+.radio-turn { border-bottom: 1px solid var(--grid); padding: 8px 0; }
+.radio-turn .who { color: var(--muted); font-size: 12px; margin-right: 8px; }
+.chip { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 9px; background: var(--panel-2); border: 1px solid var(--border); margin: 2px 4px 0 0; }
+.table tr.clickable { cursor: pointer; }
+.table tr.clickable:hover td { background: var(--panel-2); }
+.table td.wrap { white-space: normal; min-width: 240px; }
+button.danger { border-color: var(--bad); color: var(--bad); }
+button.danger:hover { background: var(--bad); color: var(--bg); }

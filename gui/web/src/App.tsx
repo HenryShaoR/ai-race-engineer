@@ -7,6 +7,7 @@ import { connectLive } from "./lib/ws";
 import { Config } from "./pages/Config";
 import { Dashboard } from "./pages/Dashboard";
 import { Processes } from "./pages/Processes";
+import { SessionDetail } from "./pages/SessionDetail";
 import { Sessions } from "./pages/Sessions";
 import { useLive } from "./stores/live";
 import "./stores/telemetry";
@@ -65,6 +66,7 @@ export function App() {
           <Route path="/" element={<Dashboard />} />
           <Route path="/processes" element={<Processes />} />
           <Route path="/sessions" element={<Sessions />} />
+          <Route path="/sessions/:sid" element={<SessionDetail isHost={isHost === true} />} />
           <Route path="/config" element={isHost === null ? null : isHost ? <Config /> : <HostOnly />} />
           <Route path="*" element={<Dashboard />} />
         </Routes>
