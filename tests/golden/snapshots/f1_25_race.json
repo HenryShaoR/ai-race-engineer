@@ -81,6 +81,7 @@
     "aero_damage_pct": 0.0,
     "best_lap_time_ms": null,
     "brake_bias_pct": 56.0,
+    "brake_pct": 0.0,
     "current_lap": 4,
     "current_lap_invalid": false,
     "current_lap_time_ms": 0,
@@ -116,6 +117,7 @@
     "speed_kph": 288.0,
     "suspension_damage_pct": null,
     "tc_level": 1,
+    "throttle_pct": 80.0,
     "wing_damage_fl_pct": 0.0,
     "wing_damage_fr_pct": 0.0
    },
@@ -596,6 +598,7 @@
      "aero_damage_pct": 0.0,
      "best_lap_time_ms": null,
      "brake_bias_pct": 56.0,
+     "brake_pct": 0.0,
      "current_lap": 1,
      "current_lap_invalid": false,
      "current_lap_time_ms": 0,
@@ -631,6 +634,7 @@
      "speed_kph": 288.0,
      "suspension_damage_pct": null,
      "tc_level": 1,
+     "throttle_pct": 80.0,
      "wing_damage_fl_pct": 0.0,
      "wing_damage_fr_pct": 0.0
     },
@@ -715,6 +719,7 @@
      "aero_damage_pct": 0.0,
      "best_lap_time_ms": null,
      "brake_bias_pct": 56.0,
+     "brake_pct": 0.0,
      "current_lap": 4,
      "current_lap_invalid": false,
      "current_lap_time_ms": 0,
@@ -750,6 +755,7 @@
      "speed_kph": 288.0,
      "suspension_damage_pct": null,
      "tc_level": 1,
+     "throttle_pct": 80.0,
      "wing_damage_fl_pct": 0.0,
      "wing_damage_fr_pct": 0.0
     },
@@ -803,7 +809,7 @@
    "sector": 2,
    "session_id": 1
   },
-  "sha256": "1ddd72d41f87405f4ffd5ef5eccd3ba0032508f03a7fdb4effd4656c8deb7de6"
+  "sha256": "12bf82c7456554397dd2f5baeaa3b3feb16f7234ea45e4ca634b4d4a63dc7aea"
  },
  "sessions": [
   {
@@ -821,6 +827,7 @@
     "own_car.aero_damage_pct": "native",
     "own_car.best_lap_time_ms": "unavailable",
     "own_car.brake_bias_pct": "native",
+    "own_car.brake_pct": "native",
     "own_car.current_lap": "native",
     "own_car.current_lap_invalid": "native",
     "own_car.current_lap_time_ms": "native",
@@ -856,6 +863,7 @@
     "own_car.speed_kph": "native",
     "own_car.suspension_damage_pct": "unavailable",
     "own_car.tc_level": "native",
+    "own_car.throttle_pct": "native",
     "own_car.wing_damage_fl_pct": "native",
     "own_car.wing_damage_fr_pct": "native",
     "session.additional_laps": "unavailable",
@@ -933,7 +941,7 @@
     ],
     "counts": {
      "derived": 0,
-     "native": 76,
+     "native": 78,
      "unavailable": 18
     },
     "fields": {
@@ -955,6 +963,7 @@
        "own_car.abs_level",
        "own_car.aero_damage_pct",
        "own_car.brake_bias_pct",
+       "own_car.brake_pct",
        "own_car.current_lap",
        "own_car.current_lap_invalid",
        "own_car.current_lap_time_ms",
@@ -981,6 +990,7 @@
        "own_car.sector2_time_ms",
        "own_car.speed_kph",
        "own_car.tc_level",
+       "own_car.throttle_pct",
        "own_car.wing_damage_fl_pct",
        "own_car.wing_damage_fr_pct"
       ],
@@ -2485,5 +2495,39 @@
    "subscribe",
    "unsubscribe"
   ]
+ },
+ "traces": {
+  "count": 10,
+  "first": {
+   "brake_pct": 0.0,
+   "ers_deployed_j": 0.0,
+   "ers_mode": "medium",
+   "ers_store_pct": 50.0,
+   "game_time_s": 0.0,
+   "gear": 7,
+   "lap_distance_m": 2050.0,
+   "lap_number": 1,
+   "recorded_at": 1.0,
+   "session_id": 1,
+   "speed_kph": 288.0,
+   "status": 0,
+   "throttle_pct": 80.0
+  },
+  "last": {
+   "brake_pct": 0.0,
+   "ers_deployed_j": 0.0,
+   "ers_mode": "medium",
+   "ers_store_pct": 50.0,
+   "game_time_s": 0.0,
+   "gear": 7,
+   "lap_distance_m": 2050.0,
+   "lap_number": 4,
+   "recorded_at": 10.0,
+   "session_id": 1,
+   "speed_kph": 288.0,
+   "status": 0,
+   "throttle_pct": 80.0
+  },
+  "sha256": "d9062e8383deef5b2f0f0bf4a5ffed8609c3ecde4b7d66279d41fc72130612ae"
  }
 }

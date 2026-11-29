@@ -35,6 +35,7 @@ _TABLES: dict[str, tuple[str, ...]] = {
     "events": ("id",),
     "current_state": (),
     "samples": ("id",),
+    "traces": ("id",),
 }
 _JSON_COLUMNS = {"capabilities", "payload"}
 # Tools that only read; called with these arguments.
@@ -93,7 +94,7 @@ def _dump_tables(conn: sqlite3.Connection, *, full_samples: bool) -> dict[str, A
                     continue
                 rec[col] = json.loads(val) if col in _JSON_COLUMNS and isinstance(val, str) else val
             rows.append(rec)
-        out[table] = _digest(rows) if table == "samples" and not full_samples else rows
+        out[table] = _digest(rows) if table in ("samples", "traces") and not full_samples else rows
     return out
 
 

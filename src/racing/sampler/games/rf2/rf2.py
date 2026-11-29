@@ -478,6 +478,8 @@ class Rf2FamilySpec(ShmGameSpec):
             "own_car.speed_kph": FieldSpec(TELEMETRY, telem_x(_speed_kph), min_val=0.0, max_val=500.0),
             "own_car.gear": FieldSpec(TELEMETRY, telem_x(lambda t: int(t.mGear)), min_val=-1, max_val=10),
             "own_car.rpm": FieldSpec(TELEMETRY, telem_x(lambda t: int(t.mEngineRPM)), min_val=0, max_val=25000),
+            "own_car.throttle_pct": FieldSpec(TELEMETRY, telem_x(lambda t: t.mFilteredThrottle), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
+            "own_car.brake_pct": FieldSpec(TELEMETRY, telem_x(lambda t: t.mFilteredBrake), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
             "own_car.pit_limiter": FieldSpec(
                 TELEMETRY, telem_x(lambda t: bool(t.mSpeedLimiter) if t.mSpeedLimiterAvailable else None)
             ),

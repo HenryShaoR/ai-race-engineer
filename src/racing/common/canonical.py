@@ -175,6 +175,8 @@ class OwnCarState(Serde):
     speed_kph: float | None = None
     gear: int | None = None
     rpm: int | None = None
+    throttle_pct: float | None = None  # pedal input the car receives, 0-100
+    brake_pct: float | None = None  # 0-100
     drs_allowed: bool | None = None
     drs_active: bool | None = None
     in_pits: bool | None = None

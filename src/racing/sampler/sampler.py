@@ -26,15 +26,17 @@ from racing.sampler.sinks.current_state import CurrentStateSink
 from racing.sampler.sinks.events import EventSink
 from racing.sampler.sinks.laps import LapSink
 from racing.sampler.sinks.samples import SampleSink
+from racing.sampler.sinks.traces import TraceSink
 
 logger = logging.getLogger("racing.sampler")
 
 
 def default_sinks() -> list[Sink]:
-    """Create the standard four sampler sinks with default rules."""
+    """Create the standard sampler sinks with default rules."""
     return [
         CurrentStateSink(),
         SampleSink(),
+        TraceSink(),
         LapSink(),
         EventSink(rules=[FlagRule(), FuelRule(), LapRule(), PositionRule(), PitRule(), TyreWearRule(), DamageRule(), WeatherRule()]),
     ]
