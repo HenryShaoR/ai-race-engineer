@@ -70,6 +70,8 @@ _RF2_FAMILY_PENALTIES = (
 )
 
 GAMES: dict[str, GameRules] = {
+    # The sampler picks the running game by its process; sessions record the game it found.
+    "auto": GameRules(game_id="auto", display_name="Detect automatically (the running game)"),
     "f1_26": GameRules(
         game_id="f1_26",
         display_name="F1 26",

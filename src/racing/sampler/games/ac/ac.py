@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, ClassVar, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -314,6 +314,7 @@ class AcSpec(ShmGameSpec):
     """Field map and decoder factory for Assetto Corsa; subclassed by AccSpec."""
 
     game_id: str = "ac"
+    process_names: ClassVar[tuple[str, ...]] = ("acs.exe", "acs_x86.exe")
     structs: Mapping[str, type[ctypes.Structure]] = field(default_factory=lambda: dict(AC_STRUCTS))
     session_types: Mapping[int, SessionType] = field(default_factory=lambda: dict(AC_SESSION_TYPES))
     flags: Mapping[int, FlagType] = field(default_factory=lambda: dict(AC_FLAGS))

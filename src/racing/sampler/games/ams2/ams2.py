@@ -21,7 +21,7 @@ from __future__ import annotations
 import functools
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, ClassVar, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -445,6 +445,7 @@ class Ams2Decoder(FieldMapDecoder):
 @dataclass(frozen=True)
 class Ams2Spec(ShmGameSpec):
     game_id: str = "ams2"
+    process_names: ClassVar[tuple[str, ...]] = ("ams2avx.exe", "ams2.exe")
 
     def block_specs(self) -> dict[str, ShmBlockSpec]:
         return {CHANNEL: ShmBlockSpec(BLOCK_NAME, SHARED_MEMORY_SIZE, Seqlock(offset=SEQUENCE_OFFSET),

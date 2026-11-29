@@ -42,6 +42,8 @@ class GameSpec(ABC):
     game_id: str
     #: "udp" or "shm"; tells the user where data comes from.
     transport: ClassVar[str]
+    #: Executable names that mean the game is running (``game_id: auto``); empty = never detected.
+    process_names: ClassVar[tuple[str, ...]] = ()
 
     @abstractmethod
     def build_decoder(self) -> GameDecoder:

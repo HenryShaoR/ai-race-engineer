@@ -39,6 +39,10 @@ class GameRegistry:
             raise KeyError(f"Unknown game_id {game_id!r} (registered: {available})")
         return self._specs[game_id]
 
+    def specs(self) -> list[GameSpec]:
+        """The registered specs in registration order."""
+        return list(self._specs.values())
+
     def list_games(self) -> list[str]:
         return sorted(self._specs)
 

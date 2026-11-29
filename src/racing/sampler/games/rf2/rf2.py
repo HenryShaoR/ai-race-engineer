@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, ClassVar, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -428,6 +428,7 @@ class Rf2FamilySpec(ShmGameSpec):
     """Field map, overrides, blocks and decoder factory for rF2; LmuSpec extends it."""
 
     game_id: str = "rf2"
+    process_names: ClassVar[tuple[str, ...]] = ("rfactor2.exe",)
     pit_states: Mapping[int, str] = field(default_factory=lambda: dict(RF2_PIT_STATES))
 
     # ------------------------------------------------------------------ sources

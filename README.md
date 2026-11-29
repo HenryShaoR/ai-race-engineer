@@ -28,6 +28,8 @@ python -m racing.sampler.main --replay data/f1_26_flashback.rec --speed 0
 
 Replays use the `game_id` stored in the recording, so `config.yaml` does not need to match.
 
+With `sampler.game_id: auto` the sampler watches the running processes (Windows) and samples the first supported game it finds. A second game started meanwhile is ignored; once the detected game is closed, its session ends and the sampler looks again.
+
 #### Assetto Corsa (`game_id: ac`)
 
 AC publishes telemetry through Windows shared memory (`Local\acpmf_physics`, `_graphics`, `_static`), so the sampler must run on the same PC, as the same user (and elevated only if AC is). No in-game setting is needed. Set `sampler.game_id: ac`; the sampler waits until the game is running and re-opens the blocks if AC restarts. AC's shared memory has no data for other cars, lap validity, DRS/ERS or wing damage. Other cars and lap validity come from our small in-game Python app, which copies every car into an extra shared-memory block (`Local\acpmf_airaceengineer`):
@@ -196,6 +198,8 @@ voice:
 | `gemini` | `gemini-3.5-transcribe`, `gemini-3.5-transcribe-live` |
 | `openai` | `gpt-transcribe`, `gpt-live-transcribe` |
 | `local_whisper` | `tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo` |
+
+`local_whisper` needs `pip install -e .[local-stt]`. `tiny`/`base`/`small` run on the CPU; `medium` and larger use an NVIDIA GPU when one is available — install `.[local-stt-cuda]` for the CUDA 12 cuBLAS/cuDNN 9 libraries (otherwise they fall back to the CPU).
 
 #### LLM (`voice.turn_based.llm`)
 

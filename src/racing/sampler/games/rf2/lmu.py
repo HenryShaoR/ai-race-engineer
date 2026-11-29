@@ -18,7 +18,7 @@ LMU differences from rF2, from live probes:
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Any, Mapping
+from typing import Any, ClassVar, Mapping
 
 from racing.common.config import SamplerConfig
 from racing.sampler.buffers.base import TelemetryBuffer
@@ -68,6 +68,7 @@ def _energy_pct(tel: Any) -> float | None:
 @dataclass(frozen=True)
 class LmuSpec(Rf2FamilySpec):
     game_id: str = "lmu"
+    process_names: ClassVar[tuple[str, ...]] = ("le mans ultimate.exe",)
     pit_states: Mapping[int, str] = field(default_factory=lambda: dict(LMU_PIT_STATES))
     source: str = "builtin"
 

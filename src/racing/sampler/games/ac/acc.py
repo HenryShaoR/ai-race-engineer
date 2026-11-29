@@ -29,7 +29,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, ClassVar, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -201,6 +201,7 @@ class AccSpec(AcSpec):
     """ACC extends AC: same channels and override logic, different structs and field set."""
 
     game_id: str = "acc"
+    process_names: ClassVar[tuple[str, ...]] = ("ac2-win64-shipping.exe",)
     structs: Mapping[str, type] = field(default_factory=lambda: dict(ACC_STRUCTS))
     session_types: Mapping[int, SessionType] = field(default_factory=lambda: dict(ACC_SESSION_TYPES))
     flags: Mapping[int, FlagType] = field(default_factory=lambda: dict(ACC_FLAGS))

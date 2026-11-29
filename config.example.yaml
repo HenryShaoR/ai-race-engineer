@@ -11,7 +11,8 @@ db:
   busy_timeout_ms: 5000
 
 sampler:
-  # Supported game profile IDs: f1 (auto-detect F1 25/26) | f1_25 | f1_26 | ac | acc | rf2 | lmu | ams2
+  # Supported game profile IDs: auto | f1 (auto-detect F1 25/26) | f1_25 | f1_26 | ac | acc | rf2 | lmu | ams2
+  # auto (Windows): use the first supported game found running, until that game is closed.
   # (F1 sends UDP telemetry; AC, ACC, rF2, LMU and AMS2 use Windows shared memory on the same PC.
   # rF2 needs the shared-memory plugin: see docs/setup/rfactor2.md)
   game_id: f1
