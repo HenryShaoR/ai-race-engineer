@@ -257,11 +257,9 @@ class AccSpec(AcSpec):
             out.append(BroadcastOverride())
         return out
 
-    def sector2_time(self, last_sector_ms: int | None, sector1_ms: int | None) -> int | None:
-        """ACC reports lastSectorTime as the cumulative split from the start of the lap."""
-        if last_sector_ms is None or sector1_ms is None or last_sector_ms <= sector1_ms:
-            return None
-        return last_sector_ms - sector1_ms
+    def cumulative_split(self, last_sector_ms: int | None, split_ms: int | None) -> int | None:
+        """ACC reports lastSectorTime as the cumulative split from the start of the lap already."""
+        return last_sector_ms
 
     def session_key(self, graphics: Any, static: Any) -> tuple[Any, ...]:
         return (*super().session_key(graphics, static), int(graphics.sessionIndex))

@@ -102,6 +102,22 @@ class AcDecoderTests(unittest.TestCase):
         self.assertEqual((f.own_car.current_lap, f.own_car.last_lap_time_ms), (2, 70442))
         self.assertIsNone(f.own_car.sector1_time_ms)
 
+    def test_a_track_with_many_sectors_is_grouped_into_three(self) -> None:
+        dec = decode_ac()
+        dec(0.0, static=ac_static(track="ks_nordschleife", sector_count=9), graphics=ac_graphics(packet_id=1, sector=0))
+        seen = []
+        for idx in range(1, 9):  # each of the nine AC sectors takes 10 s
+            f = dec(10.0 * idx, graphics=ac_graphics(packet_id=idx + 1, sector=idx, last_sector_ms=10000))
+            seen.append(f.own_car.sector)
+        self.assertEqual(seen, [1, 1, 2, 2, 2, 3, 3, 3])
+        self.assertEqual((f.own_car.sector1_time_ms, f.own_car.sector2_time_ms), (30000, 30000))
+
+    def test_joining_mid_lap_leaves_sector_times_unknown_until_the_line(self) -> None:
+        dec = decode_ac()
+        dec(0.0, static=ac_static(sector_count=9), graphics=ac_graphics(packet_id=1, sector=4))
+        f = dec(10.0, graphics=ac_graphics(packet_id=2, sector=6, last_sector_ms=10000))
+        self.assertEqual((f.own_car.sector, f.own_car.sector1_time_ms, f.own_car.sector2_time_ms), (3, None, None))
+
     def test_session_uid_stable_then_changes_on_restart_and_session_type(self) -> None:
         dec = decode_ac()
         uid1 = dec(0.0, static=ac_static(), graphics=ac_graphics(packet_id=1, distance=10.0)).session.session_uid
