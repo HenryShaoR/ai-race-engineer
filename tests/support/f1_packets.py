@@ -36,6 +36,7 @@ from racing.sampler.games.f1.f1_26 import (
     PACKET_CAR_TELEMETRY_2,
     F126Spec,
 )
+from racing.sampler.games.f1.records import wheels
 
 
 class F1PacketWriter:
@@ -354,48 +355,18 @@ class F1PacketWriter:
             frame_identifier=frame_identifier,
             player_car_index=player_car_index,
         )
+        record = self.spec.car_damage
         body = bytearray()
         for idx in range(self.spec.max_cars):
             d = cars.get(idx, {})
             wear = d.get("tyres_wear", (5.0, 5.0, 6.0, 6.0))
-            body.extend(
-                self.spec.car_damage.pack(
-                    float(wear[0]),
-                    float(wear[1]),
-                    float(wear[2]),
-                    float(wear[3]),
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    int(d.get("fl_wing_damage", 0)),
-                    int(d.get("fr_wing_damage", 0)),
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                )
-            )
+            values = dict.fromkeys(record.type._fields, 0)
+            values.update(zip(wheels("tyre_wear"), (float(w) for w in wear)))
+            values["front_left_wing_damage"] = int(d.get("fl_wing_damage", 0))
+            values["front_right_wing_damage"] = int(d.get("fr_wing_damage", 0))
+            # Any other CarDamage field by its record name, e.g. floor_damage=30.
+            values.update({k: v for k, v in d.items() if k in values})
+            body.extend(record.pack(*values.values()))
         return header + bytes(body)
 
     def pack_event_packet(

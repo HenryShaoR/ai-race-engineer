@@ -100,6 +100,17 @@ _WEATHER_NAMES: dict[int, str] = {
     4: "heavy_rain",
     5: "storm",
 }
+# CarDamage fields that make up aero_damage_pct (the worst of them).
+_AERO_DAMAGE_FIELDS = (
+    "front_left_wing_damage", "front_right_wing_damage", "rear_wing_damage",
+    "floor_damage", "diffuser_damage", "sidepod_damage",
+)
+
+
+def _aero_damage(car: Any) -> int:
+    return max(getattr(car, name) for name in _AERO_DAMAGE_FIELDS)
+
+
 # Rain falling now, from the weather name (the forecast's chance of rain is rain_chance_pct).
 _RAIN_NOW_PCT: dict[int, float] = {3: 35.0, 4: 75.0, 5: 100.0}
 
@@ -573,6 +584,12 @@ class F125Spec(GameSpec):
             ),
             "own_car.wing_damage_fr_pct": FieldSpec(
                 DAMAGE, damage("front_right_wing_damage"), transform=float, min_val=0.0, max_val=100.0
+            ),
+            "own_car.aero_damage_pct": FieldSpec(
+                DAMAGE, player(DAMAGE, _aero_damage), transform=float, min_val=0.0, max_val=100.0
+            ),
+            "own_car.engine_damage_pct": FieldSpec(
+                DAMAGE, damage("engine_damage"), transform=float, min_val=0.0, max_val=100.0
             ),
         }
         if "ers_harvest_limit_per_lap" in self.car_status.type._fields:
