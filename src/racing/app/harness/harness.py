@@ -12,6 +12,7 @@ from typing import Any, Callable, Mapping
 from racing.app.harness.event_feed import EventFeed
 from racing.app.harness.records import ConversationTurnRecord, EventRecord, ToolResult
 from racing.app.harness.registry import ToolRegistry
+from racing.app.harness.repositories.agent_state import SqliteAgentStateRepository
 from racing.app.harness.repositories.base import (
     ConversationRepository,
     RaceRepository,
@@ -74,6 +75,22 @@ class Harness(ABC):
         """Return the id of the active session; a new id means a new session (e.g. a restarted race)."""
         return None
 
+    def record_decision(self, event: EventRecord, action: str, reason: str) -> None:
+        """Store what the agent decided to do with ``event`` (shown in the GUI's engineer view)."""
+        return None
+
+    def publish_status(self, status: dict[str, Any]) -> None:
+        """Replace the agent's published status (what it is doing right now)."""
+        return None
+
+    def take_commands(self) -> list[dict[str, Any]]:
+        """Commands queued for the agent since the last call (typed messages, test callouts)."""
+        return []
+
+    def complete_command(self, command_id: int, *, ok: bool, result: Any) -> None:
+        """Record a command's outcome."""
+        return None
+
 
 class LocalHarness(Harness):
     """In-process Harness backed by repositories, services, ToolRegistry, and EventFeed."""
@@ -84,6 +101,7 @@ class LocalHarness(Harness):
         race_repo: RaceRepository,
         sub_repo: SubscriptionRepository,
         conv_repo: ConversationRepository | None = None,
+        agent_repo: SqliteAgentStateRepository | None = None,
         clock: Callable[[], float] = time.time,
         stale_threshold_s: float = 5.0,
         heartbeat_timeout_s: float | None = 5.0,
@@ -94,6 +112,7 @@ class LocalHarness(Harness):
         self._race_repo = race_repo
         self._sub_repo = sub_repo
         self._conv_repo = conv_repo
+        self._agent_repo = agent_repo
         self._clock = clock
         self._stale_threshold_s = float(stale_threshold_s)
         self._owned_connections = list(owned_connections)
@@ -140,6 +159,7 @@ class LocalHarness(Harness):
             race_repo=SqliteRaceRepository(race_conn),
             sub_repo=SqliteSubscriptionRepository(sub_conn),
             conv_repo=SqliteConversationRepository(sub_conn),
+            agent_repo=SqliteAgentStateRepository(sub_conn),
             clock=clock,
             stale_threshold_s=stale_threshold_s,
             heartbeat_timeout_s=heartbeat_timeout_s,
@@ -294,6 +314,26 @@ class LocalHarness(Harness):
     def active_session_id(self) -> int | None:
         sess = self._race_repo.active_session()
         return sess.id if sess is not None else None
+
+    def record_decision(self, event: EventRecord, action: str, reason: str) -> None:
+        if self._agent_repo is None:
+            return
+        self._agent_repo.add_decision(
+            session_id=event.session_id or None, event_id=event.id, event_type=event.type, lap=event.lap,
+            created_at=self._clock(), action=action, reason=reason,
+        )
+
+    def publish_status(self, status: dict[str, Any]) -> None:
+        if self._agent_repo is not None:
+            self._agent_repo.set_status(status, self._clock())
+
+    def take_commands(self) -> list[dict[str, Any]]:
+        # Commands are timed by the wall clock the GUI used, not the (possibly replayed) race clock.
+        return self._agent_repo.take_pending_commands(time.time()) if self._agent_repo is not None else []
+
+    def complete_command(self, command_id: int, *, ok: bool, result: Any) -> None:
+        if self._agent_repo is not None:
+            self._agent_repo.complete_command(command_id, ok=ok, result=result, completed_at=time.time())
 
     def active_game_id(self) -> str | None:
         sess = self._race_repo.active_session()

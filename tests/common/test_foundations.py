@@ -278,7 +278,7 @@ class DatabaseTests(unittest.TestCase):
                 self.assertEqual(str(mode).lower(), "wal")
 
                 first_run = apply_migrations(conn)
-                self.assertEqual(first_run, [1, 2, 3, 4, 5])
+                self.assertEqual(first_run, [1, 2, 3, 4, 5, 6, 7])
                 second_run = apply_migrations(conn)
                 self.assertEqual(second_run, [])
 

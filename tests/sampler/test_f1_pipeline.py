@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from racing.app.harness.repositories.agent_state import SqliteAgentStateRepository
 from racing.common.canonical import (
     CanonicalFrame,
     DriverStanding,
@@ -1049,9 +1050,15 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             s3 = Sampler(buffer=buf3, decoder=F1_25_SPEC.build_decoder(), conn=conn)
             s3.tick()
             self.assertNotEqual(s3.session_id, first_id)
+            # The agent decides about an event while the placeholder is active: that row must move too.
+            SqliteAgentStateRepository(conn).add_decision(
+                session_id=s3.session_id, event_id=None, event_type="lap_completed", lap=4, created_at=13.2,
+                action="drop", reason="duplicate",
+            )
             buf3.ingest_datagram(pkts3["f1.session"], timestamp_s=13.5)
             s3.tick()
             self.assertEqual(s3.session_id, first_id)
+            self.assertEqual(len(SqliteAgentStateRepository(conn).recent_decisions(first_id)), 1)
             buf3.close()
             conn.close()
 
