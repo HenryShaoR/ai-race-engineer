@@ -158,7 +158,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         description="Black flag: player disqualified or called to the pits.",
         priority=1,
         critical=True,
-        mutable=False,
+        mutable=False,  # a disqualification: the driver cannot mute it
         default_subscribed=_session_defaults(race=True, qualifying=True, practice=True),
         required_capabilities=("flags.flag",),
         default_ttl_s=30.0,
@@ -169,7 +169,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         description="Black-and-orange (meatball) flag: mechanical problem, pit to repair.",
         priority=1,
         critical=True,
-        mutable=True,
+        mutable=True,  # unlike black: repaired in the pit, so the driver may mute it meanwhile
         default_subscribed=_session_defaults(race=True, qualifying=True, practice=True),
         required_capabilities=("flags.flag",),
         default_ttl_s=30.0,
