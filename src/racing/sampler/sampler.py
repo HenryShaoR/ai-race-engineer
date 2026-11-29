@@ -25,6 +25,7 @@ from racing.sampler.sinks.base import Sink, WriteBatch
 from racing.sampler.sinks.current_state import CurrentStateSink
 from racing.sampler.sinks.events import EventSink
 from racing.sampler.sinks.laps import LapSink
+from racing.sampler.sinks.pit_stops import PitStopSink
 from racing.sampler.sinks.samples import SampleSink
 from racing.sampler.sinks.traces import TraceSink
 
@@ -37,6 +38,7 @@ def default_sinks() -> list[Sink]:
         CurrentStateSink(),
         SampleSink(),
         TraceSink(),
+        PitStopSink(),
         LapSink(),
         EventSink(rules=[FlagRule(), FuelRule(), LapRule(), PositionRule(), PitRule(), TyreWearRule(), DamageRule(), WeatherRule()]),
     ]

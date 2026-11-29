@@ -398,6 +398,20 @@
    "session_id": 1
   }
  ],
+ "pit_stops": [
+  {
+   "car_index": 0,
+   "entered_at": 150.0,
+   "entered_game_time_s": null,
+   "entry_distance_m": 2150.0,
+   "exit_distance_m": 2666.0,
+   "exited_at": 162.0,
+   "is_player": 1,
+   "lap": 2,
+   "session_id": 1,
+   "stationary_s": 0.0
+  }
+ ],
  "samples": {
   "count": 300,
   "first": {
