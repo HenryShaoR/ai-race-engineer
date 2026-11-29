@@ -22,6 +22,7 @@
    "domain": "own_car",
    "payload": {
     "abs_level": null,
+    "aero_damage_pct": null,
     "best_lap_time_ms": 70442,
     "brake_bias_pct": 64.0,
     "current_lap": 3,
@@ -29,7 +30,9 @@
     "current_lap_time_ms": 14235,
     "drs_active": null,
     "drs_allowed": null,
+    "engine_damage_pct": null,
     "engine_map": null,
+    "engine_overheating": null,
     "ers_deploy_mode": null,
     "ers_deployed_this_lap_j": null,
     "ers_harvest_limit_per_lap_j": null,
@@ -46,6 +49,7 @@
     "mandatory_pit_done": false,
     "overtake_active": null,
     "overtake_available": null,
+    "part_detached": null,
     "pit_limiter": false,
     "position": 1,
     "regulations_2026": null,
@@ -54,6 +58,7 @@
     "sector1_time_ms": null,
     "sector2_time_ms": null,
     "speed_kph": 242.899994,
+    "suspension_damage_pct": null,
     "tc_level": null,
     "wing_damage_fl_pct": null,
     "wing_damage_fr_pct": null
@@ -303,6 +308,7 @@
     },
     "own_car": {
      "abs_level": null,
+     "aero_damage_pct": null,
      "best_lap_time_ms": null,
      "brake_bias_pct": 64.0,
      "current_lap": 1,
@@ -310,7 +316,9 @@
      "current_lap_time_ms": 14235,
      "drs_active": null,
      "drs_allowed": null,
+     "engine_damage_pct": null,
      "engine_map": null,
+     "engine_overheating": null,
      "ers_deploy_mode": null,
      "ers_deployed_this_lap_j": null,
      "ers_harvest_limit_per_lap_j": null,
@@ -327,6 +335,7 @@
      "mandatory_pit_done": false,
      "overtake_active": null,
      "overtake_available": null,
+     "part_detached": null,
      "pit_limiter": false,
      "position": 1,
      "regulations_2026": null,
@@ -335,6 +344,7 @@
      "sector1_time_ms": null,
      "sector2_time_ms": null,
      "speed_kph": 242.899994,
+     "suspension_damage_pct": null,
      "tc_level": null,
      "wing_damage_fl_pct": null,
      "wing_damage_fr_pct": null
@@ -411,6 +421,7 @@
     },
     "own_car": {
      "abs_level": null,
+     "aero_damage_pct": null,
      "best_lap_time_ms": 70442,
      "brake_bias_pct": 64.0,
      "current_lap": 3,
@@ -418,7 +429,9 @@
      "current_lap_time_ms": 14235,
      "drs_active": null,
      "drs_allowed": null,
+     "engine_damage_pct": null,
      "engine_map": null,
+     "engine_overheating": null,
      "ers_deploy_mode": null,
      "ers_deployed_this_lap_j": null,
      "ers_harvest_limit_per_lap_j": null,
@@ -435,6 +448,7 @@
      "mandatory_pit_done": false,
      "overtake_active": null,
      "overtake_available": null,
+     "part_detached": null,
      "pit_limiter": false,
      "position": 1,
      "regulations_2026": null,
@@ -443,6 +457,7 @@
      "sector1_time_ms": null,
      "sector2_time_ms": null,
      "speed_kph": 242.899994,
+     "suspension_damage_pct": null,
      "tc_level": null,
      "wing_damage_fl_pct": null,
      "wing_damage_fr_pct": null
@@ -496,7 +511,7 @@
    "sector": 2,
    "session_id": 1
   },
-  "sha256": "453ddb05bb22dcde71f32e5cf8b4f67ec21497d73bdf9574e23e8f568c924c9f"
+  "sha256": "c8c9ce1e2316c47adb43760af0b9c6da2371b86301bb44473735e6078df9a847"
  },
  "sessions": [
   {
@@ -511,6 +526,7 @@
     "fuel.fuel_remaining_laps": "unavailable",
     "fuel.virtual_energy_pct": "unavailable",
     "own_car.abs_level": "unavailable",
+    "own_car.aero_damage_pct": "unavailable",
     "own_car.best_lap_time_ms": "native",
     "own_car.brake_bias_pct": "native",
     "own_car.current_lap": "native",
@@ -518,7 +534,9 @@
     "own_car.current_lap_time_ms": "native",
     "own_car.drs_active": "unavailable",
     "own_car.drs_allowed": "unavailable",
+    "own_car.engine_damage_pct": "unavailable",
     "own_car.engine_map": "unavailable",
+    "own_car.engine_overheating": "unavailable",
     "own_car.ers_deploy_mode": "unavailable",
     "own_car.ers_deployed_this_lap_j": "unavailable",
     "own_car.ers_harvest_limit_per_lap_j": "unavailable",
@@ -535,6 +553,7 @@
     "own_car.mandatory_pit_done": "native",
     "own_car.overtake_active": "unavailable",
     "own_car.overtake_available": "unavailable",
+    "own_car.part_detached": "unavailable",
     "own_car.pit_limiter": "native",
     "own_car.position": "native",
     "own_car.regulations_2026": "unavailable",
@@ -543,6 +562,7 @@
     "own_car.sector1_time_ms": "native",
     "own_car.sector2_time_ms": "native",
     "own_car.speed_kph": "native",
+    "own_car.suspension_damage_pct": "unavailable",
     "own_car.tc_level": "unavailable",
     "own_car.wing_damage_fl_pct": "unavailable",
     "own_car.wing_damage_fr_pct": "unavailable",
@@ -617,7 +637,7 @@
     "counts": {
      "derived": 1,
      "native": 49,
-     "unavailable": 38
+     "unavailable": 43
     },
     "fields": {
      "derived": {
@@ -700,10 +720,13 @@
       ],
       "own_car": [
        "own_car.abs_level",
+       "own_car.aero_damage_pct",
        "own_car.current_lap_invalid",
        "own_car.drs_active",
        "own_car.drs_allowed",
+       "own_car.engine_damage_pct",
        "own_car.engine_map",
+       "own_car.engine_overheating",
        "own_car.ers_deploy_mode",
        "own_car.ers_deployed_this_lap_j",
        "own_car.ers_harvest_limit_per_lap_j",
@@ -715,7 +738,9 @@
        "own_car.last_lap_invalid",
        "own_car.overtake_active",
        "own_car.overtake_available",
+       "own_car.part_detached",
        "own_car.regulations_2026",
+       "own_car.suspension_damage_pct",
        "own_car.tc_level",
        "own_car.wing_damage_fl_pct",
        "own_car.wing_damage_fr_pct"

@@ -183,6 +183,12 @@ class OwnCarState(Serde):
     regulations_2026: bool | None = None
     wing_damage_fl_pct: float | None = None
     wing_damage_fr_pct: float | None = None
+    # Damage the games share (0-100; None where the game does not report that area).
+    aero_damage_pct: float | None = None  # worst aero or body damage
+    engine_damage_pct: float | None = None
+    suspension_damage_pct: float | None = None  # worst corner
+    part_detached: bool | None = None
+    engine_overheating: bool | None = None
     brake_bias_pct: float | None = None  # front share of braking force, %
     tc_level: int | None = None  # traction control setting (0 = off)
     abs_level: int | None = None  # ABS setting (0 = off)
