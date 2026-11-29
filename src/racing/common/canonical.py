@@ -198,6 +198,7 @@ class OwnCarState(Serde):
     suspension_damage_pct: float | None = None  # worst corner
     part_detached: bool | None = None
     engine_overheating: bool | None = None
+    engine_failed: bool | None = None  # the engine stopped and will not run: no power
     brake_bias_pct: float | None = None  # front share of braking force, %
     tc_level: int | None = None  # traction control setting (0 = off)
     abs_level: int | None = None  # ABS setting (0 = off)

@@ -57,6 +57,7 @@
     "drs_active": null,
     "drs_allowed": null,
     "engine_damage_pct": null,
+    "engine_failed": null,
     "engine_map": null,
     "engine_overheating": false,
     "ers_deploy_mode": null,
@@ -465,6 +466,7 @@
      "drs_active": null,
      "drs_allowed": null,
      "engine_damage_pct": null,
+     "engine_failed": null,
      "engine_map": null,
      "engine_overheating": false,
      "ers_deploy_mode": null,
@@ -579,6 +581,7 @@
      "drs_active": null,
      "drs_allowed": null,
      "engine_damage_pct": null,
+     "engine_failed": null,
      "engine_map": null,
      "engine_overheating": false,
      "ers_deploy_mode": null,
@@ -661,7 +664,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "000b58155ebd77529284c320cc64a8be8eebab1894f885b06163db202a24bdfe"
+  "sha256": "ffa757ebd44f7261afcd56fc476f0ebfd0c315d21d30bedce2da29a41767fb8d"
  },
  "sessions": [
   {
@@ -685,6 +688,7 @@
     "own_car.drs_active": "unavailable",
     "own_car.drs_allowed": "unavailable",
     "own_car.engine_damage_pct": "unavailable",
+    "own_car.engine_failed": "unavailable",
     "own_car.engine_map": "native",
     "own_car.engine_overheating": "native",
     "own_car.ers_deploy_mode": "unavailable",
@@ -791,7 +795,7 @@
     "counts": {
      "derived": 1,
      "native": 62,
-     "unavailable": 31
+     "unavailable": 32
     },
     "fields": {
      "derived": {
@@ -888,6 +892,7 @@
        "own_car.drs_active",
        "own_car.drs_allowed",
        "own_car.engine_damage_pct",
+       "own_car.engine_failed",
        "own_car.ers_deploy_mode",
        "own_car.ers_deployed_this_lap_j",
        "own_car.ers_harvest_limit_per_lap_j",
