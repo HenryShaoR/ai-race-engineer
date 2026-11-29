@@ -159,6 +159,8 @@ select, input:not([type]) , input[type="text"], input[type="number"] { backgroun
 .field.changed .field-label label::after { content: " •"; }
 .field.has-error input, .field.has-error select { border-color: var(--bad); }
 .field-label { display: flex; gap: 8px; align-items: baseline; }
+.label-link { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px; }
+.field.changed .field-label .label-link::after { content: " •"; }
 .field-input input[type="text"], .field-input input[type="password"], .field-input select { width: 100%; max-width: 360px; }
 .field .help, .field .bad-text { grid-column: 2; }
 .help { color: var(--muted); font-size: 12px; margin: 0; }

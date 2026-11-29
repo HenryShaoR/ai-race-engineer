@@ -14,7 +14,10 @@ export interface VoiceCatalog {
   stt_models: Record<string, string[]>;
   llm_models: Record<string, { model: string; accepts_audio: boolean; emits_audio: boolean }[]>;
   tts_models: Record<string, string[]>;
-  defaults: { stt: Record<string, string>; llm: Record<string, string>; tts: Record<string, string> };
+  voice_docs: Record<string, string>;
+  defaults: {
+    stt: Record<string, string>; llm: Record<string, string>; tts: Record<string, string>; voice: Record<string, string>;
+  };
 }
 
 function useCatalog(): VoiceCatalog | null {
@@ -72,6 +75,11 @@ function ModelSelect({ value, options, defaultModel, onChange }: {
   );
 }
 
+function defaultVoice(catalog: VoiceCatalog | null, provider: string | undefined): string {
+  const voice = provider ? catalog?.defaults.voice?.[provider] : undefined;
+  return voice ? `Default (${voice})` : "Provider default";
+}
+
 function StrategyPicker({ value }: { value: string }) {
   const { set } = useForm();
   const options = [
@@ -109,8 +117,10 @@ function RealtimeSettings({ root, catalog }: { root: SectionNode; catalog: Voice
           ))}
         </select>
       </Field>
-      <Field path="voice.realtime.voice" node={realtime.fields.voice as LeafNode}>
-        <Suggest value={value("voice.realtime.voice")} options={voices} placeholder="Provider default"
+      <Field path="voice.realtime.voice" node={realtime.fields.voice as LeafNode}
+             labelHref={provider ? catalog?.voice_docs[provider] : undefined}>
+        <Suggest value={value("voice.realtime.voice")} options={voices}
+                 placeholder={defaultVoice(catalog, provider)}
                  onChange={(v) => set("voice.realtime.voice", v)} />
       </Field>
       <details className="advanced">
@@ -187,9 +197,9 @@ function PipelineSettings({ root, catalog }: { root: SectionNode; catalog: Voice
     </Field>
   );
   const voiceField = (stage: "llm" | "tts", provider: string) => (
-    <Field path={`voice.turn_based.${stage}.voice`} node={leaf(stage, "voice")}>
+    <Field path={`voice.turn_based.${stage}.voice`} node={leaf(stage, "voice")} labelHref={catalog?.voice_docs[provider]}>
       <Suggest value={value(`voice.turn_based.${stage}.voice`)} options={catalog?.voices[provider] ?? []}
-               placeholder="Provider default" onChange={(v) => set(`voice.turn_based.${stage}.voice`, v)} />
+               placeholder={defaultVoice(catalog, provider)} onChange={(v) => set(`voice.turn_based.${stage}.voice`, v)} />
     </Field>
   );
 

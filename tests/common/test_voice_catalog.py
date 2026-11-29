@@ -21,5 +21,8 @@ def test_defaults_are_in_the_lists() -> None:
     for provider, model in catalog["defaults"]["llm"].items():
         assert model in [m["model"] for m in catalog["llm_models"][provider]]
     assert catalog["defaults"]["tts"]["gemini"] in catalog["tts_models"]["gemini"]
+    for provider, voice in catalog["defaults"]["voice"].items():
+        assert voice in catalog["voices"][provider]
+    assert set(catalog["voice_docs"]) == set(catalog["voices"])
     assert cfgmod.DEFAULT_GEMINI_VOICE in catalog["voices"]["gemini"]
     assert cfgmod.DEFAULT_OPENAI_VOICE in catalog["voices"]["openai"]

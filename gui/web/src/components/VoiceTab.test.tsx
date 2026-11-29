@@ -30,11 +30,13 @@ const VOICE = section({
 const CATALOG = {
   provider_names: { gemini: "Google Gemini", openai: "OpenAI", local_whisper: "Local Whisper", piper: "Piper" },
   voices: { gemini: ["Orus", "Kore"], openai: ["cedar"] },
+  voice_docs: { gemini: "https://example.test/gemini-voices", openai: "https://example.test/openai-voices" },
   realtime_models: { gemini: ["gemini-3.8-live"], openai: ["gpt-realtime-2.1"] },
   stt_models: { gemini: ["gemini-3.5-transcribe"], local_whisper: ["tiny"], openai: [] },
   llm_models: { gemini: [{ model: "gemini-3.8-flash", accepts_audio: true, emits_audio: false }], openai: [] },
   tts_models: { gemini: ["gemini-3.8-flash-lite-tts"], openai: [], piper: [] },
-  defaults: { stt: { gemini: "gemini-3.5-transcribe" }, llm: { gemini: "gemini-3.8-flash" }, tts: { gemini: "gemini-3.8-flash-lite-tts" } },
+  defaults: { stt: { gemini: "gemini-3.5-transcribe" }, llm: { gemini: "gemini-3.8-flash" }, tts: { gemini: "gemini-3.8-flash-lite-tts" },
+              voice: { gemini: "Orus" } },
 };
 
 beforeEach(() => {
@@ -65,6 +67,7 @@ describe("VoiceTab", () => {
     const set = renderTab({ ...turnBased, strategy: "realtime" });
     await waitFor(() => expect(screen.getByRole("group", { name: "Google Gemini" })).toBeTruthy());
     expect(screen.queryByText("1 · Speech to text")).toBeNull();
+    expect(screen.getByRole("link", { name: /Voice/ }).getAttribute("href")).toBe("https://example.test/gemini-voices");
     fireEvent.click(screen.getByText("Turn-based"));
     expect(set).toHaveBeenCalledWith("voice.strategy", "turn_based");
   });

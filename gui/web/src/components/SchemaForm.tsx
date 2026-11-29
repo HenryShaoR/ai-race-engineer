@@ -131,7 +131,9 @@ function Widget({ path, node, value }: { path: string; node: LeafNode; value: un
 }
 
 /** One field: label, the input (or `children` in its place), help, reset and error. */
-export function Field({ path, node, children }: { path: string; node: LeafNode; children?: ReactNode }) {
+export function Field({ path, node, children, labelHref }: {
+  path: string; node: LeafNode; children?: ReactNode; /** Makes the label a link (e.g. to the provider's docs). */ labelHref?: string;
+}) {
   const { draft, effective, values, errors, unset } = useForm();
   const value = shownValue(draft, effective, path, node);
   const changed = path in draft.edits || draft.unsets.includes(path);
@@ -140,7 +142,9 @@ export function Field({ path, node, children }: { path: string; node: LeafNode; 
   return (
     <div className={`field${changed ? " changed" : ""}${errors[path] ? " has-error" : ""}`}>
       <div className="field-label">
-        <label title={path}>{labelFor(path)}</label>
+        {labelHref
+          ? <a className="label-link" href={labelHref} target="_blank" rel="noreferrer" title="Opens the provider's list of voices">{labelFor(path)} ↗</a>
+          : <label title={path}>{labelFor(path)}</label>}
         {inFile && !node.secret ? <button type="button" className="link" title="Remove from config.yaml (use the default)" onClick={() => unset(path)}>reset</button> : null}
       </div>
       <div className="field-input">{children ?? <Widget path={path} node={node} value={value} />}</div>

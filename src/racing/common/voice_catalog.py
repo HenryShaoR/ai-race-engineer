@@ -10,6 +10,8 @@ from __future__ import annotations
 from typing import Any
 
 from racing.common.config import (
+    DEFAULT_GEMINI_VOICE,
+    DEFAULT_OPENAI_VOICE,
     DEFAULT_TURN_BASED_LLM_MODEL,
     DEFAULT_TURN_BASED_OPENAI_LLM_MODEL,
     DEFAULT_TURN_BASED_STT_MODELS,
@@ -45,6 +47,12 @@ LLM_MODELS: dict[str, list[dict[str, Any]]] = {
     + [{"model": "gpt-audio-1.5", "accepts_audio": True, "emits_audio": True}],
 }
 
+# Where each provider lists its voices (the lists change too often to copy here).
+VOICE_DOCS = {
+    "gemini": "https://ai.google.dev/gemini-api/docs/speech-generation#voices",
+    "openai": "https://platform.openai.com/docs/guides/text-to-speech#voice-options",
+}
+
 TTS_MODELS: dict[str, list[str]] = {
     "gemini": ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"],
     "openai": [],  # deprecated; still accepted
@@ -56,6 +64,7 @@ def voice_catalog() -> dict[str, Any]:
     return {
         "provider_names": PROVIDER_NAMES,
         "voices": VOICES,
+        "voice_docs": VOICE_DOCS,
         "realtime_models": {p: sorted(models) for p, models in VALID_REALTIME_MODELS_BY_PROVIDER.items()},
         "stt_models": STT_MODELS,
         "llm_models": LLM_MODELS,
@@ -64,5 +73,6 @@ def voice_catalog() -> dict[str, Any]:
             "stt": DEFAULT_TURN_BASED_STT_MODELS,
             "llm": {"gemini": DEFAULT_TURN_BASED_LLM_MODEL, "openai": DEFAULT_TURN_BASED_OPENAI_LLM_MODEL},
             "tts": DEFAULT_TURN_BASED_TTS_MODELS,
+            "voice": {"gemini": DEFAULT_GEMINI_VOICE, "openai": DEFAULT_OPENAI_VOICE},
         },
     }
