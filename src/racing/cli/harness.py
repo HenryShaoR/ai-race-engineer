@@ -168,160 +168,155 @@ def _print_events(events: list[EventRecord], *, as_json: bool) -> None:
         )
 
 
-def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915
+def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     cfg = load_app_config()
     configure_logging(cfg.log_level, process_name="app")
-
     db_target: Path | str = ":memory:" if args.replay is not None else cfg.db.path
-
     conn = connect_db(db_target, busy_timeout_ms=cfg.db.busy_timeout_ms)
     apply_migrations(conn)
-
     try:
         if args.replay is not None:
-            registry = default_registry()
-            header = RecordingReader(args.replay).read_header()
-            game_id = header.game_id if header.game_id in registry.list_games() else cfg.sampler.game_id
-            spec = registry.get(game_id)
-            decoder = spec.decoder(composite=header.transport == "composite")
-            buf = ReplayBuffer(args.replay, speed=0.0)
-            sampler = Sampler(
-                buffer=buf,
-                decoder=decoder,
-                conn=conn,
-                clock=lambda: buf.last_timestamp_s,
-            )
-            clock_fn: Callable[[], float] = (
-                time.time if args.wall_clock else (lambda: buf.last_timestamp_s)
-            )
-
-            if args.command == "events":
-                sub_list = list(args.subscribe)
-                unsub_list = list(args.unsubscribe)
-                mute_list = [_parse_mute_spec(m) for m in args.mute]
-                harness = LocalHarness.from_db(
-                    conn,
-                    clock=clock_fn,
-                    initial_cursor=0,
-                )
-                overrides_applied = False
-                collected: list[EventRecord] = []
-                ticks = 0
-                try:
-                    with buf:
-                        while args.max_ticks is None or ticks < args.max_ticks:
-                            if buf.step_burst() == 0:
-                                break
-                            sampler.tick()
-                            ticks += 1
-                            if not overrides_applied and sampler.session_id is not None:
-                                _apply_subscription_overrides(
-                                    harness,
-                                    subscribe=sub_list,
-                                    unsubscribe=unsub_list,
-                                    mute=mute_list,
-                                )
-                                overrides_applied = True
-                            batch_events = harness.poll_events()
-                            if batch_events:
-                                collected.extend(batch_events)
-                                if not args.json:
-                                    _print_events(batch_events, as_json=False)
-                            if buf.finished:
-                                break
-                finally:
-                    harness.close()
-
-                if args.json:
-                    print(json.dumps([_format_event(ev) for ev in collected], indent=2))
-                elif not collected:
-                    print(f"No matching events across {ticks} replayed ticks.")
-                return 0
-
-            sampler.run_replay(max_ticks=args.max_ticks)
-            if args.command == "agent":
-                harness = LocalHarness.from_db(conn, clock=clock_fn, initial_cursor=0)
-                try:
-                    return _run_agent_command(cfg, args, harness)
-                finally:
-                    harness.close()
-            harness = LocalHarness.from_db(conn, clock=clock_fn)
-            try:
-                return _execute_single_command(args, harness)
-            finally:
-                harness.close()
-
-        # Existing/live database mode
-        clock_fn = time.time
-        if args.as_of_latest:
-            latest_ts = _latest_db_timestamp(conn)
-            if latest_ts is not None:
-                clock_fn = lambda ts=latest_ts: ts  # noqa: E731
-
-        if args.command == "events":
-            sub_list = list(args.subscribe)
-            unsub_list = list(args.unsubscribe)
-            mute_list = [_parse_mute_spec(m) for m in args.mute]
-            initial_cursor = 0 if (args.as_of_latest or not (args.follow or args.duration > 0)) else None
-            harness = LocalHarness.from_db(
-                conn,
-                clock=clock_fn,
-                initial_cursor=initial_cursor,
-            )
-            try:
-                if sub_list or unsub_list or mute_list:
-                    _apply_subscription_overrides(
-                        harness,
-                        subscribe=sub_list,
-                        unsubscribe=unsub_list,
-                        mute=mute_list,
-                    )
-                if not args.follow and args.duration <= 0.0:
-                    events = harness.poll_events()
-                    if args.json:
-                        print(json.dumps([_format_event(ev) for ev in events], indent=2))
-                    elif events:
-                        _print_events(events, as_json=False)
-                    else:
-                        print("No matching events.")
-                    return 0
-
-                poll_s = max(0.01, args.poll_ms / 1000.0)
-                start = time.monotonic()
-                collected: list[EventRecord] = []
-                try:
-                    while True:
-                        events = harness.poll_events()
-                        if events:
-                            if args.json and args.duration <= 0.0:
-                                _print_events(events, as_json=True)
-                            elif not args.json:
-                                _print_events(events, as_json=False)
-                            collected.extend(events)
-                        if args.duration > 0.0 and (time.monotonic() - start) >= args.duration:
-                            break
-                        time.sleep(poll_s)
-                except KeyboardInterrupt:
-                    pass
-                if args.json and args.duration > 0.0:
-                    print(json.dumps([_format_event(ev) for ev in collected], indent=2))
-                return 0
-            finally:
-                harness.close()
-
-        harness = LocalHarness.from_db(conn, clock=clock_fn)
-        try:
-            if args.command == "agent":
-                return _run_agent_command(cfg, args, harness)
-            return _execute_single_command(args, harness)
-        finally:
-            harness.close()
+            return _run_replay(cfg, args, conn)
+        return _run_live(cfg, args, conn)
     except (ValueError, RuntimeError, FileNotFoundError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     finally:
         conn.close()
+
+
+def _subscription_overrides(args: argparse.Namespace) -> dict[str, Any]:
+    return {
+        "subscribe": list(args.subscribe),
+        "unsubscribe": list(args.unsubscribe),
+        "mute": [_parse_mute_spec(m) for m in args.mute],
+    }
+
+
+def _print_event_list(events: list[EventRecord], *, as_json: bool, empty: str) -> None:
+    if as_json:
+        print(json.dumps([_format_event(ev) for ev in events], indent=2))
+    elif events:
+        _print_events(events, as_json=False)
+    else:
+        print(empty)
+
+
+# ---------------------------------------------------------------------- replay mode
+
+
+def _run_replay(cfg: Any, args: argparse.Namespace, conn: Any) -> int:
+    """Replay the recording into an in-memory DB, then run the command against it."""
+    registry = default_registry()
+    header = RecordingReader(args.replay).read_header()
+    game_id = header.game_id if header.game_id in registry.list_games() else cfg.sampler.game_id
+    decoder = registry.get(game_id).decoder(composite=header.transport == "composite")
+    buf = ReplayBuffer(args.replay, speed=0.0)
+    sampler = Sampler(buffer=buf, decoder=decoder, conn=conn, clock=lambda: buf.last_timestamp_s)
+    clock_fn: Callable[[], float] = time.time if args.wall_clock else (lambda: buf.last_timestamp_s)
+
+    if args.command == "events":
+        harness = LocalHarness.from_db(conn, clock=clock_fn, initial_cursor=0)
+        try:
+            return _replay_events(args, sampler, buf, harness)
+        finally:
+            harness.close()
+
+    sampler.run_replay(max_ticks=args.max_ticks)
+    harness = LocalHarness.from_db(conn, clock=clock_fn, initial_cursor=0 if args.command == "agent" else None)
+    try:
+        if args.command == "agent":
+            return _run_agent_command(cfg, args, harness)
+        return _execute_single_command(args, harness)
+    finally:
+        harness.close()
+
+
+def _replay_events(args: argparse.Namespace, sampler: Sampler, buf: ReplayBuffer, harness: LocalHarness) -> int:
+    """Step the replay and print events as they appear (subscription overrides once a session exists)."""
+    overrides = _subscription_overrides(args)
+    overrides_applied = False
+    collected: list[EventRecord] = []
+    ticks = 0
+    with buf:
+        while args.max_ticks is None or ticks < args.max_ticks:
+            if buf.step_burst() == 0:
+                break
+            sampler.tick()
+            ticks += 1
+            if not overrides_applied and sampler.session_id is not None:
+                _apply_subscription_overrides(harness, **overrides)
+                overrides_applied = True
+            batch = harness.poll_events()
+            if batch:
+                collected.extend(batch)
+                if not args.json:
+                    _print_events(batch, as_json=False)
+            if buf.finished:
+                break
+    if args.json:
+        print(json.dumps([_format_event(ev) for ev in collected], indent=2))
+    elif not collected:
+        print(f"No matching events across {ticks} replayed ticks.")
+    return 0
+
+
+# ---------------------------------------------------------------------- live / existing database
+
+
+def _run_live(cfg: Any, args: argparse.Namespace, conn: Any) -> int:
+    clock_fn: Callable[[], float] = time.time
+    if args.as_of_latest:
+        latest_ts = _latest_db_timestamp(conn)
+        if latest_ts is not None:
+            clock_fn = lambda ts=latest_ts: ts  # noqa: E731
+
+    if args.command == "events":
+        follow = args.follow or args.duration > 0
+        initial_cursor = 0 if (args.as_of_latest or not follow) else None
+        harness = LocalHarness.from_db(conn, clock=clock_fn, initial_cursor=initial_cursor)
+        try:
+            overrides = _subscription_overrides(args)
+            if any(overrides.values()):
+                _apply_subscription_overrides(harness, **overrides)
+            if not follow:
+                _print_event_list(harness.poll_events(), as_json=args.json, empty="No matching events.")
+                return 0
+            return _follow_events(args, harness)
+        finally:
+            harness.close()
+
+    harness = LocalHarness.from_db(conn, clock=clock_fn)
+    try:
+        if args.command == "agent":
+            return _run_agent_command(cfg, args, harness)
+        return _execute_single_command(args, harness)
+    finally:
+        harness.close()
+
+
+def _follow_events(args: argparse.Namespace, harness: LocalHarness) -> int:
+    """Poll until Ctrl+C or ``--duration``; with ``--json`` and a duration, print them all at the end."""
+    poll_s = max(0.01, args.poll_ms / 1000.0)
+    timed = args.duration > 0.0
+    start = time.monotonic()
+    collected: list[EventRecord] = []
+    try:
+        while True:
+            events = harness.poll_events()
+            if events:
+                if not args.json or not timed:
+                    _print_events(events, as_json=args.json)
+                collected.extend(events)
+            if timed and (time.monotonic() - start) >= args.duration:
+                break
+            time.sleep(poll_s)
+    except KeyboardInterrupt:
+        pass
+    if args.json and timed:
+        print(json.dumps([_format_event(ev) for ev in collected], indent=2))
+    return 0
 
 
 def _describe_voice_backend(cfg: Any, *, fake: bool) -> tuple[str, str]:
