@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from racing.app.harness.records import ConversationTurnRecord
 from racing.app.harness.repositories import SqliteConversationRepository, SqliteHistoryRepository
 from racing.common.db import apply_migrations, connect_db
@@ -66,3 +68,64 @@ def test_cursors_return_the_most_recent_rows(tmp_path: Path) -> None:
     assert repo.turns_since(repo.max_id("conversation_turns"), sid) == []
     # No turns yet in another session: the cursor sits at the end of the table.
     assert repo.tail_cursor("conversation_turns", sid + 1, 5) == repo.max_id("conversation_turns")
+
+
+def test_session_detail_and_laps(tmp_path: Path) -> None:
+    conn = _db(tmp_path)
+    repo = SqliteHistoryRepository(conn)
+    sid = repo.latest_session()["id"]
+    detail = repo.session(sid)
+    assert detail is not None and detail["id"] == sid and detail["lap_count"] >= 3
+    assert isinstance(detail["capabilities"], dict) and detail["state"]["game_id"]
+    assert repo.session(sid + 100) is None
+    laps = repo.laps(sid)
+    assert [lap["lap_number"] for lap in laps] == sorted(lap["lap_number"] for lap in laps)
+    assert {"lap_time_ms", "sector1_ms", "is_valid", "fuel_start_kg"} <= set(laps[0])
+
+
+def test_samples_are_thinned_but_keep_both_ends(tmp_path: Path) -> None:
+    conn = _db(tmp_path)
+    repo = SqliteHistoryRepository(conn)
+    sid = repo.latest_session()["id"]
+    full = repo.samples_columns(sid, ["own_car.speed_kph", "tyres.fl.wear_pct"], max_points=100000)
+    assert full["stride"] == 1 and len(full["recorded_at"]) == full["total"] >= 8
+    thin = repo.samples_columns(sid, ["own_car.speed_kph"], max_points=3)
+    assert thin["stride"] > 1 and len(thin["recorded_at"]) <= 4  # every stride-th row plus the last one
+    assert thin["recorded_at"][0] == full["recorded_at"][0] and thin["recorded_at"][-1] == full["recorded_at"][-1]
+    assert len(thin["fields"]["own_car.speed_kph"]) == len(thin["recorded_at"])
+    lap = full["lap"][-1]
+    one_lap = repo.samples_columns(sid, ["own_car.speed_kph"], lap=lap)
+    assert set(one_lap["lap"]) == {lap}
+
+
+def test_samples_reject_unknown_fields(tmp_path: Path) -> None:
+    repo = SqliteHistoryRepository(_db(tmp_path))
+    with pytest.raises(ValueError, match="Unknown sample fields"):
+        repo.samples_columns(1, ["own_car.speed_kph') FROM sessions --"])
+
+
+def test_timeline_merges_events_and_turns_in_time_order(tmp_path: Path) -> None:
+    conn = _db(tmp_path)
+    repo = SqliteHistoryRepository(conn)
+    sid = repo.latest_session()["id"]
+    events = repo.events_since(0, sid)
+    middle = events[len(events) // 2].created_at
+    SqliteConversationRepository(conn).append(ConversationTurnRecord(
+        id=None, session_id=sid, created_at=middle, lap=2, turn_kind="driver", text_in="gap?", text_out="1.2"))
+    items = repo.timeline(sid)
+    assert [i["at"] for i in items] == sorted(i["at"] for i in items)
+    assert {i["kind"] for i in items} == {"event", "turn"}
+    assert repo.conversation(sid)[0]["text_in"] == "gap?"
+
+
+def test_delete_session_cascades(tmp_path: Path) -> None:
+    conn = _db(tmp_path)
+    repo = SqliteHistoryRepository(conn)
+    first = repo.latest_session()["id"]
+    SqliteConversationRepository(conn).append(ConversationTurnRecord(
+        id=None, session_id=first, created_at=1.0, lap=1, turn_kind="driver", text_in="hi"))
+    assert repo.delete_session(first)
+    assert repo.session(first) is None and not repo.delete_session(first)
+    for table in ("laps", "samples", "events", "conversation_turns", "current_state"):
+        assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE session_id = ?", (first,)).fetchone()[0] == 0
+    assert repo.list_sessions()[1] == 0

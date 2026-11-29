@@ -8,10 +8,32 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Any
+from dataclasses import asdict, fields
+from typing import Any, Iterable, get_type_hints
 
 from racing.app.harness.records import ConversationTurnRecord, EventRecord
 from racing.app.harness.repositories.sqlite import SqliteRaceRepository, _row_to_conversation_turn
+from racing.common.canonical import FuelState, OwnCarState, TyreCorner, TyresState, WeatherState
+
+
+def _scalar_fields(cls: type) -> list[str]:
+    """Names of a domain's number/bool fields (what a chart can plot)."""
+    hints = get_type_hints(cls)
+    plottable = {int, float, bool, int | None, float | None, bool | None}
+    return [f.name for f in fields(cls) if hints[f.name] in plottable]
+
+
+def _sample_fields() -> frozenset[str]:
+    names = [f"own_car.{n}" for n in _scalar_fields(OwnCarState)]
+    names += [f"fuel.{n}" for n in _scalar_fields(FuelState)]
+    names += [f"weather.{n}" for n in _scalar_fields(WeatherState)]
+    names += [f"tyres.{n}" for n in _scalar_fields(TyresState)]
+    names += [f"tyres.{corner}.{n}" for corner in ("fl", "fr", "rl", "rr") for n in _scalar_fields(TyreCorner)]
+    return frozenset(names)
+
+
+#: Dotted sample payload paths that ``samples_columns`` accepts (plotted values only).
+SAMPLE_FIELDS = _sample_fields()
 
 _SESSION_COLUMNS = "s.id, s.session_uid, s.game_id, s.track, s.session_type, s.started_at, s.ended_at"
 
@@ -61,6 +83,71 @@ class SqliteHistoryRepository:
         if hb is None:
             return None
         return {"status": hb.status, "game_id": hb.game_id, "updated_at": hb.updated_at}
+
+    def session(self, session_id: int) -> dict[str, Any] | None:
+        """One session's summary plus its capabilities and the last known session state."""
+        row = self._conn.execute(f"{_SESSION_SUMMARY} WHERE s.id = ?", (int(session_id),)).fetchone()
+        if row is None:
+            return None
+        out = _session_dict(row)
+        caps = self._conn.execute("SELECT capabilities FROM sessions WHERE id = ?", (int(session_id),)).fetchone()[0]
+        out["capabilities"] = json.loads(caps) if caps else {}
+        state = self._conn.execute(
+            "SELECT payload FROM current_state WHERE session_id = ? AND domain = 'session'", (int(session_id),)
+        ).fetchone()
+        out["state"] = json.loads(state[0]) if state else None
+        return out
+
+    def laps(self, session_id: int) -> list[dict[str, Any]]:
+        return [asdict(lap) for lap in self._race.laps(None, session_id=session_id)]
+
+    def samples_columns(
+        self, session_id: int, names: Iterable[str], *, max_points: int = 2000, lap: int | None = None
+    ) -> dict[str, Any]:
+        """Sample values as columns, thinned by an even stride to at most ``max_points`` rows.
+
+        The first and last rows are always kept. Unknown field names raise ValueError.
+        """
+        wanted = list(dict.fromkeys(names))
+        unknown = [n for n in wanted if n not in SAMPLE_FIELDS]
+        if unknown:
+            raise ValueError(f"Unknown sample fields: {', '.join(unknown)}")
+        where, params = "session_id = ?", [int(session_id)]
+        if lap is not None:
+            where, params = where + " AND lap_number = ?", [*params, int(lap)]
+        extracts = "".join(f", json_extract(payload, '$.{n}')" for n in wanted)  # names are whitelisted
+        total = int(self._conn.execute(f"SELECT COUNT(*) FROM samples WHERE {where}", params).fetchone()[0])
+        stride = max(1, -(-total // max(2, int(max_points))))
+        rows = self._conn.execute(
+            f"""
+            SELECT recorded_at, game_time_s, lap_number{extracts} FROM (
+                SELECT *, ROW_NUMBER() OVER (ORDER BY id) - 1 AS rn FROM samples WHERE {where}
+            ) WHERE rn % ? = 0 OR rn = ? ORDER BY rn
+            """,
+            [*params, stride, total - 1],
+        ).fetchall()
+        columns = list(zip(*rows)) if rows else [()] * (3 + len(wanted))
+        return {
+            "recorded_at": list(columns[0]), "game_time_s": list(columns[1]), "lap": list(columns[2]),
+            "fields": {name: list(columns[3 + i]) for i, name in enumerate(wanted)},
+            "total": total, "stride": stride,
+        }
+
+    def conversation(self, session_id: int, limit: int = 5000) -> list[dict[str, Any]]:
+        return [turn.to_dict() for turn in self.turns_since(0, session_id, limit=limit)]
+
+    def timeline(self, session_id: int, limit: int = 5000) -> list[dict[str, Any]]:
+        """Events and radio turns in time order, each tagged with its ``kind``."""
+        events = [{"kind": "event", "at": ev.created_at, **ev.to_dict()}
+                  for ev in self.events_since(0, session_id, limit=limit)]
+        turns = [{"kind": "turn", "at": turn["created_at"], **turn} for turn in self.conversation(session_id, limit)]
+        return sorted(events + turns, key=lambda item: item["at"])[:limit]
+
+    def delete_session(self, session_id: int) -> bool:
+        """Delete a session and (by cascade) everything recorded in it; False when it does not exist."""
+        with self._conn:
+            cur = self._conn.execute("DELETE FROM sessions WHERE id = ?", (int(session_id),))
+        return cur.rowcount > 0
 
     # ------------------------------------------------------------------ live state
 
