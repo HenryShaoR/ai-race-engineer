@@ -251,7 +251,6 @@ class AccSpec(AcSpec):
         out: list[FrameOverride[AcView]] = [
             SessionOverride(self), SectorOverride(self), AccFlagsOverride(self),
             BrakeBiasOverride(load_brake_bias_offsets(self.brake_bias_file), self.brake_bias_file),
-            EngineFailureOverride(),
         ]
         if self.broadcast:
             out.append(BroadcastOverride())
@@ -356,63 +355,6 @@ class BrakeBiasOverride(FrameOverride[AcView]):
             return
         frame.own_car = frame.own_car or OwnCarState()
         frame.own_car.brake_bias_pct = round(raw_bias * 100.0 + offset, 1)
-
-
-class EngineFailure:
-    """Whether the engine has failed, from ACC's isEngineRunning.
-
-    It is armed when the engine stops while the car is moving (a session start, a pit box or a
-    restart happen at a standstill), and fails once it stayed off for ``hold_s`` while the
-    driver asked for power (throttle or starter). A stall restarted at once is not a failure.
-    It stays failed until the engine runs again. Checked against crash recordings: a wreck that
-    left the car without power, and a crash with stalls restarted within 0.1 s.
-    """
-
-    def __init__(self, hold_s: float = 3.0, moving_kph: float = 5.0, throttle: float = 0.5) -> None:
-        self.hold_s = hold_s
-        self.moving_kph = moving_kph
-        self.throttle = throttle
-        self.failed = False
-        self._was_running = False
-        self._armed = False
-        self._demand_since: float | None = None
-
-    def observe(self, physics: Any, ts: float) -> bool:
-        if physics.isEngineRunning:
-            self.failed = self._armed = False
-            self._was_running = True
-            self._demand_since = None
-            return False
-        if self._was_running and float(physics.speedKmh) >= self.moving_kph:
-            self._armed = True
-        self._was_running = False
-        if self.failed or not self._armed:
-            return self.failed
-        if float(physics.gas) < self.throttle and not physics.starterEngineOn:
-            self._demand_since = None
-            return False
-        if self._demand_since is None:
-            self._demand_since = ts
-        self.failed = ts - self._demand_since >= self.hold_s
-        return self.failed
-
-
-class EngineFailureOverride(FrameOverride[AcView]):
-    """own_car.engine_failed from the engine staying off (see EngineFailure)."""
-
-    channels = frozenset({"physics"})
-    provides = ("own_car.engine_failed",)
-
-    def __init__(self) -> None:
-        self.engine = EngineFailure()
-
-    def applies(self, view: AcView) -> bool:
-        # ACC's all-zero physics block before the car is loaded says nothing about the engine.
-        return view.physics is not None and int(view.physics.packetId) != 0 and float(view.physics.fuel) > 0.0
-
-    def apply(self, view: AcView, raw: RawSnapshot, frame: CanonicalFrame) -> None:
-        frame.own_car = frame.own_car or OwnCarState()
-        frame.own_car.engine_failed = self.engine.observe(view.physics, raw.timestamp_s)
 
 
 def build_acc_broadcast_buffer(cfg: SamplerConfig) -> AccBroadcastBuffer:

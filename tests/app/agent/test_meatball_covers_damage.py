@@ -18,12 +18,6 @@ def test_damage_right_after_the_meatball_is_context_only() -> None:
     assert (decision.action, decision.reason) == (EventAction.INJECT_SILENT, "covered_by_meatball")
 
 
-def test_an_engine_failure_is_still_spoken() -> None:
-    policy = EventPolicy()
-    policy.decide(_ev("orange_flag", 58.0), now_s=58.0)
-    assert policy.decide(_ev("car_damage", 60.0, area="engine_failed"), now_s=60.0).action == EventAction.SPEAK_FIXED
-
-
 def test_damage_long_after_the_meatball_or_without_one_is_spoken() -> None:
     policy = EventPolicy()
     assert policy.decide(_ev("car_damage", 10.0, area="aero"), now_s=10.0).action == EventAction.SPEAK_FIXED

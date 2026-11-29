@@ -299,8 +299,7 @@ class SubscriptionService:
             )
             if pct
         ]
-        present += [label for label, flag in (("engine failed", own.engine_failed),
-                                               ("part detached", own.part_detached),
+        present += [label for label, flag in (("part detached", own.part_detached),
                                                ("engine overheating", own.engine_overheating)) if flag]
         if present:
             return True, f"Car damage already present ({', '.join(present)})"

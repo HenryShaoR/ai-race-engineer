@@ -16,7 +16,6 @@ MIN_DAMAGE_INCREASE_PCT = 5.0
 # OwnCarState fields the payload reports, whatever the area.
 DAMAGE_FIELDS = (
     "aero_damage_pct", "engine_damage_pct", "suspension_damage_pct", "part_detached", "engine_overheating",
-    "engine_failed",
 )
 
 
@@ -51,10 +50,8 @@ class DamageArea:
 
 
 def _areas() -> tuple[DamageArea, ...]:
-    """Every area, the yes/no ones most severe first."""
     pct = MIN_DAMAGE_INCREASE_PCT
     return (
-        DamageArea("engine_failed", "engine_failed", 1.0, is_flag=True),
         DamageArea("detached", "part_detached", 1.0, is_flag=True),
         DamageArea("overheating", "engine_overheating", 1.0, is_flag=True),
         DamageArea("aero", "aero_damage_pct", pct),
@@ -121,9 +118,8 @@ class DamageRule(EventRule):
         for area in rising:
             area.baseline = levels[area]
 
-        # The most severe yes/no area (engine failed, part off, overheating), else the largest rise.
-        flags = [a for a in rising if a.is_flag]
-        area = flags[0] if flags else max(rising, key=rising.__getitem__)
+        # A part off or overheating comes first, then the largest rise.
+        area = max(rising, key=lambda a: (a.is_flag, rising[a]))
         return [self._event(frame, own, area, levels[area], rising[area])]
 
     @staticmethod

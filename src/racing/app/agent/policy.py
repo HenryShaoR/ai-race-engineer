@@ -174,8 +174,8 @@ class EventPolicy:
         return EventDecision(action, reason)
 
     def _covered_by_meatball(self, event: EventRecord, now: float) -> bool:
-        """Damage just after the meatball was spoken; an engine failure is news and still heard."""
-        if event.type != EventType.CAR_DAMAGE or event.payload.get("area") == "engine_failed":
+        """Damage just after the meatball was spoken: the meatball already told the driver."""
+        if event.type != EventType.CAR_DAMAGE:
             return False
         meatball = self._last_spoken_by_type.get(EventType.ORANGE_FLAG)
         return meatball is not None and now - meatball <= self.meatball_covers_damage_s
