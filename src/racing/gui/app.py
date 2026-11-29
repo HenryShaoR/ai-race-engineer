@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from racing.gui.context import GUI, GuiContext
+from racing.gui.context import GUI, GuiContext, is_local_request
 from racing.gui.dbaccess import DbAccess
 from racing.gui.live import LiveHub
 from racing.gui.routes import add_routes
@@ -20,6 +20,7 @@ from racing.gui.supervisor import Supervisor
 logger = logging.getLogger("racing.gui")
 Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 VITE_DEV_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
+HOST_ONLY_PREFIXES = ("/api/config", "/api/voice")
 
 NOT_BUILT_PAGE = """<!doctype html><meta charset="utf-8"><title>AI Race Engineer</title>
 <body style="font-family:system-ui;max-width:40rem;margin:4rem auto;line-height:1.5">
@@ -42,11 +43,17 @@ def _origin_allowed(request: web.Request, settings: GuiSettings) -> bool:
 
 @web.middleware
 async def access_middleware(request: web.Request, handler: Handler) -> web.StreamResponse:
-    """API and WebSocket calls must come from the GUI's own pages (no cross-site requests)."""
+    """API and WebSocket calls must come from the GUI's own pages (no cross-site requests).
+
+    Configuration (and binding push-to-talk, which writes it) is only for the PC the GUI runs on:
+    other devices on the network can watch and drive sessions but not see or change config.yaml.
+    """
     settings = request.app[GUI].settings
     guarded = request.path.startswith("/api/") or request.path == "/ws"
     if guarded and not _origin_allowed(request, settings):
         return web.json_response({"error": "cross-origin request refused"}, status=403)
+    if request.path.startswith(HOST_ONLY_PREFIXES) and not is_local_request(request):
+        return web.json_response({"error": "Configuration can only be opened on the PC running the GUI"}, status=403)
     try:
         return await handler(request)
     except web.HTTPException:

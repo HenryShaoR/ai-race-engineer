@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 from dataclasses import dataclass
 
 from aiohttp import web
@@ -21,6 +22,14 @@ class GuiContext:
 
 
 GUI = web.AppKey("gui", GuiContext)
+
+
+def is_local_request(request: web.Request) -> bool:
+    """Whether the request comes from the PC the GUI runs on (a loopback address)."""
+    try:
+        return ipaddress.ip_address(request.remote or "").is_loopback
+    except ValueError:
+        return False
 
 
 def json_error(status: int, message: str) -> web.HTTPException:

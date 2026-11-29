@@ -200,6 +200,8 @@ export interface Status {
   processes: ProcInfo[];
   heartbeat: Heartbeat | null;
   active_session: SessionRow | null;
+  /** This browser runs on the GUI's own PC (the config editor is only offered there). */
+  client_local: boolean;
 }
 
 // Server -> client WebSocket messages (racing/gui/live.py).
