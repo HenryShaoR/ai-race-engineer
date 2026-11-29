@@ -49,7 +49,7 @@ LLM_MODELS: dict[str, list[dict[str, Any]]] = {
 
 # Where each provider lists its voices (the lists change too often to copy here).
 VOICE_DOCS = {
-    "gemini": "https://ai.google.dev/gemini-api/docs/speech-generation#voices",
+    "gemini": "https://aistudio.google.com/docs/speech-generation#prebuilt-voices",
     "openai": "https://platform.openai.com/docs/guides/text-to-speech#voice-options",
 }
 
