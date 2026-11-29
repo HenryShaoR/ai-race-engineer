@@ -10,44 +10,42 @@ _GEMINI_ALLOWED_SCHEMA_KEYS = frozenset(
 )
 
 
-def sanitize_gemini_schema(node: Mapping[str, Any]) -> dict[str, Any]:  # noqa: C901
+def sanitize_gemini_schema(node: Mapping[str, Any]) -> dict[str, Any]:
     """Convert a JSON Schema dict into Gemini v1beta FunctionDeclaration Schema subset."""
     cleaned: dict[str, Any] = {}
     for key in _GEMINI_ALLOWED_SCHEMA_KEYS:
-        if key not in node:
-            continue
-        val = node[key]
-        if key == "type" and isinstance(val, str):
-            cleaned[key] = val.upper()
-        elif key == "properties" and isinstance(val, Mapping):
-            sub_props = {
-                str(prop_name): sanitize_gemini_schema(prop_schema)
-                for prop_name, prop_schema in val.items()
-                if isinstance(prop_schema, Mapping)
-            }
-            if sub_props:
-                cleaned[key] = sub_props
-        elif key == "items" and isinstance(val, Mapping):
-            cleaned[key] = sanitize_gemini_schema(val)
-        elif key == "required" and isinstance(val, list):
-            req = [str(item) for item in val]
-            if req:
-                cleaned[key] = req
-        else:
-            cleaned[key] = deepcopy(val)
+        if key in node:
+            val = _sanitize_value(key, node[key])
+            if val is not _DROP:
+                cleaned[key] = val
+    _add_range_hints(cleaned, node)
+    return cleaned
 
-    hints: list[str] = []
-    if "default" in node:
-        hints.append(f"default: {node['default']}")
-    if "minimum" in node:
-        hints.append(f"min: {node['minimum']}")
-    if "maximum" in node:
-        hints.append(f"max: {node['maximum']}")
+
+_DROP = object()
+
+
+def _sanitize_value(key: str, val: Any) -> Any:
+    """The Gemini form of one allowed schema key; ``_DROP`` for an empty one."""
+    if key == "type" and isinstance(val, str):
+        return val.upper()
+    if key == "properties" and isinstance(val, Mapping):
+        props = {str(name): sanitize_gemini_schema(sub) for name, sub in val.items() if isinstance(sub, Mapping)}
+        return props or _DROP
+    if key == "items" and isinstance(val, Mapping):
+        return sanitize_gemini_schema(val)
+    if key == "required" and isinstance(val, list):
+        return [str(item) for item in val] or _DROP
+    return deepcopy(val)
+
+
+def _add_range_hints(cleaned: dict[str, Any], node: Mapping[str, Any]) -> None:
+    """Gemini has no default/minimum/maximum: say them in the description instead."""
+    hints = [f"{label}: {node[key]}" for key, label in (("default", "default"), ("minimum", "min"),
+                                                          ("maximum", "max")) if key in node]
     if hints:
         desc = str(cleaned.get("description", "")).strip()
-        hint_text = "(" + ", ".join(hints) + ")"
-        cleaned["description"] = f"{desc} {hint_text}".strip()
-    return cleaned
+        cleaned["description"] = f"{desc} ({', '.join(hints)})".strip()
 
 
 def sanitize_gemini_function_declarations(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
