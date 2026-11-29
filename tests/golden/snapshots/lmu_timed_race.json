@@ -940,6 +940,7 @@
      "low_fuel",
      "tyre_wear_warning",
      "car_damage",
+     "weather_change",
      "penalty_issued",
      "penalty_served",
      "flashback",
@@ -1129,14 +1130,14 @@
      {
       "critical": false,
       "currently_muted": false,
-      "description": "Significant change in rain or track conditions.",
+      "description": "Rain starting, building or easing, a new weather name, or a change in the rain forecast.",
       "event_type": "weather_change",
       "mandatory": false,
       "mutable": true,
       "muted_until_lap": null,
       "priority": 3,
       "subscribed": true,
-      "supported": false
+      "supported": true
      },
      {
       "critical": false,

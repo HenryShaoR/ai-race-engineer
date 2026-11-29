@@ -221,12 +221,12 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     EventTypeSpec(
         event_type=EventType.WEATHER_CHANGE,
         response=Response.LLM,
-        description="Significant change in rain or track conditions.",
+        description="Rain starting, building or easing, a new weather name, or a change in the rain forecast.",
         priority=3,
         critical=False,
         mutable=True,
         default_subscribed=_session_defaults(race=True, qualifying=True, practice=False),
-        required_capabilities=("weather.weather_condition",),
+        required_capabilities=("weather.rain_pct",),  # every game but AC
         default_ttl_s=60.0,
     ),
     EventTypeSpec(

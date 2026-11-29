@@ -375,6 +375,23 @@ def _prompt_low_fuel(event: EventRecord, harness: Harness, header: str, ev_json:
 
 
 def _prompt_weather_change(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
+    kind = event.payload.get("kind")
+    if kind == "forecast":
+        outlook = (
+            "rain is likely soon. It is NOT raining yet: say it is the forecast, never that it is raining"
+            if event.payload.get("rain_likely")
+            else "rain is no longer expected"
+        )
+        return (
+            f"{header} Weather forecast update (lap={event.lap}): {outlook}. "
+            f"Give a concise radio update. Event: {ev_json}"
+        )
+    if kind == "rain":
+        return (
+            f"{header} Rain on track changed (lap={event.lap}): {event.payload.get('previous')} to "
+            f"{event.payload.get('current')}, {event.payload.get('direction')}. Give a concise radio update "
+            f"on the conditions and what they mean for grip and tyres. Event: {ev_json}"
+        )
     return (
         f"{header} Weather or track conditions changed (lap={event.lap}): {ev_json}. "
         "Give a concise radio update on the weather direction."

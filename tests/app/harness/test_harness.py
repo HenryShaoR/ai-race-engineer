@@ -2022,5 +2022,11 @@ def test_car_damage_is_active_when_any_damage_is_present(
         assert text in data["active_state"]
 
 
+
+@pytest.mark.parametrize(("game_id", "supported"), [("lmu", True), ("rf2", True), ("ams2", True), ("ac", False)])
+def test_weather_change_needs_rain_now(tmp_path: Path, game_id: str, supported: bool) -> None:
+    assert _supported(tmp_path, game_id)["weather_change"] is supported
+
+
 if __name__ == "__main__":
     unittest.main()

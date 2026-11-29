@@ -978,7 +978,7 @@
      {
       "critical": false,
       "currently_muted": false,
-      "description": "Significant change in rain or track conditions.",
+      "description": "Rain starting, building or easing, a new weather name, or a change in the rain forecast.",
       "event_type": "weather_change",
       "mandatory": false,
       "mutable": true,
