@@ -7,6 +7,7 @@ import { TimeSeries, type SeriesSpec } from "../components/TimeSeries";
 import { Badge, Card, Empty, Stat } from "../components/ui";
 import { api } from "../lib/api";
 import { clock, DASH, dateTime, label, lapTime, num } from "../lib/format";
+import { useGameNames } from "../lib/games";
 import type { FlagType, SessionSummary, TyreCorner } from "../lib/types";
 import { isSessionLive, useLive } from "../stores/live";
 import { HISTORY_S, speedRpm } from "../stores/telemetry";
@@ -40,6 +41,7 @@ function SessionBanner({ live }: { live: boolean }) {
   const session = useLive((s) => s.session);
   const info = useLive((s) => s.domains.session);
   const heartbeat = useLive((s) => s.heartbeat);
+  const gameName = useGameNames();
   const tone = live ? "good" : heartbeat?.status === "waiting" ? "warn" : "idle";
   const text = live ? "Live"
     : heartbeat?.status === "waiting" ? "Waiting for the game"
@@ -53,7 +55,7 @@ function SessionBanner({ live }: { live: boolean }) {
           {live ? null : <span className="muted">Last session:</span>}
           <strong>{info?.track_name ?? session.track ?? "Unknown track"}</strong>
           <span>{label(info?.session_type ?? session.session_type)}</span>
-          <span className="muted">{session.game_id}</span>
+          <span className="muted">{gameName(session.game_id)}</span>
           {live ? null : <span className="muted">{session.ended_at ? `ended ${dateTime(session.ended_at)}` : `started ${dateTime(session.started_at)}`}</span>}
           {info?.total_laps ? <span className="muted">{info.total_laps} laps</span> : null}
         </>

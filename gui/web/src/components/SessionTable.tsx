@@ -1,8 +1,10 @@
 import { dateTime, duration, label, lapTime } from "../lib/format";
+import { useGameNames } from "../lib/games";
 import type { SessionSummary } from "../lib/types";
 import { Badge } from "./ui";
 
 export function SessionTable({ items, liveId }: { items: SessionSummary[]; liveId?: number | null }) {
+  const gameName = useGameNames();
   return (
     <table className="table">
       <thead>
@@ -12,7 +14,7 @@ export function SessionTable({ items, liveId }: { items: SessionSummary[]; liveI
         {items.map((s) => (
           <tr key={s.id}>
             <td>{dateTime(s.started_at)} {s.id === liveId ? <Badge tone="good">live</Badge> : null}</td>
-            <td>{s.game_id}</td>
+            <td>{gameName(s.game_id)}</td>
             <td>{s.track ?? "–"}</td>
             <td>{label(s.session_type)}</td>
             <td>{duration(s.ended_at ? s.ended_at - s.started_at : null)}</td>
