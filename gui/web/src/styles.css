@@ -222,3 +222,4 @@ kbd { font-family: "Cascadia Mono", Consolas, monospace; font-size: 13px; paddin
 .table td.wrap { white-space: normal; min-width: 240px; }
 button.danger { border-color: var(--bad); color: var(--bad); }
 button.danger:hover { background: var(--bad); color: var(--bg); }
+.track-map { width: 100%; max-width: 280px; display: block; margin: 0 auto; }

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { SessionTable } from "../components/SessionTable";
 import { TimeSeries, type SeriesSpec } from "../components/TimeSeries";
+import { TrackMap } from "../components/TrackMap";
 import { Badge, Card, Empty, Stat } from "../components/ui";
 import { api } from "../lib/api";
 import { clock, DASH, dateTime, label, lapTime, num } from "../lib/format";
@@ -182,6 +183,17 @@ function ConditionsCard() {
   );
 }
 
+function TrackMapCard() {
+  const standings = useLive((s) => s.domains.standings);
+  const trackLength = useLive((s) => s.domains.session?.track_length_m);
+  const zones = useLive((s) => s.domains.flags?.marshal_zones);
+  return (
+    <Card title="Track map" extra={<span className="muted small">schematic</span>}>
+      <TrackMap standings={standings} trackLengthM={trackLength} zones={zones} />
+    </Card>
+  );
+}
+
 function StandingsCard() {
   const standings = useLive((s) => s.domains.standings);
   const entries = [...(standings?.entries ?? [])].sort((a, b) => a.position - b.position);
@@ -259,6 +271,7 @@ export function Dashboard() {
         <FuelCard />
         <TyresCard />
         <ConditionsCard />
+        <TrackMapCard />
         <StandingsCard />
         <EventsCard />
         <RadioCard />

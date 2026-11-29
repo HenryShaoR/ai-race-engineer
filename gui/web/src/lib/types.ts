@@ -88,10 +88,17 @@ export interface WeatherDomain {
   rain_pct: number | null;
 }
 
+export interface MarshalZone {
+  /** Where the zone starts, as a fraction of the lap. */
+  start_frac: number;
+  flag: FlagType;
+}
+
 export interface FlagsDomain {
   flag: FlagType;
   safety_car: string;
   sector_flags: FlagType[];
+  marshal_zones?: MarshalZone[];
 }
 
 export interface Domains {
