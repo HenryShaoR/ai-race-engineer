@@ -20,6 +20,8 @@ export interface FormContextValue {
   choiceLabels?: Record<string, Record<string, string>>;
   /** Custom controls drawn at the top of a section, by section path. */
   extras?: Record<string, ReactNode>;
+  /** Custom inputs replacing a field's default widget, by field path. */
+  widgets?: Record<string, (value: unknown, set: (value: unknown) => void) => ReactNode>;
 }
 
 const FormContext = createContext<FormContextValue | null>(null);
@@ -100,7 +102,9 @@ export function ChoiceSelect({ path, node, value, onChange, disabled }: {
 }
 
 function Widget({ path, node, value }: { path: string; node: LeafNode; value: unknown }) {
-  const { set } = useForm();
+  const { set, widgets } = useForm();
+  const custom = widgets?.[path];
+  if (custom) return <>{custom(value, (v) => set(path, v))}</>;
   if (node.secret) return <SecretInput path={path} value={value} />;
   if (node.auto) {
     const isAuto = value === null || value === "auto";

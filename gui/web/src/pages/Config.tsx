@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FormProvider, SectionBody } from "../components/SchemaForm";
+import { DeviceSelect, PttBindings } from "../components/VoiceSetup";
 import { Badge, Card } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { useGames } from "../lib/games";
@@ -120,6 +121,18 @@ export function Config() {
 
   useEffect(() => { reload(); }, [reload]);
 
+  // Something else wrote config.yaml (binding push-to-talk): re-read it, keep unsaved edits.
+  const refreshFile = useCallback(() => {
+    api.get<ConfigState>("/api/config").then(setConfig).catch((err) => setErrors(errorsOf(err)));
+  }, []);
+  const extras = useMemo(() => ({ "voice.push_to_talk": <PttBindings onBound={refreshFile} /> }), [refreshFile]);
+  const widgets = useMemo(() => ({
+    "voice.audio.input_device": (value: unknown, change: (v: unknown) => void) =>
+      <DeviceSelect kind="audio_inputs" value={value} onChange={change} />,
+    "voice.audio.output_device": (value: unknown, change: (v: unknown) => void) =>
+      <DeviceSelect kind="audio_outputs" value={value} onChange={change} />,
+  }), []);
+
   // Validate pending changes shortly after the last edit.
   useEffect(() => {
     if (!isDirty(draft)) {
@@ -163,7 +176,7 @@ export function Config() {
   return (
     <FormProvider value={{ draft, effective: config.effective, values: config.values, errors: fieldErrors,
                            gamesIndex: schema.games_index, set, unset,
-                           choiceLabels: { "sampler.game_id": gameLabels } }}>
+                           choiceLabels: { "sampler.game_id": gameLabels }, extras, widgets }}>
       <div className="page config-page">
         <div className="savebar">
           <span className="muted"><code>{config.path}</code>{config.exists ? null : " (not created yet: defaults in use)"}</span>
