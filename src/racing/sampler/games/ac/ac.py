@@ -63,6 +63,17 @@ AC_SESSION_TYPES: dict[int, SessionType] = {
     6: SessionType.PRACTICE,  # drag
 }
 
+# PROVISIONAL: carDamage's scale is undocumented. AC recordings show 0 to about 75 after hits,
+# so one unit is taken as one percent until a recording with a crash is compared with the
+# damage the game showed. AC only reports damage when the server's damage setting is on.
+CAR_DAMAGE_PCT_PER_UNIT = 1.0
+
+
+def damage_pct(values: Any, pct_per_unit: float) -> float:
+    """The worst of a damage array as percent, capped at 100."""
+    return round(min(100.0, max(float(v) for v in values) * pct_per_unit), 1)
+
+
 AC_FLAGS: dict[int, FlagType] = {
     0: FlagType.NONE,
     1: FlagType.BLUE,
@@ -366,6 +377,10 @@ class AcSpec(ShmGameSpec):
             "own_car.pit_limiter": FieldSpec("physics", self.p("pitLimiterOn", bool)),
             "own_car.brake_bias_pct": FieldSpec(
                 "physics", self.p("brakeBias", lambda v: round(v * 100.0, 1)), min_val=1.0, max_val=99.0
+            ),
+            # damage: carDamage is front, rear, left, right, centre
+            "own_car.aero_damage_pct": FieldSpec(
+                "physics", self.p("carDamage", lambda v: damage_pct(v, CAR_DAMAGE_PCT_PER_UNIT))
             ),
             # fuel (litres -> kg)
             "fuel.fuel_in_tank_kg": FieldSpec(

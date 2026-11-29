@@ -58,11 +58,16 @@ from racing.sampler.games.ac.ac import (
     FlagsOverride,
     SectorOverride,
     SessionOverride,
+    damage_pct,
 )
 from racing.sampler.games.ac.broadcast import BroadcastOverride
 from racing.sampler.games.ac.structs import ACC_STRUCTS, wstr
 
 logger = logging.getLogger("racing.sampler.acc")
+
+# PROVISIONAL, like CAR_DAMAGE_PCT_PER_UNIT: suspensionDamage's scale is undocumented and no
+# recording with a hit exists yet; calibrate it from one.
+SUSPENSION_DAMAGE_PCT_PER_UNIT = 1.0
 
 # carModel -> percentage points added to physics.brakeBias * 100 to match the in-car display.
 BRAKE_BIAS_FILE = Path(__file__).with_name("acc_brake_bias.yaml")
@@ -214,6 +219,9 @@ class AccSpec(AcSpec):
                 "tyres.compound": FieldSpec(
                     "graphics",
                     self.g("tyreCompound", lambda v: (wstr(v).replace("_compound", "") or None)),
+                ),
+                "own_car.suspension_damage_pct": FieldSpec(
+                    "physics", self.p("suspensionDamage", lambda v: damage_pct(v, SUSPENSION_DAMAGE_PCT_PER_UNIT))
                 ),
                 "weather.weather_condition": FieldSpec(
                     "graphics", self.g("rainIntensity", lambda v: ACC_RAIN.get(int(v), (None, None))[0])

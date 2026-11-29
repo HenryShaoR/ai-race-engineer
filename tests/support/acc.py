@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from racing.sampler.buffers.replay import RecordingWriter
 from racing.sampler.games.ac.acc import ACC_SPEC
 from racing.sampler.games.ac.structs import AccGraphics, AccPhysics, AccStatic
 from tests.support.decode import DecodeDriver
-from tests.support.structs import set_wstr
+from tests.support.structs import fill_struct, set_wstr
 
 
 def acc_static() -> bytes:
@@ -82,7 +83,9 @@ def acc_graphics(
     return bytes(g)
 
 
-def acc_physics(*, packet_id: int, fuel_l: float = 61.78, ready: bool = True, limiter: int = 0) -> bytes:
+def acc_physics(
+    *, packet_id: int, fuel_l: float = 61.78, ready: bool = True, limiter: int = 0, **fields: Any
+) -> bytes:
     p = AccPhysics()
     p.packetId = packet_id
     if not ready:
@@ -102,6 +105,7 @@ def acc_physics(*, packet_id: int, fuel_l: float = 61.78, ready: bool = True, li
         p.tyreTemp[i] = 70.0
         p.brakeTemp[i] = 157.0
         p.padLife[i] = 29.0
+    fill_struct(p, fields)  # e.g. suspensionDamage=[...]
     return bytes(p)
 
 

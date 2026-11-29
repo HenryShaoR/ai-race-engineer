@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import struct
 from pathlib import Path
+from typing import Any
 
 from racing.sampler.buffers.replay import RecordingWriter
 from racing.sampler.games.ac.ac import AC_SPEC
 from racing.sampler.games.ac.structs import AcGraphics, AcPhysics, AcStatic
 from tests.support.decode import DecodeDriver
-from tests.support.structs import set_wstr
+from tests.support.structs import fill_struct, set_wstr
 
 
 def ac_static(*, track: str = "aa_ims", car: str = "rss_gtm_macca_72_evo_v8") -> bytes:
@@ -71,6 +72,7 @@ def ac_physics(
     gear: int = 2,
     speed: float = 242.9,
     limiter: int = 0,
+    **fields: Any,
 ) -> bytes:
     p = AcPhysics()
     p.packetId = packet_id
@@ -94,6 +96,7 @@ def ac_physics(
         p.tyreTempM[i] = mid
         p.tyreWear[i] = wear
         p.brakeTemp[i] = brake
+    fill_struct(p, fields)  # e.g. carDamage=[...]
     return bytes(p)
 
 

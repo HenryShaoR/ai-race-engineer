@@ -22,7 +22,7 @@
    "domain": "own_car",
    "payload": {
     "abs_level": null,
-    "aero_damage_pct": null,
+    "aero_damage_pct": 0.0,
     "best_lap_time_ms": null,
     "brake_bias_pct": 64.0,
     "current_lap": 3,
@@ -317,7 +317,7 @@
     },
     "own_car": {
      "abs_level": null,
-     "aero_damage_pct": null,
+     "aero_damage_pct": 0.0,
      "best_lap_time_ms": null,
      "brake_bias_pct": 64.0,
      "current_lap": 1,
@@ -431,7 +431,7 @@
     },
     "own_car": {
      "abs_level": null,
-     "aero_damage_pct": null,
+     "aero_damage_pct": 0.0,
      "best_lap_time_ms": null,
      "brake_bias_pct": 64.0,
      "current_lap": 3,
@@ -522,7 +522,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "a9923146b8350dbf7b16560f395bdcb2a7857ac07021ea6f758c5d323e70d332"
+  "sha256": "4d79ddf5d03bc6e1535f0564f6d80fe7e4b7bfb850ae562e9bc9f8d74b25c648"
  },
  "sessions": [
   {
@@ -537,7 +537,7 @@
     "fuel.fuel_remaining_laps": "unavailable",
     "fuel.virtual_energy_pct": "unavailable",
     "own_car.abs_level": "unavailable",
-    "own_car.aero_damage_pct": "unavailable",
+    "own_car.aero_damage_pct": "native",
     "own_car.best_lap_time_ms": "native",
     "own_car.brake_bias_pct": "native",
     "own_car.current_lap": "native",
@@ -648,8 +648,8 @@
     ],
     "counts": {
      "derived": 1,
-     "native": 49,
-     "unavailable": 44
+     "native": 50,
+     "unavailable": 43
     },
     "fields": {
      "derived": {
@@ -666,6 +666,7 @@
        "fuel.fuel_in_tank_kg"
       ],
       "own_car": [
+       "own_car.aero_damage_pct",
        "own_car.best_lap_time_ms",
        "own_car.brake_bias_pct",
        "own_car.current_lap",
@@ -732,7 +733,6 @@
       ],
       "own_car": [
        "own_car.abs_level",
-       "own_car.aero_damage_pct",
        "own_car.current_lap_invalid",
        "own_car.drs_active",
        "own_car.drs_allowed",
