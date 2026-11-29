@@ -108,33 +108,24 @@ class BroadcastOverride(FrameOverride[Any]):
     def triggered_by(self, changed: set[str]) -> bool:
         return "graphics" in changed or any(ch.startswith("udp.") for ch in changed)
 
-    def apply(self, view: Any, raw: RawSnapshot, frame: CanonicalFrame) -> None:  # noqa: C901
-        st = self.standings
-        realtime_slot = raw.slots.get(REALTIME_CHANNEL)
-        realtime = _parse(realtime_slot.data, RealtimeUpdate) if realtime_slot else None
-        if realtime is not None:
-            key = (realtime.session_index, realtime.session_type)
-            if key != self.session_key:
-                if self.session_key is not None:
-                    logger.info("ACC broadcast session changed %s -> %s; resetting gaps", self.session_key, key)
-                self.session_key = key
-                st.reset()
+    def _follow_session(self, realtime: RealtimeUpdate) -> None:
+        """Reset gaps and validity when the broadcast's session changes."""
+        key = (realtime.session_index, realtime.session_type)
+        if key != self.session_key:
+            if self.session_key is not None:
+                logger.info("ACC broadcast session changed %s -> %s; resetting gaps", self.session_key, key)
+            self.session_key = key
+            self.standings.reset()
 
-        track_slot = raw.slots.get(TRACK_CHANNEL)
-        track = _parse(track_slot.data, TrackData) if track_slot else None
-        track_m = float(track.track_meters) if track is not None and track.track_meters > 0 else None
-
+    def _observe_cars(self, raw: RawSnapshot, *, session_over: bool) -> tuple[dict[int, CarSample], float | None]:
+        """Fresh car updates of the entry list's cars, fed to the tracker; and the newest update time."""
         entry_list_slot = raw.slots.get(ENTRY_LIST_CHANNEL)
         entry_list = _parse(entry_list_slot.data, EntryList) if entry_list_slot else None
         allowed = set(entry_list.car_indices) if entry_list is not None else None
-
-        session_over = realtime is not None and realtime.phase >= ACC_PHASE_SESSION_OVER
         cars: dict[int, CarSample] = {}
         newest: float | None = None
         for channel, slot in raw.slots.items():
-            if not channel.startswith(CAR_CHANNEL_PREFIX):
-                continue
-            if raw.timestamp_s - slot.timestamp_s > STALE_CAR_S:
+            if not channel.startswith(CAR_CHANNEL_PREFIX) or raw.timestamp_s - slot.timestamp_s > STALE_CAR_S:
                 continue
             update = _parse(slot.data, CarUpdate)
             if update is None or (allowed is not None and update.car_index not in allowed):
@@ -144,13 +135,32 @@ class BroadcastOverride(FrameOverride[Any]):
             car = car_sample(update, entry)
             cars[car.car_index] = car
             newest = slot.timestamp_s if newest is None else max(newest, slot.timestamp_s)
-            st.observe(car, slot.seq, slot.timestamp_s, session_over=session_over)
-        st.prune(set(cars))
+            self.standings.observe(car, slot.seq, slot.timestamp_s, session_over=session_over)
+        self.standings.prune(set(cars))
+        return cars, newest
 
-        # The player's car comes from shared memory, else the broadcast's focused car.
+    @staticmethod
+    def _player(view: Any, realtime: RealtimeUpdate | None, cars: dict[int, CarSample]) -> int | None:
+        """The player's car comes from shared memory, else the broadcast's focused car."""
         player = int(view.graphics.playerCarID) if view.graphics is not None else None
         if (player is None or player not in cars) and realtime is not None:
             player = realtime.focused_car_index if realtime.focused_car_index in cars else player
+        return player
+
+    def apply(self, view: Any, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        st = self.standings
+        realtime_slot = raw.slots.get(REALTIME_CHANNEL)
+        realtime = _parse(realtime_slot.data, RealtimeUpdate) if realtime_slot else None
+        if realtime is not None:
+            self._follow_session(realtime)
+
+        track_slot = raw.slots.get(TRACK_CHANNEL)
+        track = _parse(track_slot.data, TrackData) if track_slot else None
+        track_m = float(track.track_meters) if track is not None and track.track_meters > 0 else None
+
+        session_over = realtime is not None and realtime.phase >= ACC_PHASE_SESSION_OVER
+        cars, newest = self._observe_cars(raw, session_over=session_over)
+        player = self._player(view, realtime, cars)
 
         if track_m is not None and frame.session is not None:
             frame.session.track_length_m = track_m
