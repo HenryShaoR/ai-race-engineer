@@ -57,6 +57,21 @@ function Suggest({ value, options, placeholder, onChange, disabled }: {
   );
 }
 
+/** A model dropdown; the empty option saves null (the provider's default model). A value that is
+ *  not in the list (typed into config.yaml) stays selectable so it is not silently dropped. */
+function ModelSelect({ value, options, defaultModel, onChange }: {
+  value: unknown; options: string[]; defaultModel?: string; onChange: (v: string | null) => void;
+}) {
+  const current = value === null || value === undefined ? "" : String(value);
+  const all = current && !options.includes(current) ? [current, ...options] : options;
+  return (
+    <select value={current} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">{defaultModel ? `Default (${defaultModel})` : "Provider default"}</option>
+      {all.map((m) => <option key={m} value={m}>{m}</option>)}
+    </select>
+  );
+}
+
 function StrategyPicker({ value }: { value: string }) {
   const { set } = useForm();
   const options = [
@@ -159,9 +174,16 @@ function PipelineSettings({ root, catalog }: { root: SectionNode; catalog: Voice
   const speaks = value("voice.turn_based.llm.emits_audio") === true;
   const modelField = (stage: Stage, provider: string, options: string[]) => (
     <Field path={`voice.turn_based.${stage}.model`} node={leaf(stage, "model")}>
-      <Suggest value={value(`voice.turn_based.${stage}.model`)} options={options}
-               placeholder={catalog?.defaults[stage][provider] ?? (provider === "piper" ? "path\\to\\voice.onnx" : "")}
-               onChange={(v) => set(`voice.turn_based.${stage}.model`, v)} />
+      {options.length ? (
+        <ModelSelect value={value(`voice.turn_based.${stage}.model`)} options={options}
+                     defaultModel={catalog?.defaults[stage][provider]}
+                     onChange={(v) => set(`voice.turn_based.${stage}.model`, v)} />
+      ) : (
+        // No list to pick from (Piper takes a path to a local .onnx voice).
+        <Suggest value={value(`voice.turn_based.${stage}.model`)} options={[]}
+                 placeholder={provider === "piper" ? "path\\to\\voice.onnx" : "Provider default"}
+                 onChange={(v) => set(`voice.turn_based.${stage}.model`, v)} />
+      )}
     </Field>
   );
   const voiceField = (stage: "llm" | "tts", provider: string) => (

@@ -81,6 +81,16 @@ describe("VoiceTab", () => {
     expect(set).toHaveBeenCalledWith("voice.turn_based.stt", { provider: "local_whisper", model: null });
   });
 
+  it("turn-based models are picked from a dropdown; the default option saves null", async () => {
+    const set = renderTab({ ...turnBased, turn_based: { ...turnBased.turn_based, stt: { provider: "gemini", model: null } } });
+    const select = await screen.findByDisplayValue("Default (gemini-3.5-transcribe)");
+    expect(select.tagName).toBe("SELECT");
+    fireEvent.change(select, { target: { value: "gemini-3.5-transcribe" } });
+    expect(set).toHaveBeenCalledWith("voice.turn_based.stt.model", "gemini-3.5-transcribe");
+    fireEvent.change(screen.getByDisplayValue("gemini-3.8-flash"), { target: { value: "" } });
+    expect(set).toHaveBeenCalledWith("voice.turn_based.llm.model", null);
+  });
+
   it("a stage that is off says why it may be off", () => {
     renderTab({ ...turnBased, turn_based: { ...turnBased.turn_based, stt: null,
       llm: { ...turnBased.turn_based.llm, accepts_audio: true } } });
