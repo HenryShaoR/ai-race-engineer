@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import secrets
+import socket
 import webbrowser
 from pathlib import Path
 
@@ -33,6 +34,22 @@ def _load_config() -> tuple[AppConfig, str | None]:
         return AppConfig(), str(exc)
 
 
+def _lan_addresses() -> list[str]:
+    """This PC's IPv4 addresses other devices can reach it on (best effort)."""
+    try:
+        addresses = socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        return []
+    return [addr for addr in dict.fromkeys(addresses) if not addr.startswith("127.")]
+
+
+def _urls(host: str, port: int, token: str | None) -> list[str]:
+    """The URLs to open the GUI with: localhost first, then each LAN address when listening on all of them."""
+    hosts = ["127.0.0.1", *_lan_addresses()] if host in {"0.0.0.0", "::"} else [host]
+    query = f"?token={token}" if token else ""
+    return [f"http://{h}:{port}/{query}" for h in hosts]
+
+
 def main(argv: list[str] | None = None) -> int:
     install_graceful_shutdown()
     args = _build_parser().parse_args(argv)
@@ -50,12 +67,13 @@ def main(argv: list[str] | None = None) -> int:
         cfg, Path.cwd(), host=host, port=args.port, dev=args.dev,
         token=secrets.token_urlsafe(16) if remote else None, config_error=config_error,
     )
-    url = f"http://{'127.0.0.1' if remote else host}:{settings.port}/"
-    if settings.token:
-        url += f"?token={settings.token}"
-    logger.info("GUI at %s (database %s, replays %s)", url, settings.live_db, settings.replay_db)
+    urls = _urls(settings.host, settings.port, settings.token)
+    logger.info("GUI listening on %s:%d (database %s, replays %s)", settings.host, settings.port,
+                settings.live_db, settings.replay_db)
+    for url in urls:
+        logger.info("Open the GUI at %s", url)
     if cfg.gui.open_browser and not args.no_browser:
-        webbrowser.open(url)
+        webbrowser.open(urls[0])
     web.run_app(create_app(settings), host=settings.host, port=settings.port, print=None)
     return 0
 
