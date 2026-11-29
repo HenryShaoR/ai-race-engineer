@@ -203,7 +203,7 @@ class GapService(TelemetryService):
             data_age=health["data_age_s"],
         )
 
-    def get_gap_to(  # noqa: C901, PLR0915
+    def get_gap_to(
         self,
         *,
         target: str = "ahead",
@@ -235,131 +235,34 @@ class GapService(TelemetryService):
                 "Player car could not be identified in standings",
                 data_age=health["data_age_s"],
             )
-
-        target_norm = target.strip().lower()
-        target_entry: DriverStanding | None = None
-        if car_index is not None:
-            for entry in sorted_entries:
-                if entry.car_index == car_index:
-                    target_entry = entry
-                    break
-        elif target_norm in ("ahead", "car_ahead", "front"):
-            if player.position <= 1:
-                return ToolResult.ok(
-                    {
-                        "session_id": session.id,
-                        "player_position": player.position,
-                        "is_leader": True,
-                        "direction": "ahead",
-                        "gap_s": 0.0,
-                        "gap_provenance": Provenance.NATIVE.value,
-                        "message": "Player is currently leading the race (P1); no car ahead.",
-                        "units": {"gap": "s", "pace_delta": "s"},
-                        "telemetry": health,
-                    },
-                    data_age=health["data_age_s"],
-                )
-            for entry in sorted_entries:
-                if entry.position == player.position - 1:
-                    target_entry = entry
-                    break
-        elif target_norm in ("behind", "car_behind", "rear"):
-            for entry in sorted_entries:
-                if entry.position == player.position + 1:
-                    target_entry = entry
-                    break
-            if target_entry is None:
-                return ToolResult.ok(
-                    {
-                        "session_id": session.id,
-                        "player_position": player.position,
-                        "is_last": True,
-                        "direction": "behind",
-                        "gap_s": None,
-                        "gap_provenance": Provenance.UNAVAILABLE.value,
-                        "message": "No car behind player in current standings.",
-                        "units": {"gap": "s", "pace_delta": "s"},
-                        "telemetry": health,
-                    },
-                    data_age=health["data_age_s"],
-                )
-        elif target_norm == "leader":
-            target_entry = sorted_entries[0]
-        else:
-            pos_match = _POS_PATTERN.match(target_norm)
-            if pos_match:
-                wanted_pos = int(pos_match.group(1))
-                for entry in sorted_entries:
-                    if entry.position == wanted_pos:
-                        target_entry = entry
-                        break
-            else:
-                for entry in sorted_entries:
-                    if entry.driver_name and target_norm in entry.driver_name.lower():
-                        target_entry = entry
-                        break
-
-        if target_entry is None:
+        found = _find_target(sorted_entries, player, target, car_index)
+        if isinstance(found, str):
+            return _no_car_result(found, session.id, player, health)
+        if found is None:
             return ToolResult.unavailable(
                 f"Could not find target car matching '{target}'",
                 data_age=health["data_age_s"],
             )
 
-        if target_entry.car_index == player.car_index:
-            direction = "self"
-            gap_s: float | None = 0.0
-            gap_prov = Provenance.NATIVE
-        elif target_entry.position < player.position:
+        if found.car_index == player.car_index:
+            direction, gap_s, gap_prov = "self", 0.0, Provenance.NATIVE
+        elif found.position < player.position:
             direction = "ahead"
-            gap_s, gap_prov = _derive_gap_between(
-                target_entry, player, sorted_entries, track_length_m, ref_speed_mps
-            )
+            gap_s, gap_prov = _derive_gap_between(found, player, sorted_entries, track_length_m, ref_speed_mps)
         else:
             direction = "behind"
-            gap_s, gap_prov = _derive_gap_between(
-                player, target_entry, sorted_entries, track_length_m, ref_speed_mps
-            )
-
-        pace_delta_s: float | None = None
-        pace_trend: str | None = None
-        if (
-            player.last_lap_ms is not None
-            and player.last_lap_ms > 0
-            and target_entry.last_lap_ms is not None
-            and target_entry.last_lap_ms > 0
-        ):
-            pace_delta_s = round((player.last_lap_ms - target_entry.last_lap_ms) / 1000.0, 3)
-            if abs(pace_delta_s) < 0.05:
-                pace_trend = "even"
-            elif pace_delta_s < 0:
-                pace_trend = "faster"
-            else:
-                pace_trend = "slower"
+            gap_s, gap_prov = _derive_gap_between(player, found, sorted_entries, track_length_m, ref_speed_mps)
+        pace_delta_s, pace_trend = _pace(player, found)
 
         return ToolResult.ok(
             {
                 "session_id": session.id,
                 "direction": direction,
-                "player": {
-                    "position": player.position,
-                    "car_index": player.car_index,
-                    "driver_name": player.driver_name,
-                    "current_lap": player.current_lap,
-                    "last_lap_ms": player.last_lap_ms,
-                    "tyre_compound": player.tyre_compound,
-                },
-                "target": {
-                    "position": target_entry.position,
-                    "car_index": target_entry.car_index,
-                    "driver_name": target_entry.driver_name,
-                    "current_lap": target_entry.current_lap,
-                    "last_lap_ms": target_entry.last_lap_ms,
-                    "tyre_compound": target_entry.tyre_compound,
-                    "in_pits": target_entry.in_pits,
-                },
+                "player": _car_view(player),
+                "target": {**_car_view(found), "in_pits": found.in_pits},
                 "gap_s": gap_s,
                 "gap_provenance": gap_prov.value,
-                "laps_delta": target_entry.current_lap - player.current_lap,
+                "laps_delta": found.current_lap - player.current_lap,
                 "pace_delta_last_lap_s": pace_delta_s,
                 "pace_trend": pace_trend,
                 "units": {"gap": "s", "pace_delta": "s"},
@@ -367,3 +270,82 @@ class GapService(TelemetryService):
             },
             data_age=health["data_age_s"],
         )
+
+
+
+_AHEAD = ("ahead", "car_ahead", "front")
+_BEHIND = ("behind", "car_behind", "rear")
+
+
+def _first(entries: list[DriverStanding], pred: Any) -> DriverStanding | None:
+    return next((e for e in entries if pred(e)), None)
+
+
+def _find_target(
+    entries: list[DriverStanding], player: DriverStanding, target: str, car_index: int | None
+) -> DriverStanding | str | None:
+    """The car ``target`` names: a car index, ahead/behind/leader, a position ("P3") or part of a name.
+
+    Returns ``"leader"`` / ``"last"`` when the player has no car ahead / behind.
+    """
+    target_norm = target.strip().lower()
+    if car_index is not None:
+        return _first(entries, lambda e: e.car_index == car_index)
+    if target_norm in _AHEAD:
+        if player.position <= 1:
+            return "leader"
+        return _first(entries, lambda e: e.position == player.position - 1)
+    if target_norm in _BEHIND:
+        return _first(entries, lambda e: e.position == player.position + 1) or "last"
+    if target_norm == "leader":
+        return entries[0]
+    pos_match = _POS_PATTERN.match(target_norm)
+    if pos_match:
+        wanted_pos = int(pos_match.group(1))
+        return _first(entries, lambda e: e.position == wanted_pos)
+    return _first(entries, lambda e: bool(e.driver_name) and target_norm in e.driver_name.lower())
+
+
+def _no_car_result(which: str, session_id: int, player: DriverStanding, health: dict[str, Any]) -> ToolResult:
+    if which == "leader":
+        data: dict[str, Any] = {
+            "is_leader": True,
+            "direction": "ahead",
+            "gap_s": 0.0,
+            "gap_provenance": Provenance.NATIVE.value,
+            "message": "Player is currently leading the race (P1); no car ahead.",
+        }
+    else:
+        data = {
+            "is_last": True,
+            "direction": "behind",
+            "gap_s": None,
+            "gap_provenance": Provenance.UNAVAILABLE.value,
+            "message": "No car behind player in current standings.",
+        }
+    return ToolResult.ok(
+        {"session_id": session_id, "player_position": player.position, **data,
+         "units": {"gap": "s", "pace_delta": "s"}, "telemetry": health},
+        data_age=health["data_age_s"],
+    )
+
+
+def _pace(player: DriverStanding, target: DriverStanding) -> tuple[float | None, str | None]:
+    """Last-lap pace difference (negative: the player was faster) and its trend."""
+    if not (player.last_lap_ms and player.last_lap_ms > 0 and target.last_lap_ms and target.last_lap_ms > 0):
+        return None, None
+    delta = round((player.last_lap_ms - target.last_lap_ms) / 1000.0, 3)
+    if abs(delta) < 0.05:
+        return delta, "even"
+    return delta, "faster" if delta < 0 else "slower"
+
+
+def _car_view(entry: DriverStanding) -> dict[str, Any]:
+    return {
+        "position": entry.position,
+        "car_index": entry.car_index,
+        "driver_name": entry.driver_name,
+        "current_lap": entry.current_lap,
+        "last_lap_ms": entry.last_lap_ms,
+        "tyre_compound": entry.tyre_compound,
+    }
