@@ -211,6 +211,46 @@ export interface Status {
   client_local: boolean;
 }
 
+// What the running engineer publishes (RaceEngineerAgent.status in racing/app/agent/engineer.py).
+export interface AgentStatus {
+  updated_at: number;
+  pid: number;
+  running: boolean;
+  backend: string;
+  provider: string | null;
+  model: string | null;
+  game_id: string | null;
+  session_id: number | null;
+  speaking: { kind: string; event_type: string | null } | null;
+  queued: number;
+  ptt: {
+    source: string | null; held: boolean; recording: boolean; level_dbfs: number | null; ambient_dbfs: number | null;
+    min_rms_dbfs: number; max_gate_dbfs: number;
+  } | null;
+  policy: { decisions: number; dropped_expired: number; dropped_duplicate: number; dropped_throttled: number };
+  turns: number;
+  callout_types: string[];
+}
+
+/** What the engineer did with one event (EventPolicy's action and reason). */
+export interface AgentDecision {
+  id: number;
+  session_id: number | null;
+  event_id: number | null;
+  event_type: string;
+  lap: number | null;
+  created_at: number;
+  action: "speak_fixed" | "inject_and_respond" | "inject_silent" | "drop";
+  reason: string;
+}
+
+export interface AgentCommand {
+  id: number;
+  kind: string;
+  status: "pending" | "running" | "done" | "failed" | "expired";
+  result: { text_out?: string | null; error?: string } | null;
+}
+
 // Server -> client WebSocket messages (racing/gui/live.py).
 export type ServerMessage =
   | {
@@ -222,6 +262,8 @@ export type ServerMessage =
       domains: Partial<Record<DomainName, DomainRow>>;
       events: RaceEvent[];
       turns: ConversationTurn[];
+      agent_status?: AgentStatus | null;
+      decisions?: AgentDecision[];
     }
   | { t: "session"; session: SessionRow | null }
   | { t: "profile"; db_profile: string; db_path: string }
@@ -230,7 +272,9 @@ export type ServerMessage =
   | { t: "event"; event: RaceEvent }
   | { t: "turn"; turn: ConversationTurn }
   | { t: "proc"; proc: ProcInfo }
-  | { t: "log"; proc: ProcName; lines: LogLine[] };
+  | { t: "log"; proc: ProcName; lines: LogLine[] }
+  | { t: "agent_status"; status: AgentStatus }
+  | { t: "decision"; decision: AgentDecision };
 
 // The engineer's get_pit_rejoin_estimate (racing/app/harness/services/pit_rejoin.py).
 export interface RejoinCar {

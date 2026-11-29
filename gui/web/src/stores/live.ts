@@ -4,13 +4,14 @@
 
 import { create } from "zustand";
 import type {
-  ConversationTurn, DomainName, DomainRow, Domains, Heartbeat, LogLine, ProcInfo, ProcName, RaceEvent,
+  AgentDecision, AgentStatus, ConversationTurn, DomainName, DomainRow, Domains, Heartbeat, LogLine, ProcInfo, ProcName, RaceEvent,
   ServerMessage, SessionRow,
 } from "../lib/types";
 
 export const MAX_EVENTS = 100;
 export const MAX_TURNS = 50;
 export const MAX_LOG_LINES = 2000;
+export const MAX_DECISIONS = 300;
 
 export interface LiveState {
   connected: boolean;
@@ -24,6 +25,8 @@ export interface LiveState {
   turns: ConversationTurn[];
   procs: Partial<Record<ProcName, ProcInfo>>;
   logs: Record<ProcName, LogLine[]>;
+  agentStatus: AgentStatus | null;
+  decisions: AgentDecision[];
 }
 
 export const initialState: LiveState = {
@@ -37,6 +40,8 @@ export const initialState: LiveState = {
   turns: [],
   procs: {},
   logs: { sampler: [], agent: [] },
+  agentStatus: null,
+  decisions: [],
 };
 
 function applyRows(state: LiveState, rows: Partial<Record<DomainName, DomainRow>>, fresh: boolean): Partial<LiveState> {
@@ -71,11 +76,13 @@ export function reduce(state: LiveState, msg: ServerMessage): Partial<LiveState>
         procs: procsById(msg.processes),
         events: appendById([], msg.events, MAX_EVENTS),
         turns: appendById([], msg.turns, MAX_TURNS),
+        agentStatus: msg.agent_status ?? null,
+        decisions: appendById([], msg.decisions ?? [], MAX_DECISIONS),
         ...applyRows(state, msg.domains, true),
       };
     case "session":
       // A new session, or the sampler restarted: everything held so far belongs to the old one.
-      return { session: msg.session, domains: {}, updatedAt: {}, events: [], turns: [] };
+      return { session: msg.session, domains: {}, updatedAt: {}, events: [], turns: [], decisions: [] };
     case "profile":
       return { dbProfile: msg.db_profile };
     case "state":
@@ -92,6 +99,10 @@ export function reduce(state: LiveState, msg: ServerMessage): Partial<LiveState>
       return { turns: appendById(state.turns, [msg.turn], MAX_TURNS) };
     case "proc":
       return { procs: { ...state.procs, [msg.proc.name]: msg.proc } };
+    case "agent_status":
+      return { agentStatus: msg.status };
+    case "decision":
+      return { decisions: appendById(state.decisions, [msg.decision], MAX_DECISIONS) };
     case "log": {
       const lines = [...state.logs[msg.proc], ...msg.lines];
       const trimmed = lines.length > MAX_LOG_LINES ? lines.slice(lines.length - MAX_LOG_LINES) : lines;
@@ -109,6 +120,16 @@ export const HEARTBEAT_STALE_S = 5;
 export function isSessionLive(session: SessionRow | null, heartbeat: Heartbeat | null, nowS: number): boolean {
   if (!session || session.ended_at !== null || !heartbeat) return false;
   return heartbeat.status === "running" && nowS - heartbeat.updated_at < HEARTBEAT_STALE_S;
+}
+
+/** Seconds without a status after which a "running" engineer counts as not responding (it sends 4 a second). */
+export const AGENT_STALE_S = 2;
+
+export type AgentHealth = "running" | "unresponsive" | "stopped";
+
+export function agentHealth(status: AgentStatus | null, nowS: number): AgentHealth {
+  if (!status?.running) return "stopped";
+  return nowS - status.updated_at > AGENT_STALE_S ? "unresponsive" : "running";
 }
 
 interface LiveActions {

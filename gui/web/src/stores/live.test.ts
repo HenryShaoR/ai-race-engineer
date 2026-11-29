@@ -1,5 +1,5 @@
-import type { DomainRow, RaceEvent, ServerMessage, SessionRow } from "../lib/types";
-import { initialState, isSessionLive, type LiveState, MAX_EVENTS, reduce } from "./live";
+import type { AgentDecision, AgentStatus, DomainRow, RaceEvent, ServerMessage, SessionRow } from "../lib/types";
+import { agentHealth, initialState, isSessionLive, type LiveState, MAX_EVENTS, reduce } from "./live";
 
 const session = (id: number): SessionRow => ({
   id, session_uid: `uid${id}`, game_id: "f1", track: "monza", session_type: "race", started_at: 1, ended_at: null,
@@ -56,6 +56,29 @@ describe("live reducer", () => {
     expect(isSessionLive(session(1), { ...hb, status: "stopped" }, 101)).toBe(false);
     expect(isSessionLive({ ...session(1), ended_at: 99 }, hb, 101)).toBe(false);
     expect(isSessionLive(null, hb, 101)).toBe(false);
+  });
+
+  it("keeps the agent's status and decisions, and drops decisions with the session", () => {
+    const decision = (id: number): AgentDecision => ({
+      id, session_id: 1, event_id: id, event_type: "yellow_flag", lap: 1, created_at: 5, action: "drop", reason: "duplicate",
+    });
+    const status = { running: true, updated_at: 100 } as AgentStatus;
+    let state = apply(initialState, { ...hello, decisions: [decision(1)] } as ServerMessage,
+      { t: "decision", decision: decision(2) }, { t: "decision", decision: decision(2) },
+      { t: "agent_status", status });
+    expect(state.decisions.map((d) => d.id)).toEqual([1, 2]);
+    expect(state.agentStatus).toBe(status);
+    state = apply(state, { t: "session", session: session(2) });
+    expect(state.decisions).toEqual([]);
+    expect(state.agentStatus).toBe(status); // the engineer outlives a session
+  });
+
+  it("counts the engineer as running only while it reports in", () => {
+    const status = { running: true, updated_at: 100 } as AgentStatus;
+    expect(agentHealth(status, 101)).toBe("running");
+    expect(agentHealth(status, 103)).toBe("unresponsive");
+    expect(agentHealth({ ...status, running: false }, 101)).toBe("stopped");
+    expect(agentHealth(null, 101)).toBe("stopped");
   });
 
   it("tracks processes, logs and the database profile", () => {

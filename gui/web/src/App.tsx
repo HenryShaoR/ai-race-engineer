@@ -6,6 +6,7 @@ import type { Status } from "./lib/types";
 import { connectLive } from "./lib/ws";
 import { Config } from "./pages/Config";
 import { Dashboard } from "./pages/Dashboard";
+import { Engineer } from "./pages/Engineer";
 import { Processes } from "./pages/Processes";
 import { SessionDetail } from "./pages/SessionDetail";
 import { Sessions } from "./pages/Sessions";
@@ -36,6 +37,7 @@ function TopBar({ isHost }: { isHost: boolean }) {
       <nav>
         <NavLink to="/" end>Live</NavLink>
         <NavLink to="/processes"><ProcDot name="sampler" /><ProcDot name="agent" /> Processes</NavLink>
+        <NavLink to="/engineer">Engineer</NavLink>
         <NavLink to="/sessions">Sessions</NavLink>
         {isHost ? <NavLink to="/config">Config</NavLink> : null}
       </nav>
@@ -65,6 +67,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/processes" element={<Processes />} />
+          <Route path="/engineer" element={<Engineer />} />
           <Route path="/sessions" element={<Sessions />} />
           <Route path="/sessions/:sid" element={<SessionDetail isHost={isHost === true} />} />
           <Route path="/config" element={isHost === null ? null : isHost ? <Config /> : <HostOnly />} />

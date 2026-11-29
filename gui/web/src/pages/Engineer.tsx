@@ -1,0 +1,251 @@
+// The engineer view: what the running engineer is doing, what it decided about each event, and
+// tools to talk to it (typed messages, test callouts, stopping its speech).
+
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { TurnView } from "../components/SessionRadio";
+import { Badge, Card, Empty, Stat } from "../components/ui";
+import { api, ApiError } from "../lib/api";
+import { clock, DASH, label, num } from "../lib/format";
+import type { AgentCommand, AgentDecision, AgentStatus } from "../lib/types";
+import { useNow } from "../lib/useNow";
+import { type AgentHealth, agentHealth, useLive } from "../stores/live";
+
+const HEALTH: Record<AgentHealth, { tone: "good" | "bad" | "idle"; text: string }> = {
+  running: { tone: "good", text: "running" },
+  unresponsive: { tone: "bad", text: "not responding" },
+  stopped: { tone: "idle", text: "stopped" },
+};
+
+const ACTION_TEXT: Record<AgentDecision["action"], string> = {
+  speak_fixed: "callout", inject_and_respond: "spoke", inject_silent: "noted silently", drop: "dropped",
+};
+
+type ActionFilter = "all" | "spoken" | "silent" | "dropped";
+const FILTERS: Record<ActionFilter, (d: AgentDecision) => boolean> = {
+  all: () => true,
+  spoken: (d) => d.action === "speak_fixed" || d.action === "inject_and_respond",
+  silent: (d) => d.action === "inject_silent",
+  dropped: (d) => d.action === "drop",
+};
+
+const POLL_MS = 500;
+const POLL_FOR_MS = 60_000;
+
+/** Queue a command for the engineer and follow it until it finishes. */
+function useCommand() {
+  const [state, setState] = useState<{ busy: boolean; message: string | null; bad: boolean }>(
+    { busy: false, message: null, bad: false });
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  const send = async (kind: string, payload: Record<string, unknown> = {}): Promise<boolean> => {
+    setState({ busy: true, message: null, bad: false });
+    try {
+      const { id } = await api.post<{ id: number }>("/api/agent/commands", { kind, payload });
+      const until = Date.now() + POLL_FOR_MS;
+      while (alive.current && Date.now() < until) {
+        await new Promise((r) => setTimeout(r, POLL_MS));
+        const cmd = await api.get<AgentCommand>(`/api/agent/commands/${id}`);
+        if (cmd.status === "pending" || cmd.status === "running") continue;
+        const ok = cmd.status === "done";
+        const message = ok ? null : cmd.status === "expired" ? "The engineer did not pick it up in time" : cmd.result?.error ?? "Failed";
+        if (alive.current) setState({ busy: false, message, bad: !ok });
+        return ok;
+      }
+      if (alive.current) setState({ busy: false, message: "Still waiting for the engineer", bad: true });
+    } catch (err) {
+      if (alive.current) setState({ busy: false, message: err instanceof ApiError ? err.message : String(err), bad: true });
+    }
+    return false;
+  };
+  return { ...state, send };
+}
+
+function StatusCard({ status, health }: { status: AgentStatus | null; health: AgentHealth }) {
+  const h = HEALTH[health];
+  const speaking = status?.speaking;
+  return (
+    <Card title="Engineer" extra={<Badge tone={h.tone}>{h.text}</Badge>}>
+      {status === null ? <Empty>The engineer has not run against this database yet.</Empty> : (
+        <div className="stats">
+          <Stat label="Voice" value={label(status.backend.replace(/Backend$/, ""))} />
+          <Stat label="Model" value={status.model ?? status.provider ?? DASH} />
+          <Stat label="Game" value={status.game_id ?? DASH} />
+          <Stat label="Speaking" value={health !== "running" ? DASH : speaking
+            ? `${label(speaking.kind)}${speaking.event_type ? ` · ${label(speaking.event_type)}` : ""}` : "no"} />
+          <Stat label="Queued" value={health === "running" ? status.queued : DASH} />
+          <Stat label="Turns" value={status.turns} />
+        </div>
+      )}
+    </Card>
+  );
+}
+
+const METER_FLOOR_DB = -80;
+const pct = (dbfs: number) => `${Math.max(0, Math.min(100, ((dbfs - METER_FLOOR_DB) / -METER_FLOOR_DB) * 100))}%`;
+
+export function MicMeter({ ptt }: { ptt: NonNullable<AgentStatus["ptt"]> }) {
+  const level = ptt.level_dbfs ?? METER_FLOOR_DB;
+  return (
+    <div>
+      <div className="meter" role="meter" aria-valuemin={METER_FLOOR_DB} aria-valuemax={0} aria-valuenow={level}
+           aria-label="Microphone level">
+        <div className={`meter-fill${ptt.recording ? " live" : ""}`} style={{ width: pct(level) }} />
+        <div className="meter-mark" style={{ left: pct(ptt.min_rms_dbfs) }} title={`Quietest speech that counts (${ptt.min_rms_dbfs} dBFS)`} />
+        <div className="meter-mark gate" style={{ left: pct(ptt.max_gate_dbfs) }} title={`Speech threshold cap (${ptt.max_gate_dbfs} dBFS)`} />
+        {ptt.ambient_dbfs !== null
+          ? <div className="meter-mark ambient" style={{ left: pct(ptt.ambient_dbfs) }} title={`Background noise (${num(ptt.ambient_dbfs, 1)} dBFS)`} />
+          : null}
+      </div>
+      <p className="muted meter-caption">
+        {num(ptt.level_dbfs, 1, " dBFS")} · background {num(ptt.ambient_dbfs, 1, " dBFS")} · the marks are the speech
+        threshold ({ptt.min_rms_dbfs} to {ptt.max_gate_dbfs} dBFS)
+      </p>
+    </div>
+  );
+}
+
+function MicCard({ status, health }: { status: AgentStatus | null; health: AgentHealth }) {
+  const ptt = status?.ptt;
+  const badge = ptt && health === "running"
+    ? <Badge tone={ptt.recording ? "good" : "idle"}>{ptt.source === "none" ? "always on" : ptt.recording ? "listening" : "push to talk"}</Badge>
+    : undefined;
+  return (
+    <Card title="Microphone" extra={badge}>
+      {health !== "running" ? <Empty>Start the engineer to see the microphone level.</Empty>
+        : !ptt ? <Empty>The engineer runs without a microphone.</Empty>
+        : <MicMeter ptt={ptt} />}
+    </Card>
+  );
+}
+
+function PolicyCard({ status }: { status: AgentStatus | null }) {
+  const p = status?.policy;
+  return (
+    <Card title="Event filter">
+      {!p ? <Empty>No events yet.</Empty> : (
+        <div className="stats">
+          <Stat label="Events" value={p.decisions} />
+          <Stat label="Expired" value={p.dropped_expired} />
+          <Stat label="Duplicates" value={p.dropped_duplicate} />
+          <Stat label="Throttled" value={p.dropped_throttled} />
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function ChatCard({ live }: { live: boolean }) {
+  const turns = useLive((s) => s.turns);
+  const recent = turns.slice(-8);
+  const [text, setText] = useState("");
+  const chat = useCommand();
+  const stop = useCommand();
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const message = text.trim();
+    if (!message) return;
+    setText("");
+    if (!(await chat.send("text_message", { text: message }))) setText(message);
+  };
+
+  return (
+    <Card title="Talk to the engineer"
+          extra={<button type="button" disabled={!live || stop.busy} onClick={() => void stop.send("cancel_speech")}>Stop speaking</button>}>
+      {recent.length ? <div className="chat-log">{recent.map((t) => <TurnView key={t.id} turn={t} />)}</div>
+        : <Empty>Nothing said this session yet.</Empty>}
+      <form className="chat-input" onSubmit={submit}>
+        <input type="text" value={text} maxLength={500} disabled={!live} aria-label="Message to the engineer"
+               placeholder={live ? "Type a message; the engineer answers on the radio" : "Start the engineer to send a message"}
+               onChange={(e) => setText(e.target.value)} />
+        <button type="submit" disabled={!live || chat.busy || !text.trim()}>{chat.busy ? "Waiting…" : "Send"}</button>
+      </form>
+      {chat.message ? <p className="error">{chat.message}</p> : null}
+      {stop.message ? <p className="error">{stop.message}</p> : null}
+    </Card>
+  );
+}
+
+function CalloutCard({ status, live }: { status: AgentStatus | null; live: boolean }) {
+  const cmd = useCommand();
+  const [last, setLast] = useState<string | null>(null);
+  const types = status?.callout_types ?? [];
+  return (
+    <Card title="Test callouts">
+      {!types.length ? <Empty>Start the engineer to list its callouts.</Empty> : (
+        <div className="callout-grid">
+          {types.map((t) => (
+            <button key={t} type="button" disabled={!live || cmd.busy}
+                    onClick={() => { setLast(t); void cmd.send("test_callout", { event_type: t }); }}>
+              {label(t)}
+            </button>
+          ))}
+        </div>
+      )}
+      {cmd.message ? <p className="error">{last ? `${label(last)}: ` : ""}{cmd.message}</p> : null}
+    </Card>
+  );
+}
+
+function DecisionsCard({ decisions }: { decisions: AgentDecision[] }) {
+  const [filter, setFilter] = useState<ActionFilter>("all");
+  const [type, setType] = useState("");
+  const shown = useMemo(() => decisions
+    .filter(FILTERS[filter])
+    .filter((d) => !type || d.event_type === type)
+    .slice().reverse(), [decisions, filter, type]);
+  const types = useMemo(() => [...new Set(decisions.map((d) => d.event_type))].sort(), [decisions]);
+  return (
+    <Card title="Event decisions" extra={
+      <span className="filters">
+        <select value={filter} onChange={(e) => setFilter(e.target.value as ActionFilter)} aria-label="Action">
+          {Object.keys(FILTERS).map((f) => <option key={f} value={f}>{label(f)}</option>)}
+        </select>
+        <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Event type">
+          <option value="">All events</option>
+          {types.map((t) => <option key={t} value={t}>{label(t)}</option>)}
+        </select>
+      </span>
+    }>
+      {!shown.length ? <Empty>No events this session{filter !== "all" || type ? " match the filter" : ""}.</Empty> : (
+        <table className="table compact">
+          <thead><tr><th>Time</th><th>Lap</th><th>Event</th><th>Action</th><th>Why</th></tr></thead>
+          <tbody>
+            {shown.map((d) => (
+              <tr key={d.id} className={`decision ${d.action}`}>
+                <td>{clock(d.created_at)}</td>
+                <td>{d.lap ?? DASH}</td>
+                <td>{label(d.event_type)}</td>
+                <td>{ACTION_TEXT[d.action] ?? d.action}</td>
+                <td>{label(d.reason)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
+  );
+}
+
+export function Engineer() {
+  const status = useLive((s) => s.agentStatus);
+  const decisions = useLive((s) => s.decisions);
+  const now = useNow(1000);
+  const health = agentHealth(status, now);
+  const live = health === "running";
+  return (
+    <div className="page">
+      <div className="grid">
+        <StatusCard status={status} health={health} />
+        <MicCard status={status} health={health} />
+        <PolicyCard status={status} />
+      </div>
+      <div className="grid two">
+        <ChatCard live={live} />
+        <CalloutCard status={status} live={live} />
+      </div>
+      <DecisionsCard decisions={decisions} />
+    </div>
+  );
+}

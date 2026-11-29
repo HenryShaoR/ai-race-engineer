@@ -10,6 +10,7 @@ import { api, useApi } from "../lib/api";
 import { clock, DASH, dateTime, label, lapTime, num } from "../lib/format";
 import { useGameNames } from "../lib/games";
 import { lapSectors, liveSectors } from "../lib/sectors";
+import { useNow } from "../lib/useNow";
 import type { FlagType, Lap, PitEstimate, SessionSummary, TyreCorner } from "../lib/types";
 import { isSessionLive, useLive } from "../stores/live";
 import { HISTORY_S, speedRpm } from "../stores/telemetry";
@@ -24,14 +25,6 @@ const FLAG_TONE: Partial<Record<FlagType, "good" | "warn" | "bad" | "info">> = {
   black: "bad", orange: "bad", penalty: "warn", chequered: "info", white: "info",
 };
 
-function useNow(intervalMs = 1000): number {
-  const [now, setNow] = useState(() => Date.now() / 1000);
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now() / 1000), intervalMs);
-    return () => clearInterval(id);
-  }, [intervalMs]);
-  return now;
-}
 
 function useIsLive(): boolean {
   const session = useLive((s) => s.session);

@@ -4,7 +4,7 @@ import { useLive } from "../stores/live";
 import { wsUrl } from "./api";
 import type { ServerMessage } from "./types";
 
-const TOPICS = ["state", "events", "turns", "proc", "log:sampler", "log:agent"];
+const TOPICS = ["state", "events", "turns", "proc", "agent", "log:sampler", "log:agent"];
 
 export function connectLive(): () => void {
   let socket: WebSocket | null = null;

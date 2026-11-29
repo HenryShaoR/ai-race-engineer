@@ -235,3 +235,18 @@ select option.fastest { color: var(--series-4); font-weight: 600; }
 .sectors th { color: var(--muted); font-weight: 500; font-size: 12px; text-align: left; padding: 3px 6px 3px 0; }
 .sectors td { font-size: 15px; font-weight: 600; padding: 3px 6px; }
 .sectors td.running { color: var(--accent); }
+.error { color: var(--bad); margin: 6px 0 0; font-size: 13px; }
+.filters { display: flex; gap: 8px; }
+.meter { position: relative; height: 14px; border-radius: 7px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; }
+.meter-fill { height: 100%; background: var(--muted); transition: width 0.2s linear; }
+.meter-fill.live { background: var(--good); }
+.meter-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--warn); }
+.meter-mark.gate { background: var(--bad); }
+.meter-mark.ambient { background: var(--accent); opacity: 0.7; }
+.meter-caption { font-size: 12px; margin: 6px 0 0; }
+.chat-log { max-height: 320px; overflow-y: auto; }
+.chat-input { display: flex; gap: 8px; margin-top: 10px; }
+.chat-input input { flex: 1; min-width: 0; }
+.callout-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.table tr.decision.drop td { color: var(--muted); }
+.table tr.decision.speak_fixed td:nth-child(4), .table tr.decision.inject_and_respond td:nth-child(4) { color: var(--good); font-weight: 600; }
