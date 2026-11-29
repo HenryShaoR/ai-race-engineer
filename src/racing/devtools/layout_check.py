@@ -29,13 +29,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from racing.sampler.buffers.shm import ShmBlockSpec
+from racing.sampler.game_spec import ShmGameSpec
+from racing.sampler.games.rf2.lmu import LMU_PLUGIN_SPEC
+from racing.sampler.registry import default_registry
+
 logger = logging.getLogger("racing.devtools.layout_check")
 
 DEFAULT_OUT_DIR = Path("data") / "layouts"
 
+# The plugin's other blocks: no decoder reads them (the telemetry and scoring blocks come from
+# the specs), but the probe still looks at them.
 RF2_PLUGIN_BLOCKS = [
-    "$rFactor2SMMP_Telemetry$",
-    "$rFactor2SMMP_Scoring$",
     "$rFactor2SMMP_Rules$",
     "$rFactor2SMMP_MultiRules$",
     "$rFactor2SMMP_ForceFeedback$",
@@ -65,15 +70,22 @@ FORCE_FEEDBACK_BLOCK = "$rFactor2SMMP_ForceFeedback$"  # no version header
 # The plugin maps rF2MappedBufferVersionBlock {mVersionUpdateBegin, mVersionUpdateEnd} and then
 # the buffer struct (MappedBuffer.h), so struct offsets start 8 bytes into the mapping.
 RF2_VERSION_BLOCK_SIZE = 8
-RF2_ROOT_OFFSETS = {b: RF2_VERSION_BLOCK_SIZE for b in RF2_PLUGIN_BLOCKS if b != FORCE_FEEDBACK_BLOCK}
+RF2_VERSIONED_BLOCKS = tuple(b for b in RF2_PLUGIN_ROOTS if b != FORCE_FEEDBACK_BLOCK)
+RF2_ROOT_OFFSETS = {b: RF2_VERSION_BLOCK_SIZE for b in RF2_VERSIONED_BLOCKS}
 
 
 @dataclass(frozen=True)
 class GamePreset:
+    """What to look for per game. The shared-memory blocks and their setup hints come from the
+    game's specs (what the decoder reads); ``extra_mappings`` adds blocks kept for research."""
+
     game_id: str
     install_dirs: tuple[str, ...]
     header_globs: tuple[str, ...]
-    mappings: tuple[str, ...]
+    # Mappings no decoder reads, probed after the specs' blocks.
+    extra_mappings: tuple[str, ...] = ()
+    # Specs besides the registry's whose blocks are probed too (LMU's rF2 plugin source).
+    extra_specs: tuple[ShmGameSpec, ...] = ()
     roots: dict[str, str] = field(default_factory=dict)
     # Bytes in front of the root struct in the mapping (rF2 plugin: 8-byte version block).
     root_offsets: dict[str, int] = field(default_factory=dict)
@@ -85,7 +97,24 @@ class GamePreset:
     watch: dict[str, tuple[str, ...]] = field(default_factory=dict)
     # Field logged alongside each change for context (session clock).
     watch_clock: dict[str, str] = field(default_factory=dict)
-    setup_hint: str = ""
+
+    @property
+    def spec_blocks(self) -> tuple[ShmBlockSpec, ...]:
+        """The blocks the game's decoder reads, from every source it accepts."""
+        spec = default_registry().get(self.game_id)
+        if not isinstance(spec, ShmGameSpec):
+            raise TypeError(f"{self.game_id} is not a shared-memory game")
+        return tuple(b for s in (spec, *self.extra_specs) for b in s.block_specs().values())
+
+    @property
+    def mappings(self) -> tuple[str, ...]:
+        """The specs' blocks first, then the research-only extras, each once."""
+        return tuple(dict.fromkeys((*(b.name for b in self.spec_blocks), *self.extra_mappings)))
+
+    @property
+    def setup_hint(self) -> str:
+        """How to make the blocks appear: the specs' missing-block hints, each once."""
+        return "; ".join(dict.fromkeys(b.missing_hint for b in self.spec_blocks if b.missing_hint))
 
 
 PRESETS: dict[str, GamePreset] = {
@@ -93,12 +122,13 @@ PRESETS: dict[str, GamePreset] = {
         game_id="lmu",
         install_dirs=("Le Mans Ultimate",),
         header_globs=("Support/SharedMemoryInterface/**/*.h", "Support/SharedMemoryInterface/**/*.hpp"),
-        mappings=("LMU_Data", "LMUSharedMem", *RF2_PLUGIN_BLOCKS),
+        extra_mappings=("LMUSharedMem", *RF2_PLUGIN_BLOCKS),
+        extra_specs=(LMU_PLUGIN_SPEC,),
         roots={"LMU_Data": "SharedMemoryLayout", **RF2_PLUGIN_ROOTS},
         root_offsets=dict(RF2_ROOT_OFFSETS),
         lock_mappings=("LMU_SharedMemoryLockData",),
         lock_events=("LMU_SharedMemoryLockEvent",),
-        version_header_mappings=tuple(b for b in RF2_PLUGIN_BLOCKS if b != FORCE_FEEDBACK_BLOCK),
+        version_header_mappings=RF2_VERSIONED_BLOCKS,
         watch={"LMU_Data": (
             *(f"data.scoring.scoringInfo.{n}" for n in _SCORING_INFO_WATCH),
             "data.telemetry.playerVehicleIdx",
@@ -107,31 +137,25 @@ PRESETS: dict[str, GamePreset] = {
             "data.telemetry.telemInfo[*].mTrackLimitsSteps",
         )},
         watch_clock={"LMU_Data": "data.scoring.scoringInfo.mCurrentET"},
-        setup_hint="Settings > Gameplay > Enable Plugins, then restart LMU and get on track",
     ),
     "rf2": GamePreset(
         game_id="rf2",
         install_dirs=("rFactor 2",),
         header_globs=("Support/**/*.h", "Support/**/*.hpp", "Plugins/**/*.h"),
-        mappings=tuple(RF2_PLUGIN_BLOCKS),
+        extra_mappings=tuple(RF2_PLUGIN_BLOCKS),
         roots=dict(RF2_PLUGIN_ROOTS),
         root_offsets=dict(RF2_ROOT_OFFSETS),
-        version_header_mappings=tuple(b for b in RF2_PLUGIN_BLOCKS if b != FORCE_FEEDBACK_BLOCK),
+        version_header_mappings=RF2_VERSIONED_BLOCKS,
         watch={"$rFactor2SMMP_Scoring$": (
             *(f"mScoringInfo.{n}" for n in _SCORING_INFO_WATCH),
             *(f"mVehicles[*].{n}" for n in _VEHICLE_WATCH),
         )},
         watch_clock={"$rFactor2SMMP_Scoring$": "mScoringInfo.mCurrentET"},
-        setup_hint=(
-            "Install rFactor2SharedMemoryMapPlugin64.dll into 'rFactor 2/Bin64/Plugins' and set "
-            "\"Enabled\": 1 for it in UserData/player/CustomPluginVariables.JSON"
-        ),
     ),
     "ams2": GamePreset(
         game_id="ams2",
         install_dirs=("Automobilista 2", "Automobilista 2 Demo"),
         header_globs=("Support/SharedMemory/**/*.h", "Support/SharedMemory/**/*.hpp"),
-        mappings=("$pcars2$",),
         roots={"$pcars2$": "SharedMemory"},
         watch={"$pcars2$": (
             "mVersion", "mGameState", "mSessionState", "mRaceState", "mViewedParticipantIndex",
@@ -142,7 +166,6 @@ PRESETS: dict[str, GamePreset] = {
             "mLapsInvalidated[*]",
         )},
         watch_clock={"$pcars2$": "mEventTimeRemaining"},
-        setup_hint="Options > System > Shared Memory = 'Project CARS 2', Apply, then get on track",
     ),
 }
 
