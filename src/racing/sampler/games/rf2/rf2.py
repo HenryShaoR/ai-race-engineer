@@ -238,6 +238,14 @@ def _wear_pct(wheel: Any) -> float | None:
     return round((1.0 - w) * 100.0, 2) if 0.0 < w <= 1.0 else None
 
 
+DENT_SEVERITY_MAX = 2
+
+
+def _dent_pct(tel: Any) -> float:
+    """The worst body dent as percent; coarse, as the game only reports 0, 1 or 2 (0, 50, 100)."""
+    return max(tel.mDentSeverity) / DENT_SEVERITY_MAX * 100.0
+
+
 def _session_time_left(info: Any) -> float | None:
     end, now = float(info.mEndET), float(info.mCurrentET)
     return round(end - now, 1) if end > 0.0 and end >= now else None
@@ -473,6 +481,12 @@ class Rf2FamilySpec(ShmGameSpec):
                 TELEMETRY, telem_x(lambda t: bool(t.mSpeedLimiter) if t.mSpeedLimiterAvailable else None)
             ),
             "own_car.brake_bias_pct": FieldSpec(TELEMETRY, telem_x(_brake_bias), min_val=1.0, max_val=99.0),
+            # damage
+            "own_car.aero_damage_pct": FieldSpec(TELEMETRY, telem_x(_dent_pct), min_val=0.0, max_val=100.0),
+            "own_car.part_detached": FieldSpec(
+                TELEMETRY, telem_x(lambda t: bool(t.mDetached) or any(w.mDetached for w in t.mWheels))
+            ),
+            "own_car.engine_overheating": FieldSpec(TELEMETRY, telem_x(lambda t: bool(t.mOverheating))),
             # fuel (litres -> kg)
             "fuel.fuel_in_tank_kg": FieldSpec(
                 TELEMETRY, telem_x(lambda t: litres_to_kg(t.mFuel)), min_val=0.0, max_val=300.0

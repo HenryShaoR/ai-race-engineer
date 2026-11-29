@@ -75,7 +75,8 @@ Rf2VehicleTelemetry = sparse_struct("Rf2VehicleTelemetry", 1888, [
     ("mFuel", 524, f64),  # litres
     ("mEngineMaxRPM", 532, f64),
     ("mOverheating", 541, boolean),
-    ("mDetached", 542, boolean),
+    ("mDetached", 542, boolean),  # any part of the car
+    ("mDentSeverity", 544, u8 * 8),  # 8 places around the body: 0 none, 1 some, 2 more
     ("mSpeedLimiter", 604, u8),
     ("mFrontTireCompoundIndex", 606, u8),
     ("mRearTireCompoundIndex", 607, u8),

@@ -245,3 +245,41 @@ def test_rf2_replay_through_sampler_and_tools(tmp_path: Path) -> None:
             assert fuel.available and fuel.data["fuel_in_tank_kg"] > 0
     finally:
         conn.close()
+
+
+# ------------------------------------------------------------------------------ damage
+
+
+def _dented(**kw: object) -> object:
+    return tel(0, mDentSeverity=[0, 1, 0, 0, 2, 0, 0, 0], **kw)
+
+
+def test_rf2_damage_from_dents_detached_parts_and_overheating() -> None:
+    own = decode_rf2(info(), [car(0, 1, mIsPlayer=True)], [_dented(mOverheating=True)]).own_car
+    assert (own.aero_damage_pct, own.part_detached, own.engine_overheating) == (100.0, False, True)
+    some = decode_rf2(info(), [car(0, 1, mIsPlayer=True)], [tel(0, mDentSeverity=[1] * 8, mDetached=True)]).own_car
+    assert (some.aero_damage_pct, some.part_detached, some.engine_overheating) == (50.0, True, False)
+
+
+def test_rf2_a_lost_wheel_is_a_detached_part() -> None:
+    t = tel(0)
+    t.mWheels[2].mDetached = True
+    assert decode_rf2(info(), [car(0, 1, mIsPlayer=True)], [t]).own_car.part_detached is True
+
+
+def test_rf2_engine_and_suspension_damage_are_unavailable() -> None:
+    caps = RF2_SPEC.build_decoder().capabilities()
+    assert caps["own_car.aero_damage_pct"] == Provenance.NATIVE
+    assert caps["own_car.engine_damage_pct"] == caps["own_car.suspension_damage_pct"] == Provenance.UNAVAILABLE
+
+
+@pytest.mark.parametrize("spec", [LMU_SPEC, LMU_PLUGIN_SPEC], ids=["builtin", "rf2_plugin"])
+def test_lmu_damage_from_either_source(spec: LmuSpec) -> None:
+    vehicles, telems = [car(0, 1, mIsPlayer=True)], [_dented(mDetached=True)]
+    if spec.source == "builtin":
+        data = lmu_block(info(), vehicles, telems, player_idx=0)
+        raw = RawSnapshot(timestamp_s=1.0, slots={"data": RawSlot("data", data, 1.0, 1)})
+    else:
+        raw = rf2_snapshot(*rf2_blocks(info(), vehicles, telems), 1.0, 1)
+    own = spec.build_decoder().decode(raw).own_car
+    assert (own.aero_damage_pct, own.part_detached) == (100.0, True)
