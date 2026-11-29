@@ -1,9 +1,9 @@
 // Past sessions in the current database (live race history, or the replay database).
 
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Card, Empty } from "../components/ui";
+import { SessionTable } from "../components/SessionTable";
+import { Card, Empty } from "../components/ui";
 import { api } from "../lib/api";
-import { dateTime, duration, label, lapTime } from "../lib/format";
 import type { SessionSummary, Status } from "../lib/types";
 import { useLive } from "../stores/live";
 
@@ -45,26 +45,7 @@ export function Sessions() {
       )}>
         {error ? <p className="bad-text">{error}</p> : null}
         {items.length === 0 ? <Empty>No sessions in this database yet.</Empty> : (
-          <table className="table">
-            <thead>
-              <tr><th>Started</th><th>Game</th><th>Track</th><th>Type</th><th>Length</th><th>Laps</th><th>Best lap</th><th>Events</th><th>Radio</th></tr>
-            </thead>
-            <tbody>
-              {items.map((s) => (
-                <tr key={s.id}>
-                  <td>{dateTime(s.started_at)} {s.id === activeId && !s.ended_at ? <Badge tone="good">live</Badge> : null}</td>
-                  <td>{s.game_id}</td>
-                  <td>{s.track ?? "–"}</td>
-                  <td>{label(s.session_type)}</td>
-                  <td>{duration(s.ended_at ? s.ended_at - s.started_at : null)}</td>
-                  <td>{s.lap_count}</td>
-                  <td>{lapTime(s.best_lap_ms)}</td>
-                  <td>{s.event_count}</td>
-                  <td>{s.turn_count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <SessionTable items={items} liveId={items.find((s) => s.id === activeId && !s.ended_at)?.id} />
         )}
         {total > PAGE ? (
           <div className="pager">
