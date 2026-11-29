@@ -104,17 +104,27 @@ class BroadcastOverride(FrameOverride[Any]):
     def __init__(self) -> None:
         self.standings = StandingsTracker()
         self.session_key: tuple[int, int] | None = None
+        self.session_uid: str | None = None
 
     def triggered_by(self, changed: set[str]) -> bool:
         return "graphics" in changed or any(ch.startswith("udp.") for ch in changed)
 
-    def _follow_session(self, realtime: RealtimeUpdate) -> None:
-        """Reset gaps and validity when the broadcast's session changes."""
-        key = (realtime.session_index, realtime.session_type)
-        if key != self.session_key:
-            if self.session_key is not None:
-                logger.info("ACC broadcast session changed %s -> %s; resetting gaps", self.session_key, key)
-            self.session_key = key
+    def _follow_session(self, realtime: RealtimeUpdate | None, uid: str | None) -> None:
+        """Reset gaps and validity on a new session: the broadcast's session changed, or the frame's
+        session uid did (a restart keeps the broadcast's session index; shared memory sees it)."""
+        changed: list[str] = []
+        if realtime is not None:
+            key = (realtime.session_index, realtime.session_type)
+            if key != self.session_key:
+                if self.session_key is not None:
+                    changed.append(f"broadcast session {self.session_key} -> {key}")
+                self.session_key = key
+        if uid is not None and uid != self.session_uid:
+            if self.session_uid is not None:
+                changed.append(f"session uid {self.session_uid} -> {uid}")
+            self.session_uid = uid
+        if changed:
+            logger.info("ACC %s; resetting gaps", ", ".join(changed))
             self.standings.reset()
 
     def _observe_cars(self, raw: RawSnapshot, *, session_over: bool) -> tuple[dict[int, CarSample], float | None]:
@@ -151,8 +161,7 @@ class BroadcastOverride(FrameOverride[Any]):
         st = self.standings
         realtime_slot = raw.slots.get(REALTIME_CHANNEL)
         realtime = _parse(realtime_slot.data, RealtimeUpdate) if realtime_slot else None
-        if realtime is not None:
-            self._follow_session(realtime)
+        self._follow_session(realtime, frame.session.session_uid if frame.session is not None else None)
 
         track_slot = raw.slots.get(TRACK_CHANNEL)
         track = _parse(track_slot.data, TrackData) if track_slot else None

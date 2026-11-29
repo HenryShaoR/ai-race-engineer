@@ -490,6 +490,20 @@ class DecoderTests(unittest.TestCase):
         self.assertEqual(f.own_car.current_lap, 2)
         self.assertFalse(f.own_car.current_lap_invalid)
 
+    def test_restart_resets_validity_even_with_the_same_broadcast_session(self) -> None:
+        # A restart keeps ACC's broadcast session index; shared memory sees it (distance drops),
+        # so the new session's lap 1 must not inherit the old lap 1's cut.
+        dec = decode_acc_broadcast()
+        base = dict(static=acc_static(), physics=acc_physics(packet_id=1), udp__realtime=realtime(session_index=0))
+        f = dec(0.0, graphics=graphics_with_player(packet_id=1, distance=2000.0), **base,
+                **_udp(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.6, current_invalid=True)}))
+        self.assertTrue(f.own_car.current_lap_invalid)
+        first_uid = f.session.session_uid
+        f = dec(1.0, graphics=graphics_with_player(packet_id=2, distance=10.0), udp__realtime=realtime(session_index=0),
+                **_udp(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.01)}))
+        self.assertNotEqual(f.session.session_uid, first_uid)
+        self.assertFalse(f.own_car.current_lap_invalid)
+
     def test_qualifying_gaps_are_best_lap_deltas(self) -> None:
         dec = decode_acc_broadcast()
         f = dec(0.0, static=acc_static(), graphics=graphics_with_player(packet_id=1, session=1),
