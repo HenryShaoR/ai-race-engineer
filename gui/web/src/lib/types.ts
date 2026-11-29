@@ -224,3 +224,37 @@ export type ServerMessage =
   | { t: "turn"; turn: ConversationTurn }
   | { t: "proc"; proc: ProcInfo }
   | { t: "log"; proc: ProcName; lines: LogLine[] };
+
+// Session detail (racing/gui/routes/sessions.py).
+export interface SessionDetail extends SessionSummary {
+  capabilities: Record<string, string>;
+  state: SessionDomain | null;
+}
+
+export interface Lap {
+  lap_number: number;
+  lap_time_ms: number | null;
+  sector1_ms: number | null;
+  sector2_ms: number | null;
+  sector3_ms: number | null;
+  compound: string | null;
+  fuel_start_kg: number | null;
+  fuel_end_kg: number | null;
+  is_valid: boolean;
+  recorded_at: number;
+  position_start: number | null;
+  position_end: number | null;
+}
+
+export interface SampleColumns {
+  recorded_at: number[];
+  game_time_s: (number | null)[];
+  lap: (number | null)[];
+  fields: Record<string, (number | null)[]>;
+  total: number;
+  stride: number;
+}
+
+export type TimelineItem =
+  | ({ kind: "event"; at: number } & RaceEvent)
+  | ({ kind: "turn"; at: number } & ConversationTurn);
