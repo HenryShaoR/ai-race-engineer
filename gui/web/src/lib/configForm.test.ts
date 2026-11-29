@@ -23,6 +23,19 @@ describe("config draft", () => {
     expect(isDirty(emptyDraft)).toBe(false);
   });
 
+  it("setting a section replaces edits inside it, and shows through to its fields", () => {
+    const stt = "voice.turn_based.stt";
+    const provider: LeafNode = { type: "str", nullable: false, default: "gemini" };
+    let draft = setValue(emptyDraft, `${stt}.model`, "tiny");
+    draft = setValue(draft, stt, null);
+    expect(toRequest(draft)).toEqual({ set: { [stt]: null }, unset: [] });
+    draft = setValue(draft, stt, { provider: "local_whisper" });
+    expect(shownValue(draft, {}, `${stt}.provider`, provider)).toBe("local_whisper");
+    expect(shownValue(draft, {}, `${stt}.model`, { type: "str", nullable: true })).toBeNull();
+    draft = setValue(draft, `${stt}.model`, "small");
+    expect(toRequest(draft).set).toEqual({ [stt]: { provider: "local_whisper" }, [`${stt}.model`]: "small" });
+  });
+
   it("knows which keys the file sets", () => {
     expect(setInFile(effective, "sampler.games.f1.udp.port")).toBe(true);
     expect(setInFile(effective, "sampler.games.f1.udp.host")).toBe(false);

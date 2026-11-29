@@ -59,12 +59,14 @@ export interface Draft {
 
 export const emptyDraft: Draft = { edits: {}, unsets: [] };
 
-/** Set a value: it replaces any pending unset of the same key or of a key inside it. */
+const within = (p: string, path: string) => p === path || p.startsWith(`${path}.`);
+
+/** Set a value. It replaces pending edits and unsets of the key and of keys inside it (setting a
+ *  section to null or {} means exactly that section, not one merged with older edits below it). */
 export function setValue(draft: Draft, path: string, value: unknown): Draft {
-  return {
-    edits: { ...draft.edits, [path]: value },
-    unsets: draft.unsets.filter((p) => p !== path && !p.startsWith(`${path}.`)),
-  };
+  const edits = Object.fromEntries(Object.entries(draft.edits).filter(([p]) => !within(p, path) || p === path));
+  edits[path] = value;
+  return { edits, unsets: draft.unsets.filter((p) => !within(p, path)) };
 }
 
 /** Back to the default: drop pending edits at or below `path` and remove it from the file. */
@@ -86,6 +88,15 @@ export function toRequest(draft: Draft): { set: Record<string, unknown>; unset: 
 /** What a field shows: a pending edit, else the default if it is being unset, else the current value. */
 export function shownValue(draft: Draft, effective: unknown, path: string, node: SchemaNode): unknown {
   if (path in draft.edits) return draft.edits[path];
+  // A pending edit of an enclosing section (e.g. a pipeline stage switched on as {provider: ...}).
+  const parts = path.split(".");
+  for (let i = parts.length - 1; i > 0; i--) {
+    const ancestor = parts.slice(0, i).join(".");
+    if (ancestor in draft.edits) {
+      const inner = getPath(draft.edits[ancestor], parts.slice(i).join("."));
+      return inner === undefined ? (isSection(node) ? null : node.default ?? null) : inner;
+    }
+  }
   if (draft.unsets.some((p) => p === path || path.startsWith(`${p}.`))) {
     return isSection(node) ? (node.default_null ? null : {}) : node.default ?? null;
   }
