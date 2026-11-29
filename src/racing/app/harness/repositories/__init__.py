@@ -11,6 +11,7 @@ from racing.app.harness.repositories.base import (
     SubscriptionRecord,
     SubscriptionRepository,
 )
+from racing.app.harness.repositories.history import SqliteHistoryRepository
 from racing.app.harness.repositories.sqlite import (
     SqliteConversationRepository,
     SqliteRaceRepository,
@@ -26,6 +27,7 @@ __all__ = [
     "SampleRecord",
     "SessionRecord",
     "SqliteConversationRepository",
+    "SqliteHistoryRepository",
     "SqliteRaceRepository",
     "SqliteSubscriptionRepository",
     "SubscriptionRecord",

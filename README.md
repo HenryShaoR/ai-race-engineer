@@ -123,6 +123,17 @@ python -m racing.cli.harness agent --fake --duration 5
 python -m racing.cli.harness --replay data/capture.rec agent --fake --duration 2
 ```
 
+### 7. Web GUI
+
+`racing-gui` serves a local web page that starts and stops the sampler and the agent, shows live telemetry, events and radio, and lists past sessions. Build the frontend once (Node 20+), then start it:
+
+```powershell
+cd gui/web; npm ci; npm run build; cd ../..
+python -m racing.gui.main            # opens http://127.0.0.1:8765
+```
+
+On the Processes page pick **Live game** or **Replay a recording** (any `.rec` in `gui.recordings_dir`), then start the engineer. A replay runs with `--wall-clock` into `gui.replay_db_path`, so it stays out of your race history. To work on the frontend, run `python -m racing.gui.main --dev --no-browser` and `npm run dev` in `gui/web`, then open http://localhost:5173. To use a tablet or second PC, set `gui.host: 0.0.0.0` and `gui.allow_remote: true`, then open the URL with the access token that the GUI prints at startup.
+
 ## Configuration
 
 Copy [`config.example.yaml`](config.example.yaml) to `config.yaml`. All CLIs (`racing.sampler.main`, `racing.cli.harness`, `racing.app.agent.audio.cli`) always read and update the centralised `config.yaml` at the repository root (falling back to built-in defaults if `config.yaml` is absent). All settings (`db.*`, `sampler.*`, `voice.*`, `log_level`) come from `config.yaml` or built-in defaults with no CLI or environment variable overrides. See [`config.example.yaml`](config.example.yaml) for the full schema and all valid options:

@@ -1,0 +1,57 @@
+"""Resolved GUI settings: config.yaml's ``gui`` and ``db`` sections plus command-line overrides."""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from racing.common.config import AppConfig
+
+STATIC_DIR = Path(__file__).with_name("static")
+
+
+@dataclass
+class GuiSettings:
+    workdir: Path
+    live_db: Path
+    replay_db: Path
+    recordings_dir: Path
+    busy_timeout_ms: int = 5000
+    host: str = "127.0.0.1"
+    port: int = 8765
+    # When set, every API call and the WebSocket must carry it (required to listen beyond localhost).
+    token: str | None = None
+    static_dir: Path = STATIC_DIR
+    python_exe: str = sys.executable
+    # Also accept the Vite dev server's origin (npm run dev on port 5173).
+    dev: bool = False
+    # Set when config.yaml failed to load; the GUI then runs on defaults and shows the error.
+    config_error: str | None = None
+    extra_origins: tuple[str, ...] = field(default_factory=tuple)
+
+    @classmethod
+    def from_config(cls, cfg: AppConfig, workdir: Path, **overrides: object) -> GuiSettings:
+        def resolve(path: Path) -> Path:
+            return path if path.is_absolute() else workdir / path
+
+        settings = cls(
+            workdir=workdir,
+            live_db=resolve(cfg.db.path),
+            replay_db=resolve(cfg.gui.replay_db_path),
+            recordings_dir=resolve(cfg.gui.recordings_dir),
+            busy_timeout_ms=cfg.db.busy_timeout_ms,
+            host=cfg.gui.host,
+            port=cfg.gui.port,
+        )
+        for key, value in overrides.items():
+            if value is not None:
+                setattr(settings, key, value)
+        return settings
+
+    def db_path(self, profile: str) -> Path:
+        if profile == "live":
+            return self.live_db
+        if profile == "replay":
+            return self.replay_db
+        raise ValueError(f"Unknown database profile '{profile}'; expected live or replay")

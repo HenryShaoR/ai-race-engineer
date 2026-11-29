@@ -36,6 +36,7 @@ local-voice = [
 racing-sampler = "racing.sampler.main:main"
 racing-harness = "racing.cli.harness:main"
 racing-ptt = "racing.app.agent.audio.cli:main"
+racing-gui = "racing.gui.main:main"
 racing-record = "racing.devtools.record:main"
 racing-replay = "racing.devtools.replay:main"
 racing-inspect-db = "racing.devtools.inspect_db:main"
@@ -50,6 +51,8 @@ where = ["src"]
 [tool.setuptools.package-data]
 "racing.common" = ["schema.sql", "migrations/*.sql"]
 "racing.sampler.games.ac" = ["*.yaml"]
+# The built web frontend (npm --prefix gui/web run build); not in git.
+"racing.gui" = ["static/*", "static/assets/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]
@@ -58,6 +61,7 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 120
 src = ["src", "."]
+extend-exclude = ["gui/web"]
 
 [tool.ruff.lint]
 # C901/PLR0915 keep god functions out of src/. The functions that predate the limits carry a
