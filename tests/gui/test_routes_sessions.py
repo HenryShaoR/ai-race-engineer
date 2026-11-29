@@ -1,0 +1,52 @@
+"""Session detail routes: laps, samples, radio, timeline and delete."""
+
+from __future__ import annotations
+
+import time
+
+from aiohttp.test_utils import TestClient
+
+from racing.common.db import connect_db
+from tests.gui.test_routes import _run
+
+
+def test_session_detail_routes(settings) -> None:
+    async def scenario(client: TestClient) -> None:
+        sid = (await (await client.get("/api/sessions")).json())["items"][0]["id"]
+        detail = await (await client.get(f"/api/sessions/{sid}")).json()
+        assert detail["id"] == sid and "capabilities" in detail
+        laps = (await (await client.get(f"/api/sessions/{sid}/laps")).json())["items"]
+        assert len(laps) >= 3
+        samples = await (await client.get(f"/api/sessions/{sid}/samples?fields=own_car.speed_kph&max_points=4")).json()
+        assert len(samples["fields"]["own_car.speed_kph"]) == len(samples["recorded_at"]) <= 5
+        assert (await client.get(f"/api/sessions/{sid}/samples?fields=nope")).status == 400
+        assert (await client.get(f"/api/sessions/{sid}/samples")).status == 400
+        timeline = (await (await client.get(f"/api/sessions/{sid}/timeline")).json())["items"]
+        assert timeline and timeline[0]["kind"] == "event"
+        assert (await (await client.get(f"/api/sessions/{sid}/conversation")).json())["items"] == []
+        assert (await client.get("/api/sessions/999")).status == 404
+        assert (await client.get("/api/sessions/999/laps")).status == 404
+        assert (await client.get("/api/sessions/abc")).status == 400
+
+    _run(settings, scenario)
+
+
+def test_delete_refuses_a_session_still_being_recorded(settings) -> None:
+    conn = connect_db(settings.live_db)
+    sid = conn.execute("SELECT MAX(id) FROM sessions").fetchone()[0]
+    conn.execute("UPDATE sessions SET ended_at = NULL WHERE id = ?", (sid,))
+    conn.execute("UPDATE heartbeat SET status = 'running', updated_at = ?", (time.time(),))
+    conn.commit()
+    conn.close()
+
+    async def scenario(client: TestClient) -> None:
+        assert (await client.delete(f"/api/sessions/{sid}")).status == 409
+        conn = connect_db(settings.live_db)
+        conn.execute("UPDATE heartbeat SET status = 'stopped'")
+        conn.commit()
+        conn.close()
+        assert (await client.delete(f"/api/sessions/{sid}")).status == 200
+        assert (await client.get(f"/api/sessions/{sid}")).status == 404
+        assert (await client.delete(f"/api/sessions/{sid}")).status == 404
+
+    _run(settings, scenario)
