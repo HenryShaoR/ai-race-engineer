@@ -19,3 +19,4 @@ config.yml
 # GUI frontend: dependencies and the build output served by racing-gui
 node_modules/
 src/racing/gui/static/
+config.yaml.bak
