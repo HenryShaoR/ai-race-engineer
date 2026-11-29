@@ -63,16 +63,31 @@ AC_SESSION_TYPES: dict[int, SessionType] = {
     6: SessionType.PRACTICE,  # drag
 }
 
-# PROVISIONAL for AC (ACC has its own, calibrated scale in acc.py): carDamage's scale is
-# undocumented. AC recordings show 0 to about 75 after hits, so one unit is taken as one percent
-# until an AC recording with a crash is compared with the damage the game showed. AC only
-# reports damage when the server's damage setting is on.
-CAR_DAMAGE_PCT_PER_UNIT = 1.0
+@dataclass(frozen=True)
+class CarDamageScale:
+    """How a game's physics.carDamage (front, rear, left, right, centre) reads as percent.
+
+    The values have no documented unit or upper bound, so 100 % is the level of a wrecked car
+    seen in a crash recording, and only the first ``zones`` values are compared.
+    """
+
+    destroyed: float  # carDamage of a car wrecked beyond driving
+    zones: int = 5
+
+    def pct(self, car_damage: Any) -> float:
+        return damage_pct(list(car_damage)[: self.zones], 100.0 / self.destroyed)
 
 
 def damage_pct(values: Any, pct_per_unit: float) -> float:
     """The worst of a damage array as percent, capped at 100."""
     return round(min(100.0, max(float(v) for v in values) * pct_per_unit), 1)
+
+
+# AC, from a crash recording (2026-11-29) that broke the front-left suspension and the engine
+# and damaged the front and right body: front 175, right 187. The centre value is the worst
+# zone, so all five are compared. AC only reports damage when the server's damage setting is
+# on; it never reported suspension damage, and it has no engine state.
+AC_CAR_DAMAGE = CarDamageScale(destroyed=180.0)
 
 
 AC_FLAGS: dict[int, FlagType] = {
@@ -302,6 +317,7 @@ class AcSpec(ShmGameSpec):
     structs: Mapping[str, type[ctypes.Structure]] = field(default_factory=lambda: dict(AC_STRUCTS))
     session_types: Mapping[int, SessionType] = field(default_factory=lambda: dict(AC_SESSION_TYPES))
     flags: Mapping[int, FlagType] = field(default_factory=lambda: dict(AC_FLAGS))
+    car_damage: CarDamageScale = AC_CAR_DAMAGE
     # AC only: also read the AiRaceEngineer in-game app's block (channel "cars": other cars).
     app: bool = False
 
@@ -381,7 +397,7 @@ class AcSpec(ShmGameSpec):
             ),
             # damage: carDamage is front, rear, left, right, centre
             "own_car.aero_damage_pct": FieldSpec(
-                "physics", self.p("carDamage", lambda v: damage_pct(v, CAR_DAMAGE_PCT_PER_UNIT))
+                "physics", self.p("carDamage", self.car_damage.pct)
             ),
             # fuel (litres -> kg)
             "fuel.fuel_in_tank_kg": FieldSpec(

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from racing.common.canonical import Provenance
-from racing.sampler.games.ac.ac import AC_SPEC, CAR_DAMAGE_PCT_PER_UNIT
+from racing.sampler.games.ac.ac import AC_SPEC
 from racing.sampler.games.ac.acc import ACC_SPEC
 from tests.support.ac import ac_graphics, ac_physics, ac_static, decode_ac
 from tests.support.acc import acc_graphics, acc_physics, acc_static, decode_acc
@@ -20,8 +20,10 @@ def _acc(**physics: object):
 
 
 def test_ac_aero_damage_is_the_worst_car_damage_value() -> None:
-    own = _ac(carDamage=[4.0, 0.0, 12.5, 9.9, 0.0]).own_car
-    assert own.aero_damage_pct == round(12.5 * CAR_DAMAGE_PCT_PER_UNIT, 1)
+    # data/ac_crash.rec: front and right body after a wreck (the centre is the worst zone).
+    own = _ac(carDamage=[174.516, 0.0, 0.0, 186.931, 186.931]).own_car
+    assert own.aero_damage_pct == 100.0
+    assert _ac(carDamage=[4.0, 0.0, 12.5, 9.9, 12.5]).own_car.aero_damage_pct == 6.9  # 12.5 of 180
     assert _ac().own_car.aero_damage_pct == 0.0
 
 
