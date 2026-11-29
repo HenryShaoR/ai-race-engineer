@@ -62,5 +62,6 @@ def test_local_harness_records_decisions_for_the_events_session(tmp_path: Path) 
     harness.publish_status({"backend": "fake"})
     rows = SqliteAgentStateRepository(conn).recent_decisions(3)
     assert rows[0]["event_id"] == 7 and rows[0]["created_at"] == 42.0 and rows[0]["reason"] == "llm_proactive"
-    assert SqliteAgentStateRepository(conn).status() == {"updated_at": 42.0, "backend": "fake"}
+    status = SqliteAgentStateRepository(conn).status()
+    assert status is not None and status["backend"] == "fake" and status["updated_at"] > 1e9  # wall time
     harness.close()

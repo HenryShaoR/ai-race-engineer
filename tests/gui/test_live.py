@@ -184,3 +184,26 @@ def test_topics_filter_messages_and_hello_goes_first() -> None:
     client.offer({"t": "heartbeat", "status": "running"})
     client.send_first({"t": "hello"})
     assert _types(_drain(client)) == ["hello", "log", "heartbeat"]
+
+
+def test_agent_status_and_decisions_reach_the_agent_topic(conn) -> None:
+    from racing.app.harness.repositories.agent_state import SqliteAgentStateRepository
+    from racing.gui.live import snapshot
+
+    sid = _session(conn, "a")
+    agent = SqliteAgentStateRepository(conn)
+    poller = LivePoller(clock=Clock())
+    poller.poll(conn)
+    agent.set_status({"running": True}, 10.0)
+    agent.add_decision(session_id=sid, event_id=1, event_type="yellow_flag", lap=1, created_at=10.0,
+                       action="speak_fixed", reason="fixed_callout")
+    messages = poller.poll(conn)
+    assert _types(messages) == ["agent_status", "decision"]
+    assert messages[1]["decision"]["reason"] == "fixed_callout"
+    assert poller.poll(conn) == []  # the same status is not sent again
+    client = LiveClient()
+    assert not client.wants(messages[0])
+    client.topics = {"agent"}
+    assert client.wants(messages[0]) and client.wants(messages[1])
+    snap = snapshot(conn)
+    assert snap["agent_status"]["running"] is True and len(snap["decisions"]) == 1

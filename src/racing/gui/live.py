@@ -6,7 +6,8 @@
   counter went backwards); clients drop what they hold and start over;
 - ``state``: changed domains, at most at each domain's rate (a change held back by the rate is
   sent once the window has passed, so the latest value always arrives);
-- ``heartbeat`` (on change and every second), ``event`` and ``turn``.
+- ``heartbeat`` (on change and every second), ``event`` and ``turn``;
+- ``agent_status`` (each time the agent publishes it) and ``decision`` (what it did with an event).
 
 ``LiveHub`` runs the poller and fans messages out to ``LiveClient``s. A client keeps only the
 newest value of each domain, so a slow client skips intermediate frames instead of falling behind.
@@ -21,6 +22,7 @@ import time
 from collections import deque
 from typing import Any, Callable
 
+from racing.app.harness.repositories.agent_state import SqliteAgentStateRepository
 from racing.app.harness.repositories.history import SqliteHistoryRepository
 from racing.gui.dbaccess import DbAccess
 
@@ -33,10 +35,12 @@ DOMAIN_RATE_HZ: dict[str, float] = {
 HEARTBEAT_EVERY_S = 1.0
 RECENT_EVENTS = 50
 RECENT_TURNS = 30
+RECENT_DECISIONS = 200
 
 # Which subscription topic each message type belongs to (None = sent to every client).
 _TOPIC_BY_TYPE: dict[str, str | None] = {
     "session": None, "heartbeat": None, "profile": None, "state": "state", "event": "events", "turn": "turns", "proc": "proc",
+    "agent_status": "agent", "decision": "agent",
 }
 
 
@@ -50,6 +54,8 @@ class LivePoller:
         self._last_seq = -1
         self._event_cursor = 0
         self._turn_cursor = 0
+        self._decision_cursor = 0
+        self._agent_updated_at: float | None = None
         self._pending: dict[str, dict[str, Any]] = {}
         self._sent_at: dict[str, float] = {}
         self._heartbeat: dict[str, Any] | None = None
@@ -57,13 +63,18 @@ class LivePoller:
 
     def poll(self, conn: sqlite3.Connection) -> list[dict[str, Any]]:
         repo = SqliteHistoryRepository(conn)
+        agent = SqliteAgentStateRepository(conn)
         messages: list[dict[str, Any]] = []
         session = repo.latest_session()
         sid = session["id"] if session is not None else None
         if sid != self.session_id or (sid is not None and repo.max_seq(sid) < self._last_seq):
-            self._reset(repo, session)
+            self._reset(repo, agent, session)
             messages.append({"t": "session", "session": session})
         messages += self._heartbeat_messages(repo)
+        status = agent.status()
+        if status is not None and status["updated_at"] != self._agent_updated_at:
+            self._agent_updated_at = status["updated_at"]
+            messages.append({"t": "agent_status", "status": status})
         if sid is None:
             return messages
         messages += self._state_messages(repo, sid)
@@ -73,9 +84,13 @@ class LivePoller:
         for turn in repo.turns_since(self._turn_cursor, sid):
             self._turn_cursor = max(self._turn_cursor, turn.id or 0)
             messages.append({"t": "turn", "turn": turn.to_dict()})
+        for decision in agent.decisions_since(self._decision_cursor, sid):
+            self._decision_cursor = max(self._decision_cursor, decision["id"])
+            messages.append({"t": "decision", "decision": decision})
         return messages
 
-    def _reset(self, repo: SqliteHistoryRepository, session: dict[str, Any] | None) -> None:
+    def _reset(self, repo: SqliteHistoryRepository, agent: SqliteAgentStateRepository,
+               session: dict[str, Any] | None) -> None:
         self.session_id = session["id"] if session is not None else None
         self._last_seq = -1
         self._pending.clear()
@@ -83,9 +98,11 @@ class LivePoller:
         if self.session_id is None:
             self._event_cursor = repo.max_id("events")
             self._turn_cursor = repo.max_id("conversation_turns")
+            self._decision_cursor = agent.max_decision_id()
         else:
             self._event_cursor = repo.tail_cursor("events", self.session_id, RECENT_EVENTS)
             self._turn_cursor = repo.tail_cursor("conversation_turns", self.session_id, RECENT_TURNS)
+            self._decision_cursor = agent.decision_tail_cursor(self.session_id, RECENT_DECISIONS)
 
     def _heartbeat_messages(self, repo: SqliteHistoryRepository) -> list[dict[str, Any]]:
         hb = repo.heartbeat()
@@ -116,9 +133,11 @@ class LivePoller:
 def snapshot(conn: sqlite3.Connection) -> dict[str, Any]:
     """Everything a newly connected client needs before the stream: the session, state and recent history."""
     repo = SqliteHistoryRepository(conn)
+    agent = SqliteAgentStateRepository(conn)
     session = repo.latest_session()
     if session is None:
-        return {"session": None, "heartbeat": repo.heartbeat(), "domains": {}, "events": [], "turns": []}
+        return {"session": None, "heartbeat": repo.heartbeat(), "domains": {}, "events": [], "turns": [],
+                "agent_status": agent.status(), "decisions": []}
     sid = session["id"]
     events = repo.events_since(repo.tail_cursor("events", sid, RECENT_EVENTS), sid)
     turns = repo.turns_since(repo.tail_cursor("conversation_turns", sid, RECENT_TURNS), sid)
@@ -128,6 +147,8 @@ def snapshot(conn: sqlite3.Connection) -> dict[str, Any]:
         "domains": {row["domain"]: row for row in repo.current_rows(sid)},
         "events": [ev.to_dict() for ev in events],
         "turns": [turn.to_dict() for turn in turns],
+        "agent_status": agent.status(),
+        "decisions": agent.recent_decisions(sid, RECENT_DECISIONS),
     }
 
 

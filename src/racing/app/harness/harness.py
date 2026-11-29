@@ -325,7 +325,8 @@ class LocalHarness(Harness):
 
     def publish_status(self, status: dict[str, Any]) -> None:
         if self._agent_repo is not None:
-            self._agent_repo.set_status(status, self._clock())
+            # Wall time, not the (possibly replayed) race clock: the GUI judges freshness by it.
+            self._agent_repo.set_status(status, time.time())
 
     def take_commands(self) -> list[dict[str, Any]]:
         # Commands are timed by the wall clock the GUI used, not the (possibly replayed) race clock.

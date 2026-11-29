@@ -47,6 +47,14 @@ class SqliteAgentStateRepository:
         ).fetchall()
         return [dict(row) for row in reversed(rows)]
 
+    def decision_tail_cursor(self, session_id: int, n: int) -> int:
+        """A cursor that makes ``decisions_since`` return the session's ``n`` most recent decisions."""
+        row = self._conn.execute(
+            "SELECT MIN(id) FROM (SELECT id FROM agent_decisions WHERE session_id = ? ORDER BY id DESC LIMIT ?)",
+            (int(session_id), max(1, int(n))),
+        ).fetchone()
+        return int(row[0]) - 1 if row[0] is not None else self.max_decision_id()
+
     def max_decision_id(self) -> int:
         return int(self._conn.execute("SELECT COALESCE(MAX(id), 0) FROM agent_decisions").fetchone()[0])
 

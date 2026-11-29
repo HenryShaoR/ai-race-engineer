@@ -1,6 +1,6 @@
 """The live snapshot and the ``/ws`` stream.
 
-Client -> server: ``{"t": "sub", "topics": [...]}`` (topics: state, events, turns, proc,
+Client -> server: ``{"t": "sub", "topics": [...]}`` (topics: state, events, turns, proc, agent,
 log:sampler, log:agent). Server -> client: ``hello`` (the snapshot and process states) after
 each subscription, then the hub's messages (see ``racing.gui.live``) for those topics.
 """
@@ -21,7 +21,7 @@ from racing.gui.live import LiveClient, snapshot
 
 logger = logging.getLogger("racing.gui.ws")
 routes = web.RouteTableDef()
-TOPICS = frozenset({"state", "events", "turns", "proc", "log:sampler", "log:agent"})
+TOPICS = frozenset({"state", "events", "turns", "proc", "agent", "log:sampler", "log:agent"})
 
 
 async def _hello(gui: GuiContext) -> dict:
