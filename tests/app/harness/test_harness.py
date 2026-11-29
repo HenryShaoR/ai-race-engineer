@@ -10,6 +10,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from racing.app.harness import Harness, LocalHarness
 from racing.app.harness.repositories.sqlite import (
     SqliteRaceRepository,
@@ -1949,6 +1951,33 @@ class TrackMapToolTests(unittest.TestCase):
                         self.assertIs(summary_res.data["strategy"]["pit_needed_for_fuel"], expected_pit_for_fuel)
                 finally:
                     conn.close()
+
+
+# ---------------------------------------------------------------------- subscription active-state checks
+
+
+def _active_state(tmp_path: Path, event_type: str, *, game_id: str, **state: object) -> dict:
+    """What subscribing to ``event_type`` reports about it being active already."""
+    conn = connect_db(tmp_path / "active.db")
+    try:
+        apply_migrations(conn)
+        _seed_synthetic_session(conn, game_id=game_id, updated_at=100.0, **state)
+        with LocalHarness.from_db(conn, clock=FakeClock(100.5)) as harness:
+            res = harness.call("subscribe", {"event_type": event_type})
+            assert res.available and res.data is not None
+            return res.data
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(
+    ("game_id", "wear", "active"),
+    [("f1_25", 30.0, False), ("f1_25", 61.0, True), ("rf2", 30.0, True), ("ac", 4.5, True), ("ac", 3.0, False)],
+)
+def test_tyre_wear_is_active_past_the_games_warning(tmp_path: Path, game_id: str, wear: float, active: bool) -> None:
+    tyres = TyresState(fl=TyreCorner(wear_pct=wear))
+    data = _active_state(tmp_path, "tyre_wear_warning", game_id=game_id, tyres=tyres)
+    assert data["currently_active"] is active
 
 
 if __name__ == "__main__":

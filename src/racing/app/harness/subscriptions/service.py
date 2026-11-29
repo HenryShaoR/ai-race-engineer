@@ -19,6 +19,7 @@ from racing.common.events.catalog import (
     get_preset_for_session,
     is_mandatory,
 )
+from racing.common.games import tyre_warning_pct
 from racing.common.race_math import lap_fraction, race_laps_remaining
 
 _SIMPLE_FLAG_EVENTS: dict[str, FlagType] = {
@@ -279,19 +280,9 @@ class SubscriptionService:
 
     def _active_tyre_wear(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
         tyres_snap = self._race_repo.current(DomainName.TYRES, session_id=session.id)
-        if tyres_snap is not None and tyres_snap.state is not None:
-            wears = [
-                w
-                for w in (
-                    tyres_snap.state.fl.wear_pct,
-                    tyres_snap.state.fr.wear_pct,
-                    tyres_snap.state.rl.wear_pct,
-                    tyres_snap.state.rr.wear_pct,
-                )
-                if w is not None
-            ]
-            if wears and max(wears) >= 60.0:
-                return True, f"High tyre wear already active (max {max(wears):.1f}%)"
+        worn = tyres_snap.state.most_worn() if tyres_snap is not None and tyres_snap.state is not None else None
+        if worn is not None and worn[1] >= tyre_warning_pct(session.game_id):
+            return True, f"High tyre wear already active (max {worn[1]:.1f}%)"
         return False, None
 
     def _active_car_damage(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:

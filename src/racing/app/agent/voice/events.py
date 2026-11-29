@@ -317,10 +317,17 @@ def _prompt_tyre_wear_warning(event: EventRecord, harness: Harness, header: str,
         if tyre_summary
         else ""
     )
+    stage = _TYRE_WEAR_STAGES.get(str(event.payload.get("stage")), "")
     return (
-        f"{header} Tyre wear warning (lap={event.lap}): {ev_json}.{tyre_line} "
+        f"{header} Tyre wear warning (lap={event.lap}): {stage}{ev_json}.{tyre_line} "
         "Warn the driver concisely with key wear details."
     )
+
+
+_TYRE_WEAR_STAGES = {
+    "approaching": "the most worn tyre is nearing the wear cliff (cliff_pct). ",
+    "at_cliff": "the most worn tyre has reached the wear cliff (cliff_pct): grip will fall away. ",
+}
 
 
 def _prompt_low_fuel(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:

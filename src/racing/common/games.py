@@ -20,6 +20,15 @@ class GameRules:
     # Canonical wear_pct at which tyres are considered finished (laps-to-cliff target).
     tyre_wear_cliff_pct: float = 75.0
 
+    @property
+    def tyre_warning_pct(self) -> float:
+        """Wear at which the driver is warned that the cliff is near."""
+        return self.tyre_wear_cliff_pct * TYRE_WARNING_FRACTION_OF_CLIFF
+
+
+# The tyre-wear warning comes at this share of the game's wear cliff.
+TYRE_WARNING_FRACTION_OF_CLIFF = 0.8
+
 
 # Trend bands as estimated laps of tyre life (cliff / wear rate). These reproduce the original
 # F1 bands (2.0 and 4.5 %/lap against a 75 % cliff) and scale to any game's cliff.
@@ -178,6 +187,11 @@ def rules_for(game_id: str | None) -> GameRules:
     if norm.startswith("f1_"):
         return GAMES["f1"]
     return GameRules(game_id=norm)
+
+
+def tyre_warning_pct(game_id: str | None) -> float:
+    """Wear at which the driver is warned that the game's tyre cliff is near."""
+    return rules_for(game_id).tyre_warning_pct
 
 
 def is_refueling_allowed(game_id: str | None) -> bool:
