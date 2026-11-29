@@ -367,7 +367,7 @@ def _parse_header(ci: Any, index: Any, header: Path, include_dirs: list[Path], s
     return tu, stubbed
 
 
-def extract_layout(headers: list[Path], *, extra_args: Iterable[str] = (),  # noqa: C901, PLR0915
+def extract_layout(headers: list[Path], *, extra_args: Iterable[str] = (),
                    system_headers: bool = True) -> dict[str, Any]:
     """Struct sizes, field offsets, enums and numeric constants from the given headers.
 
@@ -782,7 +782,7 @@ def _safe_filename(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("_") or "block"
 
 
-def probe(  # noqa: C901, PLR0915
+def probe(
     preset: GamePreset,
     *,
     seconds: float,

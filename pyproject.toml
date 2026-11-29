@@ -73,6 +73,8 @@ max-statements = 50
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["C901", "PLR0915"]
 "integrations/**" = ["C901", "PLR0915"]
+# Research and debug tools: run rarely, by hand.
+"src/racing/devtools/**" = ["C901", "PLR0915"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["racing", "tests"]

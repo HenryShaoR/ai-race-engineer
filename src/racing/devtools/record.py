@@ -246,7 +246,7 @@ def probe_shm(
     return report
 
 
-def record_shm(  # noqa: C901, PLR0915
+def record_shm(
     *,
     blocks: Mapping[str, ShmBlockSpec],
     output_path: Path | str,
