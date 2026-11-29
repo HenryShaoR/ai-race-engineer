@@ -1,9 +1,11 @@
-// A past session's telemetry: preset charts over the session or one lap, shaded where DRS,
-// the pit lane, a yellow flag or the safety car affected the lap, and two laps compared by
-// distance into the lap. Pedals and ERS come from the 10 Hz trace; the rest from the 2 Hz samples.
+// A past session's telemetry. The preset buttons pick what is shown, both over the session (or
+// one lap) and, for values that repeat every lap, as two laps compared by distance into the lap.
+// Charts are shaded where DRS, the pit lane, a yellow flag or the safety car affected the lap.
+// Speed, pedals, gear and ERS come from the 10 Hz trace; the rest from the 2 Hz samples.
 
 import { useMemo, useState } from "react";
 import { useApi } from "../lib/api";
+import { type CompareSpec, compareLaps } from "../lib/compare";
 import { lapTime } from "../lib/format";
 import { overlayByDistance, presentKinds, statusBands } from "../lib/traces";
 import type { Lap, SampleColumns } from "../lib/types";
@@ -11,6 +13,8 @@ import { Chart, type Band, type ChartSeries } from "./Chart";
 
 const CORNERS = [["fl", "FL", "var(--series-1)"], ["fr", "FR", "var(--series-2)"],
                  ["rl", "RL", "var(--series-3)"], ["rr", "RR", "var(--series-4)"]] as const;
+const WEAR_FIELDS = CORNERS.map(([c]) => `tyres.${c}.wear_pct`);
+const toMJ = (j: number) => j / 1e6;
 
 interface PresetSeries {
   field: string;
@@ -20,31 +24,64 @@ interface PresetSeries {
   scale?: string;
   /** Applied to each value (e.g. J -> MJ). */
   map?: (v: number) => number;
+  stepped?: boolean;
 }
 
 interface Preset {
   title: string;
-  /** "traces": the 10 Hz trace (pedals, ERS); "samples": the 2 Hz domain snapshots. */
+  /** "traces": the 10 Hz trace; "samples": the 2 Hz domain snapshots. */
   source: "traces" | "samples";
   series: PresetSeries[];
   yRange?: [number, number];
+  /** Charts for comparing two laps; absent when the value does not repeat lap to lap. */
+  compare?: CompareSpec[];
 }
 
 const corners = (key: string, digits = 1): PresetSeries[] =>
   CORNERS.map(([c, name, color]) => ({ field: `tyres.${c}.${key}`, label: name, color, digits }));
 
 export const PRESETS = {
-  speed: { title: "Speed", source: "traces", series: [{ field: "speed_kph", label: "Speed (km/h)", color: "var(--series-1)", digits: 0 }] },
-  pedals: { title: "Pedals", source: "traces", yRange: [0, 100], series: [
-    { field: "throttle_pct", label: "Throttle (%)", color: "var(--series-3)", digits: 0 },
-    { field: "brake_pct", label: "Brake (%)", color: "var(--bad)", digits: 0 },
-  ] },
-  ers: { title: "ERS", source: "traces", series: [
-    { field: "ers_store_pct", label: "Battery (%)", color: "var(--series-1)", digits: 0 },
-    { field: "ers_deployed_j", label: "Deployed this lap (MJ)", color: "var(--series-2)", digits: 2, scale: "mj", map: (j) => j / 1e6 },
-  ] },
-  fuel: { title: "Fuel", source: "samples", series: [{ field: "fuel.fuel_in_tank_kg", label: "Fuel (kg)", color: "var(--series-2)", digits: 2 }] },
-  wear: { title: "Tyre wear", source: "samples", series: corners("wear_pct") },
+  speed: {
+    title: "Speed", source: "traces",
+    series: [{ field: "speed_kph", label: "Speed (km/h)", color: "var(--series-1)", digits: 0 }],
+    compare: [{ title: "Speed (km/h)", fields: ["speed_kph"], digits: 0 }],
+  },
+  pedals: {
+    title: "Pedals", source: "traces", yRange: [0, 100],
+    series: [
+      { field: "throttle_pct", label: "Throttle (%)", color: "var(--series-3)", digits: 0 },
+      { field: "brake_pct", label: "Brake (%)", color: "var(--bad)", digits: 0 },
+    ],
+    compare: [
+      { title: "Throttle (%)", fields: ["throttle_pct"], digits: 0, range: [0, 100] },
+      { title: "Brake (%)", fields: ["brake_pct"], digits: 0, range: [0, 100] },
+    ],
+  },
+  gear: {
+    title: "Gear", source: "traces",
+    series: [{ field: "gear", label: "Gear", color: "var(--series-1)", digits: 0, stepped: true }],
+    compare: [{ title: "Gear", fields: ["gear"], digits: 0, stepped: true }],
+  },
+  ers: {
+    title: "ERS", source: "traces",
+    series: [
+      { field: "ers_store_pct", label: "Battery (%)", color: "var(--series-1)", digits: 0 },
+      { field: "ers_deployed_j", label: "Deployed this lap (MJ)", color: "var(--series-2)", digits: 2, scale: "mj", map: toMJ },
+    ],
+    compare: [
+      { title: "Battery (%)", fields: ["ers_store_pct"], digits: 0, range: [0, 100] },
+      { title: "Deployed this lap (MJ)", fields: ["ers_deployed_j"], digits: 2, map: toMJ },
+    ],
+  },
+  fuel: {
+    title: "Fuel", source: "samples",
+    series: [{ field: "fuel.fuel_in_tank_kg", label: "Fuel (kg)", color: "var(--series-2)", digits: 2 }],
+    compare: [{ title: "Fuel used since the lap started (kg)", fields: ["fuel.fuel_in_tank_kg"], digits: 2, fromLapStart: "used" }],
+  },
+  wear: {
+    title: "Tyre wear", source: "samples", series: corners("wear_pct"),
+    compare: [{ title: "Tyre wear added this lap, average of the four (%)", fields: WEAR_FIELDS, digits: 2, fromLapStart: "gained" }],
+  },
   temps: { title: "Tyre temperature", source: "samples", series: corners("surface_temp_c", 0) },
   pressures: { title: "Tyre pressure", source: "samples", series: corners("pressure_psi", 2) },
   brakes: { title: "Brake temperature", source: "samples", series: corners("brake_temp_c", 0) },
@@ -69,7 +106,7 @@ const samplesUrl = (sid: number, fields: string[], lap: number | null) =>
 
 function seriesOf(preset: Preset, cols: SampleColumns): ChartSeries[] {
   return preset.series.map((s) => ({
-    label: s.label, color: s.color, digits: s.digits, scale: s.scale,
+    label: s.label, color: s.color, digits: s.digits, scale: s.scale, stepped: s.stepped,
     values: (cols.fields[s.field] ?? []).map((v) => (v === null ? null : s.map ? s.map(v) : v)),
   }));
 }
@@ -115,12 +152,11 @@ function PresetChart({ sid, presetKey, lap, trace }: {
   const chart = useMemo(() => {
     if (!fromSamples) return trace?.total ? { x: trace.recorded_at, series: seriesOf(preset, trace) } : null;
     if (!samples.data) return null;
-    // Old sessions have no trace: speed falls back to the 2 Hz samples.
     const p = preset.source === "samples" ? preset : { ...preset, series: [{ ...preset.series[0], field: "own_car.speed_kph" }] };
     return { x: samples.data.recorded_at, series: seriesOf(p, samples.data) };
   }, [fromSamples, trace, samples.data, preset]);
   if (preset.source === "traces" && !fromSamples && trace && !trace.total) {
-    return <p className="empty">This session was recorded before pedals and ERS were; newer sessions have them.</p>;
+    return <p className="empty">This session was recorded before pedals, gear and ERS were; newer sessions have them.</p>;
   }
   if (samples.error) return <p className="bad-text">{samples.error}</p>;
   if (!chart) return <p className="muted">Loading…</p>;
@@ -132,39 +168,38 @@ function PresetChart({ sid, presetKey, lap, trace }: {
   );
 }
 
-const COMPARE = [
-  { field: "speed_kph", title: "Speed (km/h)", digits: 0 },
-  { field: "throttle_pct", title: "Throttle (%)", digits: 0, range: [0, 100] as [number, number] },
-  { field: "brake_pct", title: "Brake (%)", digits: 0, range: [0, 100] as [number, number] },
-];
-
-function CompareCharts({ lapA, lapB, a, b }: { lapA: number; lapB: number; a: SampleColumns; b: SampleColumns }) {
+function CompareCharts({ specs, lapA, lapB, a, b }: {
+  specs: CompareSpec[]; lapA: number; lapB: number; a: SampleColumns; b: SampleColumns;
+}) {
   const view = useMemo(() => {
-    const overlay = overlayByDistance(a, b, [...COMPARE.map((c) => c.field), "status"]);
-    const bands = [...statusBands(overlay.x, overlay.a.status, "top"), ...statusBands(overlay.x, overlay.b.status, "bottom")];
-    const charts = COMPARE.map((c) => ({
-      ...c,
+    const cmp = compareLaps(a, b, specs);
+    const bands = [...statusBands(cmp.x, cmp.statusA, "top"), ...statusBands(cmp.x, cmp.statusB, "bottom")];
+    const charts = cmp.charts.map(({ spec, a: ya, b: yb }) => ({
+      spec,
       series: [
-        { label: `Lap ${lapA}`, color: "var(--series-1)", values: overlay.a[c.field], digits: c.digits },
-        { label: `Lap ${lapB}`, color: "var(--series-2)", values: overlay.b[c.field], digits: c.digits },
+        { label: `Lap ${lapA}`, color: "var(--series-1)", values: ya, digits: spec.digits, stepped: spec.stepped },
+        { label: `Lap ${lapB}`, color: "var(--series-2)", values: yb, digits: spec.digits, stepped: spec.stepped },
       ] satisfies ChartSeries[],
     }));
-    return { x: overlay.x, bands, charts, status: [...(a.fields.status ?? []), ...(b.fields.status ?? [])] };
-  }, [a, b, lapA, lapB]);
+    return { x: cmp.x, bands, charts, status: [...cmp.statusA, ...cmp.statusB] };
+  }, [a, b, specs, lapA, lapB]);
+  const shaded = view.bands.length > 0;
   return (
     <>
       {view.charts.map((c, i) => (
-        <div key={c.field}>
-          <h3 className="chart-title">{c.title}</h3>
-          <Chart x={view.x} series={c.series} bands={view.bands} yRange={c.range} syncKey="compare"
-                 height={i === 0 ? 220 : 140} xLabel={i === view.charts.length - 1 ? "Distance into the lap (m)" : undefined} />
+        <div key={c.spec.title}>
+          <h3 className="chart-title">{c.spec.title}</h3>
+          <Chart x={view.x} series={c.series} bands={view.bands} yRange={c.spec.range} syncKey="compare"
+                 height={view.charts.length > 1 ? 160 : 220}
+                 xLabel={i === view.charts.length - 1 ? "Distance into the lap (m)" : undefined} />
         </div>
       ))}
-      <BandLegend status={view.status} note={`Shading: top half lap ${lapA}, bottom half lap ${lapB}`} />
+      <BandLegend status={view.status} note={shaded ? `Shading: top half lap ${lapA}, bottom half lap ${lapB}` : undefined} />
     </>
   );
 }
 
+/** Sessions recorded before the 10 Hz trace: speed from the samples only. */
 function SpeedOnlyCompare({ sid, lapA, lapB }: { sid: number; lapA: number; lapB: number }) {
   const fields = ["own_car.speed_kph", "own_car.lap_distance_m"];
   const a = useApi<SampleColumns>(samplesUrl(sid, fields, lapA));
@@ -186,25 +221,42 @@ function SpeedOnlyCompare({ sid, lapA, lapB }: { sid: number; lapA: number; lapB
   );
 }
 
-function LapCompare({ sid, laps, fastest }: { sid: number; laps: Lap[]; fastest: number | null }) {
+function lapUrl(sid: number, preset: Preset, lap: number | null): string | null {
+  if (lap === null || !preset.compare) return null;
+  if (preset.source === "traces") return tracesUrl(sid, lap);
+  const fields = [...new Set([...preset.compare.flatMap((c) => c.fields), "own_car.lap_distance_m"])];
+  return samplesUrl(sid, fields, lap);
+}
+
+function LapCompare({ sid, laps, fastest, presetKey }: { sid: number; laps: Lap[]; fastest: number | null; presetKey: PresetKey }) {
+  const preset: Preset = PRESETS[presetKey];
   const timed = laps.filter((l) => l.lap_time_ms);
-  const [lapA, setLapA] = useState<number | null>(fastest ?? timed[0]?.lap_number ?? null);
-  const [lapB, setLapB] = useState<number | null>(timed.find((l) => l.lap_number !== (fastest ?? timed[0]?.lap_number))?.lap_number ?? null);
-  const a = useApi<SampleColumns>(lapA === null ? null : tracesUrl(sid, lapA));
-  const b = useApi<SampleColumns>(lapB === null ? null : tracesUrl(sid, lapB));
+  const first = fastest ?? timed[0]?.lap_number ?? null;
+  const [lapA, setLapA] = useState<number | null>(first);
+  const [lapB, setLapB] = useState<number | null>(timed.find((l) => l.lap_number !== first)?.lap_number ?? null);
+  const a = useApi<SampleColumns>(lapUrl(sid, preset, lapA));
+  const b = useApi<SampleColumns>(lapUrl(sid, preset, lapB));
   if (timed.length < 2 || lapA === null || lapB === null) return null;
-  const ready = a.data && b.data;
+  const body = () => {
+    if (!preset.compare) {
+      return <p className="muted">{preset.title} doesn't repeat lap to lap: pick speed, pedals, gear, ERS, fuel or tyre wear to compare laps.</p>;
+    }
+    if (!a.data || !b.data) return <p className="muted">{a.error ?? b.error ?? "Loading…"}</p>;
+    if (preset.source === "traces" && (!a.data.total || !b.data.total)) {
+      return presetKey === "speed" ? <SpeedOnlyCompare sid={sid} lapA={lapA} lapB={lapB} />
+        : <p className="muted">This session was recorded before pedals, gear and ERS were; newer sessions have them.</p>;
+    }
+    return <CompareCharts specs={preset.compare} lapA={lapA} lapB={lapB} a={a.data} b={b.data} />;
+  };
   return (
     <div>
-      <h2>Compare laps</h2>
+      <h2>Compare laps · {preset.title}</h2>
       <div className="chart-controls">
         <LapSelect laps={timed} value={lapA} fastest={fastest} onChange={(n) => n !== null && setLapA(n)} />
         vs
         <LapSelect laps={timed} value={lapB} fastest={fastest} onChange={(n) => n !== null && setLapB(n)} />
       </div>
-      {!ready ? <p className="muted">Loading…</p>
-        : a.data!.total && b.data!.total ? <CompareCharts lapA={lapA} lapB={lapB} a={a.data!} b={b.data!} />
-        : <SpeedOnlyCompare sid={sid} lapA={lapA} lapB={lapB} />}
+      {body()}
     </div>
   );
 }
@@ -226,8 +278,7 @@ export function TelemetryTab({ sid, laps, fastest }: { sid: number; laps: Lap[];
       {trace.data || trace.error
         ? <PresetChart sid={sid} presetKey={preset} lap={lap} trace={trace.data} />
         : <p className="muted">Loading…</p>}
-      <LapCompare sid={sid} laps={laps} fastest={fastest} />
+      <LapCompare sid={sid} laps={laps} fastest={fastest} presetKey={preset} />
     </>
   );
 }
-

@@ -13,6 +13,8 @@ export interface ChartSeries {
   digits?: number;
   /** Draw points only (e.g. one value per lap). */
   points?: boolean;
+  /** Draw as steps (e.g. gear). */
+  stepped?: boolean;
 }
 
 export interface Band {
@@ -109,6 +111,7 @@ function ChartImpl({ x, series, time = false, xLabel, height = 220, yFormat, yRa
           label: s.label, stroke: resolveColor(s.color), width: s.points ? 0 : 1.5, scale: s.scale ?? "y",
           // Two laps sampled at different distances interleave: join each line across the other's points.
           spanGaps: true,
+          ...(s.stepped ? { paths: uPlot.paths.stepped!({ align: 1 }) } : {}),
           points: s.points ? { show: true, size: 7, fill: resolveColor(s.color) } : { show: false },
           value: (_u: uPlot, v: number | null) => {
             if (v === null || v === undefined) return "–";
