@@ -11,7 +11,7 @@ from aiohttp import web
 
 from racing.common.config import AppConfig, load_app_config
 from racing.common.logging import configure_logging
-from racing.common.process import install_graceful_shutdown
+from racing.common.process import end_children_with_this_process, install_graceful_shutdown
 from racing.gui.app import create_app
 from racing.gui.settings import GuiSettings
 
@@ -50,6 +50,7 @@ def _urls(host: str, port: int) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     install_graceful_shutdown()
+    end_children_with_this_process()
     args = _build_parser().parse_args(argv)
     cfg, config_error = _load_config()
     logger = configure_logging(cfg.log_level, process_name="gui")
