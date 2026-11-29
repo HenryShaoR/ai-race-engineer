@@ -86,6 +86,18 @@ class TurnBasedBackend(VoiceBackend):
         self._system_prompt = system_prompt
         self._started = True
         self._stopped = False
+        await self._warm_up_stt()
+
+    async def _warm_up_stt(self) -> None:
+        """Load speech-to-text now. On failure the engineer still runs (callouts work) and the driver's
+        next message tries again; the error is logged here, at startup, instead of mid-race."""
+        for stt in (getattr(self.pipeline, "stt", None), getattr(self.pipeline, "history_stt", None)):
+            if stt is None:
+                continue
+            try:
+                await stt.warm_up()
+            except Exception:
+                logger.exception("Speech-to-text is not ready; push-to-talk messages will fail until it is")
 
     async def reset_session(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
         self._tools = list(tools)

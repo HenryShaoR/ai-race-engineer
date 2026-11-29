@@ -256,11 +256,20 @@ class LocalWhisperSTT(STT):
                 "faster-whisper is required for voice.turn_based.stt.provider='local_whisper'; "
                 "install it with `pip install faster-whisper` or use provider 'gemini'/'openai'."
             ) from exc
-        model = WhisperModel(
-            self.model_name,
-            device=device,
-            compute_type=compute_type,
-        )
+        try:
+            model = WhisperModel(
+                self.model_name,
+                device=device,
+                compute_type=compute_type,
+            )
+        except Exception as exc:
+            if isinstance(exc, RuntimeError) and _is_cuda_runtime_error(exc):
+                raise  # the caller falls back to the CPU
+            raise RuntimeError(
+                f"Could not load the local Whisper model '{self.model_name}': {exc}. A model is downloaded the "
+                "first time it is used; if that download did not finish, connect to the internet once so it can, "
+                "or choose a model that is already downloaded."
+            ) from exc
         self._model = model
         self._active_device = device
         self._active_compute_type = compute_type
@@ -323,6 +332,10 @@ class LocalWhisperSTT(STT):
                 model = self._load_model(device="cpu", compute_type="int8")
                 return self._run_transcribe(model, samples)
             raise
+
+    async def warm_up(self) -> None:
+        """Load the model now rather than on the driver's first message (large models take seconds)."""
+        await asyncio.to_thread(self._ensure_model)
 
     async def transcribe(self, audio: bytes, *, sample_rate_hz: int = 16000) -> str:
         if not audio:

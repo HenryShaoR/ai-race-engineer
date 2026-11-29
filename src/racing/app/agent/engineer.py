@@ -20,6 +20,11 @@ from racing.common.games import get_game_prompt
 logger = logging.getLogger("racing.app.agent.engineer")
 
 
+def _collect_outcome(fut: asyncio.Future[object]) -> None:
+    if not fut.cancelled():
+        fut.exception()
+
+
 class RaceEngineerAgent:
     """Coordinates push-to-talk clips, harness events, audio I/O, TurnScheduler, and VoiceBackend."""
 
@@ -376,7 +381,10 @@ class RaceEngineerAgent:
                     if self.scheduler.ptt_held:
                         await self.scheduler.on_ptt_release()
                     logger.debug("Submitting PTT clip (%d bytes) to scheduler", len(clip_bytes))
-                    await self.scheduler.submit_driver_turn(clip_bytes)
+                    fut = await self.scheduler.submit_driver_turn(clip_bytes)
+                    # Nobody awaits this turn: collect its outcome so a failure (already logged by the
+                    # scheduler) is not reported again as "Future exception was never retrieved".
+                    fut.add_done_callback(_collect_outcome)
 
                 if (
                     self.ptt is not None

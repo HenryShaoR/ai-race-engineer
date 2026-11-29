@@ -116,6 +116,9 @@ class STT(ABC):
     async def transcribe(self, audio: bytes, *, sample_rate_hz: int = 16000) -> str:
         """Transcribe raw mono PCM16 audio into text."""
 
+    async def warm_up(self) -> None:
+        """Get ready before the first transcription (e.g. load a local model). Raises when it cannot."""
+
 
 class LLMClient(ABC):
     """Streaming LLM abstraction preserved for the turn-based extension."""
