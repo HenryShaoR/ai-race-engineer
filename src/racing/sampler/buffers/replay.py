@@ -182,7 +182,13 @@ class RecordingReader:
 
 
 class ReplayBuffer(TelemetryBuffer):
-    """Streams a recorded session back at real-time speed, accelerated speed, or manually."""
+    """Streams a recorded session back at real-time speed, accelerated speed, or manually.
+
+    Recordings store timestamps relative to the start of the capture. With ``wall_clock`` every
+    timestamp is shifted so the first record lands at the wall-clock time the replay is opened;
+    durations within the recording are kept, so timestamps run ahead of wall time at speed > 1.
+    That lets a live agent (which uses ``time.time()``) read a replay without expiring its events.
+    """
 
     def __init__(
         self,
@@ -190,11 +196,16 @@ class ReplayBuffer(TelemetryBuffer):
         *,
         speed: float = 1.0,
         clock: Callable[[], float] = time.monotonic,
+        wall_clock: bool = False,
+        wall_time: Callable[[], float] = time.time,
     ) -> None:
         if speed < 0.0:
             raise ValueError("Replay speed must be non-negative")
         self.recording_path = Path(recording_path)
         self.speed = float(speed)
+        self.wall_clock = bool(wall_clock)
+        self._wall_time = wall_time
+        self._offset_s = 0.0
         self._clock = clock
         self.header: RecordingHeader | None = None
         self._records: list[RecordedRecord] = []
@@ -217,7 +228,9 @@ class ReplayBuffer(TelemetryBuffer):
         reader = RecordingReader(self.recording_path)
         self.header, self._records = reader.read_all()
         self._cursor = 0
-        self._store.clear(self._records[0].timestamp_s if self._records else 0.0)
+        first_ts = self._records[0].timestamp_s if self._records else 0.0
+        self._offset_s = self._wall_time() - first_ts if self.wall_clock else 0.0
+        self._store.clear(first_ts + self._offset_s)
         self._start_real_s = None
         self._is_open = True
 
@@ -295,8 +308,9 @@ class ReplayBuffer(TelemetryBuffer):
         self.advance_to(target_ts)
 
     def _apply_record(self, rec: RecordedRecord) -> None:
+        ts = rec.timestamp_s + self._offset_s
         if rec.record_type in (RecordType.SLOT, RecordType.EVENT):
             is_event = rec.record_type == RecordType.EVENT
-            self._store.put(rec.channel, rec.data, rec.timestamp_s, is_event=is_event, seq=rec.seq)
+            self._store.put(rec.channel, rec.data, ts, is_event=is_event, seq=rec.seq)
         else:
-            self._store.last_ts = rec.timestamp_s
+            self._store.last_ts = ts

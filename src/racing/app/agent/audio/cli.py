@@ -20,6 +20,7 @@ from racing.app.agent.audio.player import list_output_devices
 from racing.app.agent.audio.ptt import CapturedClip, PushToTalk, bind_push_to_talk_key
 from racing.app.agent.audio.wheel import WheelBackend, Win32WheelBackend
 from racing.common.config import load_app_config
+from racing.common.process import install_graceful_shutdown
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -63,6 +64,7 @@ def main(  # noqa: C901, PLR0915
     keyboard_backend: KeyboardBackend | None = None,
     wheel_backend: WheelBackend | None = None,
 ) -> int:
+    install_graceful_shutdown()
     args = _build_parser().parse_args(argv)
 
     if args.command == "devices":

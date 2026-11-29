@@ -84,6 +84,25 @@ def test_app_does_not_import_sampler() -> None:
     assert _violations("racing.app", "racing.sampler") == []
 
 
+def test_gui_reaches_processes_only_through_the_database() -> None:
+    """The GUI starts the sampler and agent as subprocesses and reads the DB through the harness."""
+    found = []
+    for forbidden in ("racing.sampler", "racing.cli", "racing.devtools", "racing.app.agent"):
+        found += _violations("racing.gui", forbidden)
+    assert found == []
+
+
+def test_nothing_imports_the_gui() -> None:
+    found = [
+        f"{mod.path}:{line} imports {target}"
+        for mod in MODULES
+        if not mod.name.startswith("racing.gui")
+        for line, target in mod.imports()
+        if target.startswith("racing.gui")
+    ]
+    assert found == []
+
+
 def test_agent_uses_only_the_harness_interface() -> None:
     allowed = {"racing.app.harness"}
     found = []

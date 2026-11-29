@@ -477,12 +477,35 @@ class VoiceConfig:
 
 
 @dataclass
+class GuiConfig:
+    """Local web GUI (``racing-gui``): where it listens and where replays go."""
+
+    host: str = "127.0.0.1"
+    port: int = 8765
+    # Open the GUI in the default browser on start.
+    open_browser: bool = True
+    # Replays started from the GUI write here, so they stay out of the race history in db.path.
+    replay_db_path: Path = Path("data/gui_replay.db")
+    # Where the GUI lists .rec recordings from.
+    recordings_dir: Path = Path("data")
+    # Listening on anything but localhost exposes process control and config to the network;
+    # it also requires the per-launch access token.
+    allow_remote: bool = False
+
+    def validate(self) -> None:
+        _check(0 < self.port < 65536, "gui.port must be 1-65535")
+        local = self.host in {"127.0.0.1", "localhost", "::1"}
+        _check(local or self.allow_remote, f"gui.host '{self.host}' is not local; set gui.allow_remote: true")
+
+
+@dataclass
 class AppConfig:
     """Top-level configuration shared by sampler and app."""
 
     db: DatabaseConfig = field(default_factory=DatabaseConfig)
     sampler: SamplerConfig = field(default_factory=SamplerConfig)
     voice: VoiceConfig = field(default_factory=VoiceConfig)
+    gui: GuiConfig = field(default_factory=GuiConfig)
     log_level: str = "INFO"
 
     def __post_init__(self) -> None:

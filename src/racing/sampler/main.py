@@ -9,6 +9,7 @@ from pathlib import Path
 from racing.common.config import load_app_config
 from racing.common.db import apply_migrations, connect_db
 from racing.common.logging import configure_logging
+from racing.common.process import install_graceful_shutdown
 from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
@@ -24,16 +25,34 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Replay speed multiplier (0 = deterministic step-by-step)",
     )
     parser.add_argument("--duration", type=float, default=0.0, help="Live run duration limit (0 = until Ctrl+C)")
+    parser.add_argument("--db", type=Path, default=None, help="SQLite database path (default: db.path from config)")
+    parser.add_argument(
+        "--wall-clock",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Shift replay timestamps to start at the current time so a live agent can follow the replay "
+        "(default: on when --speed > 0)",
+    )
     return parser
 
 
+def _run_replay(sampler: Sampler, period_s: float) -> int | None:
+    """Run the replay to the end; None when it was interrupted (Ctrl+C or Ctrl+Break)."""
+    try:
+        return sampler.run_replay(period_s=period_s)
+    except KeyboardInterrupt:
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915
+    install_graceful_shutdown()
     args = _build_parser().parse_args(argv)
     cfg = load_app_config()
     logger = configure_logging(cfg.log_level, process_name="sampler")
 
     game_id = cfg.sampler.game_id
-    db_path = cfg.db.path
+    db_path = args.db if args.db is not None else cfg.db.path
+    period = 1.0 / cfg.sampler.tick_hz if cfg.sampler.tick_hz > 0 else 0.05
 
     registry = default_registry()
     composite = False
@@ -57,15 +76,17 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915
     apply_migrations(conn)
 
     if args.replay is not None:
+        wall_clock = args.wall_clock if args.wall_clock is not None else args.speed > 0
         logger.info(
-            "Starting sampler replay (game_id=%s, db=%s, replay=%s, speed=%.2f, log_level=%s)",
+            "Starting sampler replay (game_id=%s, db=%s, replay=%s, speed=%.2f, wall_clock=%s, log_level=%s)",
             game_id,
             db_path,
             args.replay,
             args.speed,
+            wall_clock,
             cfg.log_level,
         )
-        buf = ReplayBuffer(args.replay, speed=args.speed)
+        buf = ReplayBuffer(args.replay, speed=args.speed, wall_clock=wall_clock)
         sampler = Sampler(
             buffer=buf,
             decoder=decoder,
@@ -73,8 +94,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915
             clock=lambda: buf.last_timestamp_s,
         )
         try:
-            ticks = sampler.run_replay()
-            logger.info("Replayed %d ticks into %s (session_id=%s)", ticks, db_path, sampler.session_id)
+            ticks = _run_replay(sampler, period)
+            if ticks is None:
+                logger.info("Sampler replay interrupted; shutting down cleanly.")
+            else:
+                logger.info("Replayed %d ticks into %s (session_id=%s)", ticks, db_path, sampler.session_id)
         finally:
             sampler.close()
             conn.close()
@@ -92,7 +116,6 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915
     )
     buf = spec.build_live_buffer(cfg.sampler)
     sampler = Sampler(buffer=buf, decoder=decoder, conn=conn)
-    period = 1.0 / cfg.sampler.tick_hz if cfg.sampler.tick_hz > 0 else 0.05
     start = time.monotonic()
     ticks = 0
 

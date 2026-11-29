@@ -157,3 +157,17 @@ voice:
     duck_game_audio: false
     # Directory containing pre-recorded WAV fixed event callouts and alert_tone.wav
     callouts_dir: assets/callouts
+
+# Local web GUI (racing-gui): starts/stops the sampler and agent and shows live and past sessions.
+gui:
+  # Listen address; anything but 127.0.0.1/localhost/::1 needs allow_remote: true
+  host: 127.0.0.1
+  port: 8765
+  # Open the GUI in the default browser on start
+  open_browser: true
+  # Replays started from the GUI write to this database (keeps them out of db.path's race history)
+  replay_db_path: data/gui_replay.db
+  # Directory the GUI lists .rec recordings from
+  recordings_dir: data
+  # Allow other devices (e.g. a tablet) to connect; they need the access token printed at start
+  allow_remote: false

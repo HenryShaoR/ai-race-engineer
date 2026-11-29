@@ -131,13 +131,20 @@ class Sampler:
         batch.commit(self.conn)
         return frame
 
-    def run_replay(self, *, max_ticks: int | None = None) -> int:
-        """Consume a ReplayBuffer end-to-end and return the number of ticks processed."""
+    def run_replay(self, *, max_ticks: int | None = None, period_s: float = 0.0) -> int:
+        """Consume a ReplayBuffer end-to-end and return the number of ticks processed.
+
+        At speed 0 the buffer is stepped record burst by record burst as fast as possible. At
+        speed > 0 the buffer follows its own clock, so each tick sleeps out the rest of
+        ``period_s`` (the live tick period) instead of spinning.
+        """
         if not isinstance(self.buffer, ReplayBuffer):
             raise TypeError("run_replay requires a ReplayBuffer")
+        paced = self.buffer.speed > 0.0 and period_s > 0.0
         ticks = 0
         with self.buffer:
             while max_ticks is None or ticks < max_ticks:
+                tick_start = time.monotonic()
                 if self.buffer.speed <= 0.0:
                     applied = self.buffer.step_burst()
                     if applied == 0:
@@ -146,6 +153,10 @@ class Sampler:
                 ticks += 1
                 if self.buffer.finished:
                     break
+                if paced:
+                    remaining = period_s - (time.monotonic() - tick_start)
+                    if remaining > 0:
+                        time.sleep(remaining)
         return ticks
 
     def close(self, ended_at: float | None = None) -> None:
