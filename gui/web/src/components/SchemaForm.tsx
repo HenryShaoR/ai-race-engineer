@@ -208,6 +208,15 @@ function GameSections({ node }: { node: SectionNode }) {
   const gameId = shownValue(draft, effective, "sampler.game_id", { type: "str", nullable: false }) as string | undefined;
   const gameName = (gameId && choiceLabels?.["sampler.game_id"]?.[gameId]) || gameId;
   const { current, others } = orderGameSections(Object.keys(node.fields), gameId, gamesIndex);
+  if (gameId === "auto") {
+    // Any game may be the one that starts, so all their settings apply.
+    return (
+      <>
+        <p className="muted small">The sampler uses the first supported game it finds running, until that game is closed.</p>
+        {others.map((name) => <Section key={name} path={`sampler.games.${name}`} node={node.fields[name] as SectionNode} />)}
+      </>
+    );
+  }
   return (
     <>
       {current ? (
