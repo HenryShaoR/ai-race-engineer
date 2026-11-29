@@ -47,6 +47,8 @@ def test_types_defaults_and_optional_sections() -> None:
     assert LEAVES["sampler.games.f1.udp.port"] == {"type": "int", "nullable": False, "default": 20777}
     assert LEAVES["db.path"]["type"] == "path" and LEAVES["db.path"]["default"] == "data/race_engineer.db"
     assert LEAVES["sampler.games.acc.broadcast.port"]["auto"] is True
+    assert SCHEMA["fields"]["sampler"]["fields"]["games"]["fields"]["ac"]["doc"] == ""  # no docstring
+    assert SCHEMA["fields"]["sampler"]["doc"] == "Sampler loop and transport configuration."
     history = SCHEMA["fields"]["voice"]["fields"]["turn_based"]["fields"]["history_stt"]
     assert history["type"] == "object" and history["nullable"] and history["default_null"]
 

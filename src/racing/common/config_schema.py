@@ -36,9 +36,12 @@ def _plain(value: Any) -> Any:
 def _section(cls: type, default: Any) -> dict[str, Any]:
     hints = get_type_hints(cls)
     defaults = default if default is not None else cls()
+    doc = inspect.cleandoc(cls.__doc__ or "")
+    if doc.startswith(f"{cls.__name__}("):
+        doc = ""  # the signature dataclasses write when a class has no docstring
     return {
         "type": "object",
-        "doc": inspect.cleandoc(cls.__doc__ or ""),
+        "doc": doc,
         "fields": {f.name: _node(hints[f.name], f, getattr(defaults, f.name)) for f in fields(cls) if f.init},
     }
 
