@@ -69,7 +69,7 @@ export const HINTS: Record<string, UiHint> = {
   "voice.realtime.voice": { label: "Voice", help: null },
   "voice.realtime.session_max_age_s": { label: "Reconnect every (s)", help: "Renews the session before the provider's time limit.", advanced: true },
   "voice.realtime.endpoint": { label: "Endpoint URL", help: null, advanced: true },
-  "voice.turn_based.stt.model": { label: "Model", help: null },
+  "voice.turn_based.stt.model": { label: "Model", help: "Local Whisper: medium and larger use the GPU when available." },
   "voice.turn_based.stt.language": { label: "Language", help: "e.g. en; empty detects it." },
   "voice.turn_based.stt.endpoint": { label: "Endpoint URL", help: null },
   "voice.turn_based.llm.model": { label: "Model", help: null },

@@ -21,6 +21,12 @@ dev = [
 local-stt = [
     "faster-whisper>=1.0",
 ]
+# local_whisper on an NVIDIA GPU (CUDA 12 cuBLAS + cuDNN 9 for ctranslate2); used for medium and larger models.
+local-stt-cuda = [
+    "faster-whisper>=1.0",
+    "nvidia-cublas-cu12; platform_system != 'Darwin'",
+    "nvidia-cudnn-cu12>=9,<10; platform_system != 'Darwin'",
+]
 local-tts = [
     "piper-tts>=1.3",
 ]

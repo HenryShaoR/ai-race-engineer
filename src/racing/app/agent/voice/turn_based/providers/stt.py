@@ -150,6 +150,39 @@ class GeminiSTT(BaseAiohttpClient, STT):
 
 
 _CUDA_RUNTIME_ERROR_TOKENS = ("cublas", "cudnn", "cuda", "nvcuda", "libcud")
+_CUDA_INSTALL_HINT = "Install the local-stt-cuda extra (pip install -e .[local-stt-cuda]) for GPU acceleration."
+# Model names that transcribe in real time on a CPU; anything larger is worth a GPU.
+_CPU_SIZED_MODELS = ("tiny", "base", "small")
+
+
+def _wants_gpu(model_name: str) -> bool:
+    """True for medium and larger models (medium, large-v3, turbo, distil-large, custom paths)."""
+    name = model_name.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    name = name.removeprefix("faster-whisper-").removeprefix("distil-")
+    return not any(name == size or name.startswith(f"{size}.") or name.startswith(f"{size}-")
+                   for size in _CPU_SIZED_MODELS)
+
+
+def _cuda_device_count() -> int:
+    try:
+        import ctranslate2
+    except ImportError:
+        return 0
+    try:
+        return int(ctranslate2.get_cuda_device_count())
+    except Exception:  # a broken driver install reports as an error, not zero
+        return 0
+
+
+def _auto_device(model_name: str) -> tuple[str, str]:
+    """Pick (device, compute_type) for device='auto'.
+
+    Small models stay on the CPU: they load fast, keep up in real time, and leave the GPU
+    to the game. Medium and larger use CUDA (float16) when a GPU is visible.
+    """
+    if _wants_gpu(model_name) and _cuda_device_count() > 0:
+        return "cuda", "float16"
+    return "cpu", "int8"
 _NVIDIA_DLL_HANDLES: list[Any] = []
 _REGISTERED_DLL_DIRS: set[str] = set()
 
@@ -236,18 +269,28 @@ class LocalWhisperSTT(STT):
     def _ensure_model(self) -> Any:
         if self._model is not None:
             return self._model
+        device, compute_type = self.device, self.compute_type
+        if device == "auto":
+            _register_nvidia_dll_dirs()  # before ctranslate2 looks for a GPU
+            device, auto_compute = _auto_device(self.model_name)
+            if compute_type == "default":
+                compute_type = auto_compute
+            if device == "cpu" and _wants_gpu(self.model_name):
+                logger.warning("faster-whisper: no CUDA GPU found for '%s'; running on the CPU. %s",
+                               self.model_name, _CUDA_INSTALL_HINT)
         try:
-            return self._load_model(device=self.device, compute_type=self.compute_type)
+            model = self._load_model(device=device, compute_type=compute_type)
         except RuntimeError as exc:
-            if self.device == "auto" and _is_cuda_runtime_error(exc):
+            if self.device == "auto" and device != "cpu" and _is_cuda_runtime_error(exc):
                 logger.warning(
                     "faster-whisper CUDA runtime initialization failed (%s); "
-                    "falling back to device='cpu', compute_type='int8'. "
-                    "Install nvidia-cublas-cu12 and nvidia-cudnn-cu12 (or CUDA Toolkit 12) for GPU acceleration.",
-                    exc,
+                    "falling back to device='cpu', compute_type='int8'. %s",
+                    exc, _CUDA_INSTALL_HINT,
                 )
                 return self._load_model(device="cpu", compute_type="int8")
             raise
+        logger.info("faster-whisper '%s' loaded on %s (%s)", self.model_name, device, compute_type)
+        return model
 
     def _run_transcribe(self, model: Any, samples: np.ndarray) -> str:
         kwargs: dict[str, Any] = {"vad_filter": True}
@@ -274,9 +317,8 @@ class LocalWhisperSTT(STT):
             ):
                 logger.warning(
                     "faster-whisper CUDA runtime failed during transcription (%s); "
-                    "falling back to device='cpu', compute_type='int8'. "
-                    "Install nvidia-cublas-cu12 and nvidia-cudnn-cu12 (or CUDA Toolkit 12) for GPU acceleration.",
-                    exc,
+                    "falling back to device='cpu', compute_type='int8'. %s",
+                    exc, _CUDA_INSTALL_HINT,
                 )
                 model = self._load_model(device="cpu", compute_type="int8")
                 return self._run_transcribe(model, samples)
