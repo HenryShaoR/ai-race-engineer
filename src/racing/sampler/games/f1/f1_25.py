@@ -30,6 +30,7 @@ from racing.sampler.game_spec import GameSpec
 from racing.sampler.games.f1.penalties import describe_penalty
 from racing.sampler.games.f1.records import (
     CAR_DAMAGE,
+    CAR_MOTION,
     CAR_STATUS_25,
     CAR_TELEMETRY_25,
     F1_WHEELS,
@@ -41,6 +42,7 @@ MAX_MARSHAL_ZONES = 21
 _FUEL_MIX_NAMES: dict[int, str] = {0: "lean", 1: "standard", 2: "rich", 3: "max"}
 MAX_WEATHER_SAMPLES = 64
 
+PACKET_MOTION = 0
 PACKET_SESSION = 1
 PACKET_LAP_DATA = 2
 PACKET_EVENT = 3
@@ -220,6 +222,7 @@ LAP_DATA_CH = "f1.lap_data"
 TELEMETRY = "f1.car_telemetry"
 STATUS = "f1.car_status"
 DAMAGE = "f1.car_damage"
+MOTION = "f1.motion"
 
 FieldReader = Callable[[bytes, Mapping[str, Any]], Any]
 
@@ -246,6 +249,7 @@ class F125Spec(GameSpec):
     car_telemetry: CarRecord = CAR_TELEMETRY_25
     car_status: CarRecord = CAR_STATUS_25
     car_damage: CarRecord = CAR_DAMAGE
+    car_motion: CarRecord = CAR_MOTION
     lap_data: CarRecord = LAP_DATA
 
     ers_modes: dict[int, str] = {
@@ -281,6 +285,7 @@ class F125Spec(GameSpec):
     }
 
     packet_channels: dict[int, tuple[str, bool]] = {
+        PACKET_MOTION: ("f1.motion", False),
         PACKET_SESSION: ("f1.session", False),
         PACKET_LAP_DATA: ("f1.lap_data", False),
         PACKET_EVENT: ("f1.event", True),
@@ -350,6 +355,10 @@ class F125Spec(GameSpec):
                 break
             cars.append(record.unpack_from(payload, offset))
         return hdr, cars
+
+    def parse_motion_packet(self, payload: bytes) -> dict[str, Any]:
+        hdr, cars = self._parse_car_array(payload, self.car_motion)
+        return {"header": hdr, "cars": cars}
 
     def parse_lap_data_packet(self, payload: bytes) -> dict[str, Any]:
         hdr, cars = self._parse_car_array(payload, self.lap_data)
@@ -451,6 +460,7 @@ class F125Spec(GameSpec):
     def parsers(self) -> dict[str, Callable[[bytes], Any]]:
         """Packet slot channel -> parser."""
         return {
+            "f1.motion": self.parse_motion_packet,
             "f1.session": self.parse_session_packet,
             "f1.lap_data": self.parse_lap_data_packet,
             "f1.participants": self.parse_participants_packet,
@@ -537,6 +547,8 @@ class F125Spec(GameSpec):
             # own car: telemetry
             "own_car.speed_kph": FieldSpec(TELEMETRY, tel("speed"), transform=float, min_val=0.0, max_val=450.0),
             "own_car.gear": FieldSpec(TELEMETRY, tel("gear"), min_val=-1, max_val=8),
+            "own_car.world_x": FieldSpec(MOTION, player(MOTION, lambda c: round(float(c.world_x), 1))),
+            "own_car.world_z": FieldSpec(MOTION, player(MOTION, lambda c: round(float(c.world_z), 1))),
             "own_car.throttle_pct": FieldSpec(TELEMETRY, tel("throttle"), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
             "own_car.brake_pct": FieldSpec(TELEMETRY, tel("brake"), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
             "own_car.rpm": FieldSpec(TELEMETRY, tel("engine_rpm"), min_val=0, max_val=20000),

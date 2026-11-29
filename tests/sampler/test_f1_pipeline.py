@@ -161,6 +161,7 @@ def _sample_f1_packets(
                 }
             },
         ),
+        "f1.motion": F1_25_PACKETS.pack_motion_packet(session_uid=session_uid, cars={0: (512.5, -88.25)}),
     }
 
 
@@ -957,10 +958,11 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             ]
             sampler = Sampler(buffer=buf, decoder=profile.build_decoder(), conn=conn, sinks=sinks)
 
-            # Step through each of the 6 ticks (6 slots per tick + 1 event on tick 5)
+            # Step through each of the 6 ticks (one record per packet + 1 event on tick 5)
+            slots = len(_sample_f1_packets())
             with buf:
                 for step_idx in range(6):
-                    count = 7 if step_idx == 4 else 6
+                    count = slots + 1 if step_idx == 4 else slots
                     buf.step(count)
                     sampler.tick()
             sampler.close(ended_at=3.1)

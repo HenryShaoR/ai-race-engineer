@@ -303,7 +303,7 @@ SQLite, WAL mode, `synchronous=NORMAL`, and a `busy_timeout` on every connection
 | `current_state` | Sampler | One upserted JSON row per domain, with `updated_at` and sequence number |
 | `laps` | Sampler | Lap time, sectors, compound, fuel at start and end, validity |
 | `samples` | Sampler | Downsampled history |
-| `traces` | Sampler | 10 Hz driving trace (pedals, speed, ERS, status bits) for lap comparison |
+| `traces` | Sampler | 10 Hz driving trace (pedals, speed, ERS, status bits, world position) for lap comparison and the track map |
 | `events` | Sampler | `id` (auto-increment), `session_id`, `type`, `priority`, `lap`, `created_at`, `valid_until`, `dedupe_key`, `payload` (JSON) |
 | `heartbeat` | Sampler | Timestamp, game, status |
 | `subscriptions` | App | `session_id`, `event_type`, `params`, `muted_until_lap` |

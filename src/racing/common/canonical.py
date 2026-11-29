@@ -172,6 +172,11 @@ class OwnCarState(Serde):
     # (None = use current_lap_invalid from the frame before the line).
     last_lap_invalid: bool | None = None
     lap_distance_m: float | None = None
+    # Where the car is on the ground, in metres (height left out), for drawing the track. Plotted
+    # with x to the right and z downward the track is not mirrored: checked against recordings for
+    # F1 25/26, AC, ACC (as the games report it) and rF2/LMU (x negated); AMS2 is unchecked.
+    world_x: float | None = None
+    world_z: float | None = None
     speed_kph: float | None = None
     gear: int | None = None
     rpm: int | None = None

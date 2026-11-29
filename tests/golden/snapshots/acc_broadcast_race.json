@@ -132,7 +132,9 @@
     "tc_level": 6,
     "throttle_pct": 0.0,
     "wing_damage_fl_pct": null,
-    "wing_damage_fr_pct": null
+    "wing_damage_fr_pct": null,
+    "world_x": null,
+    "world_z": null
    },
    "seq": 1223,
    "session_id": 1,
@@ -399,7 +401,9 @@
      "tc_level": null,
      "throttle_pct": null,
      "wing_damage_fl_pct": null,
-     "wing_damage_fr_pct": null
+     "wing_damage_fr_pct": null,
+     "world_x": null,
+     "world_z": null
     }
    },
    "recorded_at": 0.25,
@@ -470,7 +474,9 @@
      "tc_level": 6,
      "throttle_pct": 0.0,
      "wing_damage_fl_pct": null,
-     "wing_damage_fr_pct": null
+     "wing_damage_fr_pct": null,
+     "world_x": null,
+     "world_z": null
     },
     "tyres": {
      "age_laps": null,
@@ -522,7 +528,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "5fe05441e67c515aba54cfb138d9ff8eb2bf33dafd713c5f13bc279f06c016ee"
+  "sha256": "3b5e7d0b90407e80b2b84791d3eb406370410c5c219d889fbb7ec9ad987342b5"
  },
  "sessions": [
   {
@@ -579,6 +585,8 @@
     "own_car.throttle_pct": "native",
     "own_car.wing_damage_fl_pct": "unavailable",
     "own_car.wing_damage_fr_pct": "unavailable",
+    "own_car.world_x": "native",
+    "own_car.world_z": "native",
     "session.additional_laps": "unavailable",
     "session.game_id": "native",
     "session.ruleset": "unavailable",
@@ -654,7 +662,7 @@
     ],
     "counts": {
      "derived": 1,
-     "native": 60,
+     "native": 62,
      "unavailable": 35
     },
     "fields": {
@@ -697,7 +705,9 @@
        "own_car.speed_kph",
        "own_car.suspension_damage_pct",
        "own_car.tc_level",
-       "own_car.throttle_pct"
+       "own_car.throttle_pct",
+       "own_car.world_x",
+       "own_car.world_z"
       ],
       "session": [
        "session.game_id",
@@ -1989,7 +1999,9 @@
    "session_id": 1,
    "speed_kph": null,
    "status": 0,
-   "throttle_pct": null
+   "throttle_pct": null,
+   "world_x": null,
+   "world_z": null
   },
   "last": {
    "brake_pct": 0.0,
@@ -2004,8 +2016,10 @@
    "session_id": 1,
    "speed_kph": 90.400002,
    "status": 0,
-   "throttle_pct": 0.0
+   "throttle_pct": 0.0,
+   "world_x": null,
+   "world_z": null
   },
-  "sha256": "7972090bf60ac70a2a8b07b040271810299014d4ac93ba00bb838e651ee444b2"
+  "sha256": "914cd363948e52fd09c928dc31dc8ff35bc1829bca34e665a8b23a0614058b6c"
  }
 }

@@ -1,8 +1,8 @@
 """TraceSink: a compact, faster trace of the player's driving for lap comparison.
 
 Samples hold whole domain snapshots twice a second; pedal inputs change far faster, so this
-sink writes a narrow row (distance, speed, pedals, gear, ERS, a status bitmask) ten times a
-second. Rows after a rewind (F1 flashback) are deleted like samples.
+sink writes a narrow row (distance, speed, pedals, gear, ERS, a status bitmask, world position)
+ten times a second. Rows after a rewind (F1 flashback) are deleted like samples.
 """
 
 from __future__ import annotations
@@ -22,8 +22,9 @@ _YELLOWS = {FlagType.YELLOW, FlagType.DOUBLE_YELLOW}
 
 INSERT_TRACE = """
     INSERT INTO traces (session_id, lap_number, recorded_at, game_time_s, lap_distance_m, speed_kph,
-                        throttle_pct, brake_pct, gear, ers_store_pct, ers_deployed_j, ers_mode, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        throttle_pct, brake_pct, gear, ers_store_pct, ers_deployed_j, ers_mode, status,
+                        world_x, world_z)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 
@@ -64,5 +65,5 @@ class TraceSink(Sink):
         batch.add(INSERT_TRACE, (
             ctx.session_id, car.current_lap, frame.timestamp_s, frame.game_time_s, car.lap_distance_m,
             car.speed_kph, car.throttle_pct, car.brake_pct, car.gear, store, car.ers_deployed_this_lap_j,
-            car.ers_deploy_mode, status_bits(frame),
+            car.ers_deploy_mode, status_bits(frame), car.world_x, car.world_z,
         ))

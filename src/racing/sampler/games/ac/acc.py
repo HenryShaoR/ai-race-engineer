@@ -215,6 +215,16 @@ class AccSpec(AcSpec):
     def extension(self) -> TransportExtension | None:
         return None if self.broadcast else AccBroadcastExtension(self)
 
+    def player_coordinates(self, view: AcView, axis: int) -> float | None:
+        """ACC lists every car's position; the player's is the slot whose carID is playerCarID."""
+        g = view.graphics
+        if g is None:
+            return None
+        for i in range(max(0, min(int(g.activeCars), len(g.carID)))):
+            if g.carID[i] == g.playerCarID:
+                return round(float(g.carCoordinates[i][axis]), 1)
+        return None
+
     def build_field_map(self) -> dict[str, FieldSpec]:
         m = {k: v for k, v in super().build_field_map().items() if k not in ACC_REMOVED_FIELDS}
         m.update(

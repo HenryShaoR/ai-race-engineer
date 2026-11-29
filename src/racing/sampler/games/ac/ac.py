@@ -361,6 +361,10 @@ class AcSpec(ShmGameSpec):
 
     # ------------------------------------------------------------------ extractors
 
+    def player_coordinates(self, view: AcView, axis: int) -> float | None:
+        """The player's world position on ``axis`` (AC: carCoordinates is the player's own)."""
+        return round(float(view.graphics.carCoordinates[axis]), 1) if view.graphics is not None else None
+
     def p(self, attr: str, fn: Callable[[Any], Any] | None = None) -> ExtractorFn:
         return self._extractor("physics", attr, fn)
 
@@ -416,6 +420,8 @@ class AcSpec(ShmGameSpec):
                 "graphics", view_field(lambda v: bool(v.graphics.isInPit or v.graphics.isInPitLane) if v.graphics else None)
             ),
             "own_car.mandatory_pit_done": FieldSpec("graphics", self.g("mandatoryPitDone", bool)),
+            "own_car.world_x": FieldSpec("graphics", view_field(lambda v: self.player_coordinates(v, 0))),
+            "own_car.world_z": FieldSpec("graphics", view_field(lambda v: self.player_coordinates(v, 2))),
             # own car: physics
             "own_car.speed_kph": FieldSpec("physics", self.p("speedKmh", float), min_val=0.0, max_val=500.0),
             "own_car.gear": FieldSpec("physics", self.p("gear", lambda v: int(v) - 1), min_val=-1, max_val=10),

@@ -23,6 +23,7 @@ from racing.sampler.games.f1.f1_25 import (
     PACKET_CAR_TELEMETRY,
     PACKET_EVENT,
     PACKET_LAP_DATA,
+    PACKET_MOTION,
     PACKET_PARTICIPANTS,
     PACKET_SESSION,
     F125Spec,
@@ -366,6 +367,29 @@ class F1PacketWriter:
             values["front_right_wing_damage"] = int(d.get("fr_wing_damage", 0))
             # Any other CarDamage field by its record name, e.g. floor_damage=30.
             values.update({k: v for k, v in d.items() if k in values})
+            body.extend(record.pack(*values.values()))
+        return header + bytes(body)
+
+    def pack_motion_packet(
+        self,
+        *,
+        cars: Mapping[int, tuple[float, float]],
+        session_uid: int = 123456789,
+        frame_identifier: int = 1,
+        player_car_index: int = 0,
+    ) -> bytes:
+        """Build a PacketMotionData payload: each car's (world_x, world_z); the rest zero."""
+        header = self.pack_header(
+            packet_id=PACKET_MOTION,
+            session_uid=session_uid,
+            frame_identifier=frame_identifier,
+            player_car_index=player_car_index,
+        )
+        body = bytearray()
+        for idx in range(self.spec.max_cars):
+            record = self.spec.car_motion
+            values = dict.fromkeys(record.type._fields, 0)
+            values["world_x"], values["world_z"] = cars.get(idx, (0.0, 0.0))
             body.extend(record.pack(*values.values()))
         return header + bytes(body)
 

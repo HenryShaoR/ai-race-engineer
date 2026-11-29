@@ -122,6 +122,15 @@ class RecordingWriter:
             self._fp.close()
 
 
+# Channels a recording may carry under an older name: F1's motion packet was recorded as
+# "f1.packet_0" before it was decoded.
+RENAMED_CHANNELS = {"f1.packet_0": "f1.motion"}
+
+
+def _current_name(channel: str) -> str:
+    return RENAMED_CHANNELS.get(channel, channel)
+
+
 class RecordingReader:
     """Reads header metadata and framed records from a telemetry recording."""
 
@@ -152,7 +161,7 @@ class RecordingReader:
                     record_type=RecordType(rec_type),
                     timestamp_s=timestamp_s,
                     seq=seq,
-                    channel=channel_bytes.decode("utf-8"),
+                    channel=_current_name(channel_bytes.decode("utf-8")),
                     data=payload_bytes,
                 )
 

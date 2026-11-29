@@ -69,6 +69,7 @@ Rf2VehicleTelemetry = sparse_struct("Rf2VehicleTelemetry", 1888, [
     ("mLapStartET", 24, f64),
     ("mVehicleName", 32, _chars(64)),
     ("mTrackName", 96, _chars(64)),
+    ("mPos", 160, f64 * 3),  # world position, metres (y is up)
     ("mLocalVel", 184, f64 * 3),  # m/s, car coordinates
     ("mGear", 352, i32),  # -1 reverse, 0 neutral, 1+ forward
     ("mEngineRPM", 356, f64),
