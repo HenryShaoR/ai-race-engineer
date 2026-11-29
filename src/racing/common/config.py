@@ -255,7 +255,7 @@ class SamplerConfig:
         "udp_port": "sampler.games.f1.udp.port",
     }
 
-    game_id: str = _meta("f1", choices=frozenset(GAMES))
+    game_id: str = _meta("auto", choices=frozenset(GAMES))
     tick_hz: float = 20.0
     shm: ShmConfig = field(default_factory=ShmConfig)
     games: GamesConfig = field(default_factory=GamesConfig)

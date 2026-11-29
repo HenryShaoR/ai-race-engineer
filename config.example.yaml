@@ -15,7 +15,7 @@ sampler:
   # auto (Windows): use the first supported game found running, until that game is closed.
   # (F1 sends UDP telemetry; AC, ACC, rF2, LMU and AMS2 use Windows shared memory on the same PC.
   # rF2 needs the shared-memory plugin: see docs/setup/rfactor2.md)
-  game_id: f1
+  game_id: auto
   # Telemetry sampling frequency in Hz
   tick_hz: 20.0
   shm:

@@ -57,7 +57,7 @@ from tests.support.paths import REPO_ROOT
 class ConfigAndLoggingTests(unittest.TestCase):
     def test_load_default_and_yaml_config(self) -> None:
         default_cfg = load_config()
-        self.assertEqual(default_cfg.sampler.game_id, "f1")
+        self.assertEqual(default_cfg.sampler.game_id, "auto")
 
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "racing.yaml"

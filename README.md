@@ -145,7 +145,7 @@ log_level: INFO
 db:
   path: data/race_engineer.db
 sampler:
-  game_id: f1
+  game_id: auto
   tick_hz: 20.0
   games:
     f1:
