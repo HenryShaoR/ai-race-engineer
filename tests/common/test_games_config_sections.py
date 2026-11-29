@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import fields
 
 from racing.common.config import GamesConfig
-from racing.common.games import GAMES, config_section_for
+from racing.common.games import GAMES, config_section_for, display_name
 from racing.sampler.registry import default_registry
 
 
@@ -19,6 +19,14 @@ def test_every_game_section_is_a_games_config_field() -> None:
 
 def test_every_registered_game_has_rules() -> None:
     assert set(default_registry().list_games()) <= set(GAMES)
+
+
+def test_every_game_has_a_display_name() -> None:
+    assert all(rules.display_name for rules in GAMES.values())
+    assert display_name("acc") == "Assetto Corsa Competizione"
+    assert display_name("F1_25") == "F1 25"
+    assert display_name("newgame") == "newgame"
+    assert display_name(None) == "Unknown game"
 
 
 def test_config_section_for() -> None:

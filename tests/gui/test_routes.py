@@ -42,6 +42,16 @@ def test_status_reports_the_database_and_processes(settings) -> None:
     _run(settings, scenario)
 
 
+def test_games_are_listed_with_their_names(settings) -> None:
+    async def scenario(client: TestClient) -> None:
+        items = (await (await client.get("/api/games")).json())["items"]
+        by_id = {item["id"]: item for item in items}
+        assert by_id["acc"]["name"] == "Assetto Corsa Competizione"
+        assert by_id["f1_25"]["config_section"] == "f1"
+
+    _run(settings, scenario)
+
+
 def test_sessions_are_listed_with_paging(settings) -> None:
     async def scenario(client: TestClient) -> None:
         body = await (await client.get("/api/sessions?limit=10")).json()

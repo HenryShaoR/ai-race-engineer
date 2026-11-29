@@ -9,6 +9,7 @@ from typing import Any
 from aiohttp import web
 
 from racing.app.harness.repositories.history import SqliteHistoryRepository
+from racing.common.games import GAMES, display_name
 from racing.gui.context import GUI, GuiContext, is_local_request, json_error
 
 routes = web.RouteTableDef()
@@ -36,6 +37,14 @@ async def status_payload(gui: GuiContext) -> dict[str, Any]:
 async def get_status(request: web.Request) -> web.Response:
     # client_local: this browser runs on the GUI's own PC (only there is the config editor offered).
     return web.json_response({**await status_payload(request.app[GUI]), "client_local": is_local_request(request)})
+
+
+@routes.get("/api/games")
+async def list_games(request: web.Request) -> web.Response:
+    """Every supported game: its id (the config and database value), name and config section."""
+    items = [{"id": game_id, "name": display_name(game_id), "config_section": rules.config_section}
+             for game_id, rules in GAMES.items()]
+    return web.json_response({"items": items})
 
 
 @routes.post("/api/db/profile")
