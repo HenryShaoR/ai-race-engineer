@@ -197,7 +197,7 @@ class SessionStore:
             """,
             (target_id, placeholder_id),
         )
-        for table in ("samples", "traces", "pit_stops", "events", "conversation_turns"):
+        for table in ("samples", "traces", "events", "conversation_turns"):
             self.conn.execute(f"UPDATE {table} SET session_id = ? WHERE session_id = ?", (target_id, placeholder_id))
         self.conn.execute(
             """

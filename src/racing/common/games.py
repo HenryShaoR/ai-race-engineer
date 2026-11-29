@@ -23,9 +23,9 @@ class GameRules:
     config_section: str | None = None
     # How the game is named to people (the GUI); the id stays the config and DB value.
     display_name: str | None = None
-    # Rough pit-stop costs, used only when this session has no stop to measure: time lost driving
-    # the pit lane instead of the track, and time stood in the box for a tyre change.
-    pit_lane_loss_s: float = 20.0
+    # Rough pit-stop costs for the rejoin estimate: time lost driving the pit lane instead of the
+    # track (a drive-through), and time stood in the box for a usual stop.
+    drive_through_s: float = 20.0
     pit_stop_s: float = 15.0
 
     @property
@@ -78,7 +78,7 @@ GAMES: dict[str, GameRules] = {
     "auto": GameRules(game_id="auto", display_name="Detect automatically (the running game)"),
     "f1_26": GameRules(
         game_id="f1_26",
-        pit_lane_loss_s=18.0,
+        drive_through_s=18.0,
         pit_stop_s=2.5,
         display_name="F1 26",
         config_section="f1",
@@ -97,7 +97,7 @@ GAMES: dict[str, GameRules] = {
     ),
     "f1_25": GameRules(
         game_id="f1_25",
-        pit_lane_loss_s=18.0,
+        drive_through_s=18.0,
         pit_stop_s=2.5,
         display_name="F1 25",
         config_section="f1",
@@ -113,7 +113,7 @@ GAMES: dict[str, GameRules] = {
     ),
     "f1": GameRules(
         game_id="f1",
-        pit_lane_loss_s=18.0,
+        drive_through_s=18.0,
         pit_stop_s=2.5,
         display_name="F1 25 / F1 26 (detect automatically)",
         config_section="f1",
@@ -129,7 +129,7 @@ GAMES: dict[str, GameRules] = {
     ),
     "ac": GameRules(
         game_id="ac",
-        pit_lane_loss_s=20.0,
+        drive_through_s=20.0,
         pit_stop_s=15.0,
         display_name="Assetto Corsa",
         config_section="ac",
@@ -144,7 +144,7 @@ GAMES: dict[str, GameRules] = {
     ),
     "acc": GameRules(
         game_id="acc",
-        pit_lane_loss_s=25.0,
+        drive_through_s=25.0,
         pit_stop_s=30.0,
         display_name="Assetto Corsa Competizione",
         config_section="acc",
@@ -159,7 +159,7 @@ GAMES: dict[str, GameRules] = {
     ),
     "rf2": GameRules(
         game_id="rf2",
-        pit_lane_loss_s=25.0,
+        drive_through_s=25.0,
         pit_stop_s=30.0,
         display_name="rFactor 2",
         # Estimate: canonical wear is (1 - mWear) * 100; a USF 2000 wore ~1.2 %/lap at Zandvoort.
@@ -174,7 +174,7 @@ GAMES: dict[str, GameRules] = {
     ),
     "lmu": GameRules(
         game_id="lmu",
-        pit_lane_loss_s=25.0,
+        drive_through_s=25.0,
         pit_stop_s=30.0,
         display_name="Le Mans Ultimate",
         config_section="lmu",
@@ -195,7 +195,7 @@ GAMES: dict[str, GameRules] = {
     ),
     "ams2": GameRules(
         game_id="ams2",
-        pit_lane_loss_s=20.0,
+        drive_through_s=20.0,
         pit_stop_s=15.0,
         display_name="Automobilista 2",
         prompt=(

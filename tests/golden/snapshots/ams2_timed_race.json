@@ -398,20 +398,6 @@
    "session_id": 1
   }
  ],
- "pit_stops": [
-  {
-   "car_index": 0,
-   "entered_at": 150.0,
-   "entered_game_time_s": null,
-   "entry_distance_m": 2150.0,
-   "exit_distance_m": 2666.0,
-   "exited_at": 162.0,
-   "is_player": 1,
-   "lap": 2,
-   "session_id": 1,
-   "stationary_s": 0.0
-  }
- ],
  "samples": {
   "count": 300,
   "first": {
@@ -1482,12 +1468,11 @@
    "available": true,
    "data": {
     "breakdown": {
+     "drive_through_s": 20.0,
      "drive_throughs_pending": 0,
      "penalties_s": 0.0,
-     "pit_lane_loss_s": 20.0,
-     "pit_lane_loss_source": "rough default for this game",
      "stationary_s": 15.0,
-     "stationary_source": "rough default for this game",
+     "stationary_source": "typical stop for this game",
      "stop_go_pending_s": [],
      "time_penalties_s": 0
     },
@@ -1501,7 +1486,9 @@
     "car_behind": null,
     "current_position": 2,
     "estimated_position": 2,
-    "notes": [],
+    "notes": [
+     "Rough estimate: fixed pit-lane and stop times for this game."
+    ],
     "rejoin_lap_distance_m": 2748.8,
     "total_time_lost_s": 35.0
    },
@@ -1512,10 +1499,9 @@
    "available": true,
    "data": {
     "breakdown": {
+     "drive_through_s": 20.0,
      "drive_throughs_pending": 0,
      "penalties_s": 0.0,
-     "pit_lane_loss_s": 20.0,
-     "pit_lane_loss_source": "rough default for this game",
      "stationary_s": 30.0,
      "stationary_source": "given",
      "stop_go_pending_s": [],
@@ -1531,7 +1517,9 @@
     "car_behind": null,
     "current_position": 2,
     "estimated_position": 2,
-    "notes": [],
+    "notes": [
+     "Rough estimate: fixed pit-lane and stop times for this game."
+    ],
     "rejoin_lap_distance_m": 2102.5,
     "total_time_lost_s": 50.0
    },

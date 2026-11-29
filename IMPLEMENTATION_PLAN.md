@@ -304,7 +304,6 @@ SQLite, WAL mode, `synchronous=NORMAL`, and a `busy_timeout` on every connection
 | `laps` | Sampler | Lap time, sectors, compound, fuel at start and end, validity |
 | `samples` | Sampler | Downsampled history |
 | `traces` | Sampler | 10 Hz driving trace (pedals, speed, ERS, status bits) for lap comparison |
-| `pit_stops` | Sampler | Every car's pit-lane visits (entry/exit, stationary time) for pit-loss estimates |
 | `events` | Sampler | `id` (auto-increment), `session_id`, `type`, `priority`, `lap`, `created_at`, `valid_until`, `dedupe_key`, `payload` (JSON) |
 | `heartbeat` | Sampler | Timestamp, game, status |
 | `subscriptions` | App | `session_id`, `event_type`, `params`, `muted_until_lap` |
@@ -709,7 +708,7 @@ race-engineer/
                    components/ (game_clock.py, session_uid.py, penalties.py, lap_validity.py)
       games/       ac/ (structs, ac, app, acc, broadcast, acc_brake_bias.yaml), rf2/ (structs, rf2, lmu),
                    ams2/ (structs, ams2), f1/ (records, f1_25, f1_26, penalties, auto)
-      sinks/       base.py, current_state.py, samples.py, traces.py, pit_stops.py, laps.py, events.py
+      sinks/       base.py, current_state.py, samples.py, traces.py, laps.py, events.py
       rules/       base.py, debounce.py, flags.py, fuel.py, laps.py, pit.py, position.py,
                    native.py, flashback.py, race_finish.py, neighbors.py
     cli/           harness.py (racing-harness: tools, events and the agent, optionally over a replay)

@@ -36,7 +36,6 @@ _TABLES: dict[str, tuple[str, ...]] = {
     "current_state": (),
     "samples": ("id",),
     "traces": ("id",),
-    "pit_stops": ("id",),
 }
 _JSON_COLUMNS = {"capabilities", "payload"}
 # Tools that only read; called with these arguments.

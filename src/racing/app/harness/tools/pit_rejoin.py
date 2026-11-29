@@ -15,8 +15,8 @@ class PitRejoinTool(Tool):
         "Estimate the position the player would rejoin in if they pitted now, with the car just ahead and "
         "behind and the gaps to them. Includes pending penalties (time penalties served at the stop, "
         "drive-throughs, stop-and-gos). Pass stationary_s to set the time in the pit box (e.g. longer when "
-        "the driver wants to refuel); otherwise the last stop or a typical tyre change is used. The result "
-        "says where each figure came from, so say how sure the estimate is."
+        "the driver wants to refuel); otherwise a typical stop for the game is used. It uses fixed rough "
+        "pit-lane and stop times, so present the result as an approximation."
     )
     params_schema: dict[str, Any] = {
         "type": "object",

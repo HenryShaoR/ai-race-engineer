@@ -1,5 +1,5 @@
 -- Canonical SQLite schema for AI Race Engineer (WAL mode).
--- Sampler owns: sessions, current_state, laps, samples, events, heartbeat (and traces, migration 005; pit_stops, 006).
+-- Sampler owns: sessions, current_state, laps, samples, events, heartbeat (and traces, migration 005).
 -- App owns: subscriptions, settings.
 
 CREATE TABLE IF NOT EXISTS schema_migrations (

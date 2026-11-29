@@ -248,8 +248,7 @@ export interface PitEstimate {
   car_behind: RejoinCar | null;
   total_time_lost_s: number;
   breakdown: {
-    pit_lane_loss_s: number;
-    pit_lane_loss_source: string;
+    drive_through_s: number;
     stationary_s: number;
     stationary_source: string;
     penalties_s: number;

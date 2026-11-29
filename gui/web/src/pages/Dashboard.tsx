@@ -240,7 +240,7 @@ function PitLine({ estimate }: { estimate: PitEstimate }) {
   const behind = estimate.car_behind;
   const name = (c: NonNullable<PitEstimate["car_ahead"]>) => c.driver_name ?? `Car ${c.car_index}`;
   return (
-    <p className="small pit-line" title={`Pit lane ${estimate.breakdown.pit_lane_loss_s} s (${estimate.breakdown.pit_lane_loss_source}), `
+    <p className="small pit-line" title={`Pit lane ${estimate.breakdown.drive_through_s} s, `
       + `in the box ${estimate.breakdown.stationary_s} s (${estimate.breakdown.stationary_source})`
       + (estimate.breakdown.penalties_s ? `, penalties ${estimate.breakdown.penalties_s} s` : "")}>
       <strong>Pit now → P{estimate.estimated_position}</strong>

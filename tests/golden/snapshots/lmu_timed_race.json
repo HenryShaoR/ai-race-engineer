@@ -433,20 +433,6 @@
    "session_id": 1
   }
  ],
- "pit_stops": [
-  {
-   "car_index": 0,
-   "entered_at": 250.0,
-   "entered_game_time_s": null,
-   "entry_distance_m": 1750.0,
-   "exit_distance_m": 2170.0,
-   "exited_at": 262.0,
-   "is_player": 1,
-   "lap": 3,
-   "session_id": 1,
-   "stationary_s": 0.0
-  }
- ],
  "samples": {
   "count": 390,
   "first": {
@@ -1514,12 +1500,11 @@
    "available": true,
    "data": {
     "breakdown": {
+     "drive_through_s": 25.0,
      "drive_throughs_pending": 0,
      "penalties_s": 0.0,
-     "pit_lane_loss_s": 25.0,
-     "pit_lane_loss_source": "rough default for this game",
      "stationary_s": 30.0,
-     "stationary_source": "rough default for this game",
+     "stationary_source": "typical stop for this game",
      "stop_go_pending_s": [],
      "time_penalties_s": 0
     },
@@ -1528,6 +1513,7 @@
     "current_position": 1,
     "estimated_position": 1,
     "notes": [
+     "Rough estimate: fixed pit-lane and stop times for this game.",
      "A penalty of unknown kind is pending; it is not included."
     ],
     "rejoin_lap_distance_m": 1190.0,
@@ -1540,10 +1526,9 @@
    "available": true,
    "data": {
     "breakdown": {
+     "drive_through_s": 25.0,
      "drive_throughs_pending": 0,
      "penalties_s": 0.0,
-     "pit_lane_loss_s": 25.0,
-     "pit_lane_loss_source": "rough default for this game",
      "stationary_s": 30.0,
      "stationary_source": "given",
      "stop_go_pending_s": [],
@@ -1554,6 +1539,7 @@
     "current_position": 1,
     "estimated_position": 1,
     "notes": [
+     "Rough estimate: fixed pit-lane and stop times for this game.",
      "A penalty of unknown kind is pending; it is not included."
     ],
     "rejoin_lap_distance_m": 1190.0,

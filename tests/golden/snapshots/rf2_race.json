@@ -402,20 +402,6 @@
    "session_id": 1
   }
  ],
- "pit_stops": [
-  {
-   "car_index": 0,
-   "entered_at": 105.0,
-   "entered_game_time_s": null,
-   "entry_distance_m": 200.0,
-   "exit_distance_m": 1600.0,
-   "exited_at": 140.0,
-   "is_player": 1,
-   "lap": 1,
-   "session_id": 1,
-   "stationary_s": 0.0
-  }
- ],
  "samples": {
   "count": 260,
   "first": {
@@ -1485,28 +1471,29 @@
    "available": true,
    "data": {
     "breakdown": {
+     "drive_through_s": 25.0,
      "drive_throughs_pending": 0,
      "penalties_s": 0.0,
-     "pit_lane_loss_s": 10.0,
-     "pit_lane_loss_source": "your last stop this session",
      "stationary_s": 30.0,
-     "stationary_source": "rough default for this game",
+     "stationary_source": "typical stop for this game",
      "stop_go_pending_s": [],
      "time_penalties_s": 0
     },
     "car_ahead": {
      "car_index": 4,
      "driver_name": "Driver 4",
-     "gap_s": 41.5,
+     "gap_s": 56.5,
      "in_pits_now": false,
      "position_now": 1
     },
     "car_behind": null,
     "current_position": 2,
     "estimated_position": 2,
-    "notes": [],
-    "rejoin_lap_distance_m": 572.4,
-    "total_time_lost_s": 40.0
+    "notes": [
+     "Rough estimate: fixed pit-lane and stop times for this game."
+    ],
+    "rejoin_lap_distance_m": 4011.1,
+    "total_time_lost_s": 55.0
    },
    "data_age": 0.0,
    "reason": null
@@ -1515,10 +1502,9 @@
    "available": true,
    "data": {
     "breakdown": {
+     "drive_through_s": 25.0,
      "drive_throughs_pending": 0,
      "penalties_s": 0.0,
-     "pit_lane_loss_s": 10.0,
-     "pit_lane_loss_source": "your last stop this session",
      "stationary_s": 30.0,
      "stationary_source": "given",
      "stop_go_pending_s": [],
@@ -1527,16 +1513,18 @@
     "car_ahead": {
      "car_index": 4,
      "driver_name": "Driver 4",
-     "gap_s": 41.5,
+     "gap_s": 56.5,
      "in_pits_now": false,
      "position_now": 1
     },
     "car_behind": null,
     "current_position": 2,
     "estimated_position": 2,
-    "notes": [],
-    "rejoin_lap_distance_m": 572.4,
-    "total_time_lost_s": 40.0
+    "notes": [
+     "Rough estimate: fixed pit-lane and stop times for this game."
+    ],
+    "rejoin_lap_distance_m": 4011.1,
+    "total_time_lost_s": 55.0
    },
    "data_age": 0.0,
    "reason": null
