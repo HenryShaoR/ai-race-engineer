@@ -724,8 +724,16 @@ class StandingsOverride(FrameOverride[F1Packets]):
                     lap_distance_m=float(car.lap_distance),
                     last_lap_ms=int(car.last_lap_time_ms) or None,
                     best_lap_ms=None,
-                    gap_to_leader_s=_combine_ms(car.delta_to_race_leader_ms_part, car.delta_to_race_leader_minutes_part) / 1000.0 if pos > 1 else 0.0,
-                    gap_to_car_ahead_s=_combine_ms(car.delta_to_car_in_front_ms_part, car.delta_to_car_in_front_minutes_part) / 1000.0 if pos > 1 else 0.0,
+                    gap_to_leader_s=(
+                        _combine_ms(car.delta_to_race_leader_ms_part, car.delta_to_race_leader_minutes_part) / 1000.0
+                        if pos > 1
+                        else 0.0
+                    ),
+                    gap_to_car_ahead_s=(
+                        _combine_ms(car.delta_to_car_in_front_ms_part, car.delta_to_car_in_front_minutes_part) / 1000.0
+                        if pos > 1
+                        else None  # the leader has no car ahead, as in the other games
+                    ),
                     in_pits=int(car.pit_status) > 0,
                     tyre_compound=compounds.get(idx),
                     pit_stops=int(car.num_pit_stops),

@@ -27,7 +27,7 @@
       "car_index": 0,
       "current_lap": 4,
       "driver_name": "Leclerc",
-      "gap_to_car_ahead_s": 0.0,
+      "gap_to_car_ahead_s": null,
       "gap_to_leader_s": 0.0,
       "in_pits": false,
       "lap_distance_m": 2200.0,
