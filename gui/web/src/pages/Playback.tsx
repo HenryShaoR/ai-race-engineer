@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { create } from "zustand";
+import { BackIcon, PauseIcon, PlayIcon } from "../components/icons";
 import { Badge } from "../components/ui";
 import { api, useApi } from "../lib/api";
 import { DashContext, type DashSource, type StoreHook } from "../lib/dash";
@@ -67,22 +68,31 @@ function Controls({ detail, t, first, last, playing, speed, loading, onToggle, o
 }) {
   const gameName = useGameNames();
   return (
-    <div className="banner playback-bar">
-      <Badge tone="info">Playback</Badge>
-      <strong>{detail.track ?? "Unknown track"}</strong>
-      <span>{label(detail.session_type)}</span>
-      <span className="muted">{gameName(detail.game_id)}</span>
-      <button type="button" className="primary" onClick={onToggle}>{playing ? "Pause" : t >= last ? "Replay" : "Play"}</button>
-      <input type="range" className="playback-progress" aria-label="Playback position" min={first} max={last} step={0.5}
-             value={t} onChange={(e) => onSeek(Number(e.target.value))} />
-      <span className="muted playback-time">{elapsed(t - first)} / {elapsed(last - first)}</span>
-      <label className="muted">Speed{" "}
+    <div className="banner session-banner playback-bar">
+      <div className="banner-main">
+        <Link className="back-link" to={`/sessions/${detail.id}`}><BackIcon />Session details</Link>
+        <div className="banner-title">
+          <Badge tone="info">Playback</Badge>
+          <h1>{detail.track ?? "Unknown track"}</h1>
+        </div>
+        <div className="banner-meta">
+          <span>{label(detail.session_type)}</span>
+          <span>{gameName(detail.game_id)}</span>
+          {loading ? <span>loading…</span> : null}
+        </div>
+      </div>
+      <div className="playback-transport">
+        <button type="button" className="primary play-button" onClick={onToggle}
+                aria-label={playing ? "Pause" : t >= last ? "Replay" : "Play"} title={playing ? "Pause" : t >= last ? "Replay" : "Play"}>
+          {playing ? <PauseIcon /> : <PlayIcon />}
+        </button>
+        <input type="range" className="playback-progress" aria-label="Playback position" min={first} max={last} step={0.5}
+               value={t} onChange={(e) => onSeek(Number(e.target.value))} />
+        <span className="muted playback-time">{elapsed(t - first)} / {elapsed(last - first)}</span>
         <select value={speed} onChange={(e) => onSpeed(Number(e.target.value))} aria-label="Playback speed">
           {SPEEDS.map((s) => <option key={s} value={s}>{s}×</option>)}
         </select>
-      </label>
-      {loading ? <span className="muted small">loading…</span> : null}
-      <Link to={`/sessions/${detail.id}`}>Session details</Link>
+      </div>
     </div>
   );
 }

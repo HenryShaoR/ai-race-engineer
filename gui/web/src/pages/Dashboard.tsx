@@ -51,19 +51,28 @@ function SessionBanner({ live }: { live: boolean }) {
     : heartbeat?.status === "running" ? "Telemetry stale"
     : "No active session";
   return (
-    <div className="banner">
-      <Badge tone={tone}>{text}</Badge>
-      {session ? (
-        <>
-          {live ? null : <span className="muted">Last session:</span>}
-          <strong>{info?.track_name ?? session.track ?? "Unknown track"}</strong>
-          <span>{label(info?.session_type ?? session.session_type)}</span>
-          <span className="muted">{gameName(session.game_id)}</span>
-          {live ? null : <span className="muted">{session.ended_at ? `ended ${dateTime(session.ended_at)}` : `started ${dateTime(session.started_at)}`}</span>}
-          {info?.total_laps ? <span className="muted">{info.total_laps} laps</span> : null}
-        </>
-      ) : null}
-      {live || samplerUp ? null : <span className="muted">Start the sampler on the Processes page, then drive.</span>}
+    <div className="banner session-banner">
+      <div className="banner-main">
+        <div className="banner-title">
+          <Badge tone={tone} live={live}>{text}</Badge>
+          <h1>{session ? info?.track_name ?? session.track ?? "Unknown track" : "AI Race Engineer"}</h1>
+        </div>
+        {session ? (
+          <div className="banner-meta">
+            {live ? null : <span>Last session</span>}
+            <span>{label(info?.session_type ?? session.session_type)}</span>
+            <span>{gameName(session.game_id)}</span>
+            {info?.total_laps ? <span>{info.total_laps} laps</span> : null}
+            {live ? null : <span>{session.ended_at ? `ended ${dateTime(session.ended_at)}` : `started ${dateTime(session.started_at)}`}</span>}
+          </div>
+        ) : null}
+      </div>
+      {live || samplerUp ? null : (
+        <div className="banner-cta">
+          <span className="muted">Start the sampler, then drive.</span>
+          <Link className="button primary" to="/processes">Start the sampler</Link>
+        </div>
+      )}
     </div>
   );
 }
@@ -96,10 +105,10 @@ function DriveCard() {
   const car = useDash((s) => s.domains.own_car);
   const { ring } = useDashSource();
   return (
-    <Card title="Car" className="span-2">
+    <Card title="Car" className="area-car">
       <div className="stats">
-        <Stat label="Speed" value={num(car?.speed_kph, 0, " km/h")} />
-        <Stat label="Gear" value={car?.gear === 0 ? "N" : car?.gear === -1 ? "R" : num(car?.gear)} />
+        <Stat label="Speed" value={<>{num(car?.speed_kph, 0)}<span className="unit"> km/h</span></>} big />
+        <Stat label="Gear" value={car?.gear === 0 ? "N" : car?.gear === -1 ? "R" : num(car?.gear)} big />
         <Stat label="RPM" value={num(car?.rpm)} />
         <Stat label="TC / ABS" value={`${num(car?.tc_level)} / ${num(car?.abs_level)}`} />
         <Stat label="Brake bias" value={num(car?.brake_bias_pct, 1, "%")} />
@@ -144,11 +153,14 @@ function Sectors() {
 
 function LapCard() {
   const car = useDash((s) => s.domains.own_car);
+  const totalLaps = useDash((s) => s.domains.session?.total_laps);
   return (
-    <Card title="Lap">
-      <div className="stats">
-        <Stat label="Position" value={car?.position ? `P${car.position}` : DASH} />
-        <Stat label="Lap" value={num(car?.current_lap)} />
+    <Card title="Timing" className="area-timing">
+      <div className="lap-big">
+        <Stat label="Position" value={car?.position ? `P${car.position}` : DASH} big />
+        <Stat label="Lap" value={<>{num(car?.current_lap)}{totalLaps ? <span className="muted small"> / {totalLaps}</span> : null}</>} big />
+      </div>
+      <div className="lap-times">
         <Stat label="Current" value={lapTime(car?.current_lap_time_ms)} tone={car?.current_lap_invalid ? "bad" : undefined} />
         <Stat label="Last" value={lapTime(car?.last_lap_time_ms)} />
         <Stat label="Best" value={lapTime(car?.best_lap_time_ms)} tone="good" />
@@ -183,6 +195,9 @@ function Corner({ name, corner }: { name: string; corner: TyreCorner | undefined
     <div className={`tyre ${tone}`}>
       <span className="tyre-name">{name}</span>
       <span className="tyre-wear">{num(wear, 0, "%")}</span>
+      <div className="bar" role="meter" aria-label={`${name} wear`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={wear ?? undefined}>
+        <span style={{ width: `${Math.max(0, Math.min(100, wear ?? 0))}%` }} />
+      </div>
       <span className="muted">{num(corner?.surface_temp_c, 0, "°C")} · {num(corner?.pressure_psi, 1, " psi")}</span>
     </div>
   );
@@ -191,7 +206,7 @@ function Corner({ name, corner }: { name: string; corner: TyreCorner | undefined
 function TyresCard() {
   const tyres = useDash((s) => s.domains.tyres);
   return (
-    <Card title="Tyres" extra={<span className="muted">{tyres?.visual_compound ?? tyres?.compound ?? ""} {tyres?.age_laps ? `· ${tyres.age_laps} laps` : ""}</span>}>
+    <Card title="Tyres" className="area-tyres" extra={<span className="muted">{tyres?.visual_compound ?? tyres?.compound ?? ""} {tyres?.age_laps ? `· ${tyres.age_laps} laps` : ""}</span>}>
       <div className="tyre-grid">
         <Corner name="FL" corner={tyres?.fl} />
         <Corner name="FR" corner={tyres?.fr} />
@@ -292,7 +307,7 @@ function TrackMapCard() {
     <TrackMap standings={standings} trackLengthM={trackLength} zones={zones} ghost={ghost} outline={shape} />
   );
   return (
-    <Card title="Track map" className={outline ? "span-2" : ""} extra={
+    <Card title="Track map" className="area-map" extra={
       <span className="muted small" title={outline ? `Drawn from your lap ${outline.lap_number} (${lapTime(outline.lap_time_ms)})` : undefined}>
         {outline ? "circuit from your fastest clean lap" : "schematic until a clean lap"}
       </span>
@@ -313,7 +328,7 @@ function StandingsCard() {
   const standings = useDash((s) => s.domains.standings);
   const entries = [...(standings?.entries ?? [])].sort((a, b) => a.position - b.position);
   return (
-    <Card title="Standings" className="span-2 tall">
+    <Card title="Standings" className="area-standings">
       {entries.length === 0 ? <Empty>No standings from this game yet.</Empty> : (
         <table className="table compact">
           <thead><tr><th>P</th><th>Driver</th><th>Lap</th><th>Last</th><th>Best</th><th>Gap</th><th>Int</th><th /></tr></thead>
@@ -340,12 +355,12 @@ function StandingsCard() {
 function EventsCard() {
   const events = useDash((s) => s.events);
   return (
-    <Card title="Events" className="tall">
+    <Card title="Events" className="scroll">
       {events.length === 0 ? <Empty>No events yet.</Empty> : (
         <ul className="feed">
           {[...events].reverse().map((ev) => (
-            <li key={ev.id}>
-              <span className="muted">{clock(ev.created_at)}{ev.lap !== null ? ` · L${ev.lap}` : ""}</span>
+            <li key={ev.id} className={ev.critical ? "critical" : ""}>
+              <span className="meta">{clock(ev.created_at)}{ev.lap !== null ? ` · L${ev.lap}` : ""}</span>
               <span className={ev.critical ? "bad-text" : ""}>{label(ev.type)}</span>
             </li>
           ))}
@@ -358,12 +373,12 @@ function EventsCard() {
 function RadioCard() {
   const turns = useDash((s) => s.turns);
   return (
-    <Card title="Radio" className="tall">
-      {turns.length === 0 ? <Empty>No radio yet. Start the agent and press your push-to-talk key.</Empty> : (
+    <Card title="Radio" className="scroll">
+      {turns.length === 0 ? <Empty>No radio yet. Start the engineer and press your push-to-talk key.</Empty> : (
         <ul className="feed radio">
           {[...turns].reverse().map((turn) => (
             <li key={turn.id} className={turn.cancelled ? "cancelled" : ""}>
-              <span className="muted">{clock(turn.created_at)} · {label(turn.turn_kind)}</span>
+              <span className="meta">{clock(turn.created_at)} · {label(turn.turn_kind)}</span>
               {turn.text_in ? <span className="driver">{turn.text_in}</span> : null}
               {turn.text_out ? <span className="engineer">{turn.text_out}</span> : null}
             </li>
@@ -381,16 +396,21 @@ export function Dashboard({ banner }: { banner?: ReactNode } = {}) {
     <div className="page">
       {banner ?? <SessionBanner live={live} />}
       {live ? null : <RecentSessions />}
-      <div className={live ? "grid" : "grid last-session"}>
-        <DriveCard />
+      {live ? null : <h2 className="section-title">Where the last session ended</h2>}
+      <div className={live ? "dash" : "dash last-session"}>
         <LapCard />
-        <FuelCard />
+        <DriveCard />
+        <div className="stack area-side">
+          <FuelCard />
+          <ConditionsCard />
+        </div>
         <TyresCard />
-        <ConditionsCard />
         <TrackMapCard />
         <StandingsCard />
-        <EventsCard />
-        <RadioCard />
+        <div className="stack area-feed">
+          <EventsCard />
+          <RadioCard />
+        </div>
       </div>
     </div>
   );

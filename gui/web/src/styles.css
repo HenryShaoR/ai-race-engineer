@@ -185,6 +185,7 @@ main { padding: 24px 28px 40px; width: 100%; max-width: 1720px; margin: 0 auto; 
 .stat-label { color: var(--muted); font-size: 12px; }
 .stat-value { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .stat.big .stat-value { font-size: 34px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; }
+.stat-value .unit { font-size: 0.45em; font-weight: 500; color: var(--muted); letter-spacing: 0; }
 .stat.good .stat-value { color: var(--good); }
 .stat.warn .stat-value { color: var(--warn); }
 .stat.bad .stat-value { color: var(--bad); }
@@ -357,6 +358,9 @@ select option.fastest { color: var(--series-4); font-weight: 600; }
 .dash .area-standings { grid-column: span 8; max-height: 600px; }
 .dash .area-feed { grid-column: span 4; }
 .area-feed { min-height: 0; }
+.area-side > .card { flex: 1 1 auto; }
+.area-timing .sectors { margin-top: auto; }
+.area-tyres .tyre { justify-content: center; }
 .area-feed > .card { flex: 1 1 0; min-height: 220px; }
 @media (max-width: 1400px) {
   .dash .area-timing { grid-column: span 6; }
