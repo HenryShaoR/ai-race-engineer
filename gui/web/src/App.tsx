@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Route, Routes } from "react-router-dom";
+import { ConfigIcon, EngineerIcon, LiveIcon, ProcessesIcon, SessionsIcon } from "./components/icons";
 import { Badge } from "./components/ui";
 import { api } from "./lib/api";
 import type { Status } from "./lib/types";
@@ -14,10 +15,18 @@ import { Sessions } from "./pages/Sessions";
 import { useLive } from "./stores/live";
 import "./stores/telemetry";
 
-function ProcDot({ name }: { name: "sampler" | "agent" }) {
+const PROC_TITLE = { sampler: "Sampler", agent: "Engineer" } as const;
+
+function ProcStatus({ name }: { name: "sampler" | "agent" }) {
   const state = useLive((s) => s.procs[name]?.state ?? "stopped");
   const tone = state === "running" ? "good" : state === "crashed" ? "bad" : state === "stopping" ? "warn" : "idle";
-  return <span className={`dot ${tone}`} title={`${name}: ${state}`} />;
+  return (
+    <NavLink to="/processes" className="proc-status" title={`${PROC_TITLE[name]}: ${state}`}>
+      <span className={`dot ${tone}${state === "running" ? " pulse" : ""}`} />
+      <span className="proc-status-name">{PROC_TITLE[name]}</span>
+      <span className="proc-status-state">{state}</span>
+    </NavLink>
+  );
 }
 
 /** Whether this browser runs on the GUI's own PC; config is only offered there. */
@@ -29,23 +38,30 @@ function useIsHost(): boolean | null {
   return local;
 }
 
-function TopBar({ isHost }: { isHost: boolean }) {
+/** The sidebar on wide screens; on a phone the links become a bottom tab bar. */
+function SideBar({ isHost }: { isHost: boolean }) {
   const connected = useLive((s) => s.connected);
   const profile = useLive((s) => s.dbProfile);
   return (
-    <header className="topbar">
-      <span className="brand">AI Race Engineer</span>
-      <nav>
-        <NavLink to="/" end>Live</NavLink>
-        <NavLink to="/processes"><ProcDot name="sampler" /><ProcDot name="agent" /> Processes</NavLink>
-        <NavLink to="/engineer">Engineer</NavLink>
-        <NavLink to="/sessions">Sessions</NavLink>
-        {isHost ? <NavLink to="/config">Config</NavLink> : null}
+    <header className="sidebar">
+      <span className="brand"><span className="brand-mark" aria-hidden="true" />AI Race Engineer</span>
+      <nav className="nav" aria-label="Main">
+        <NavLink to="/" end><LiveIcon /><span>Live</span></NavLink>
+        <NavLink to="/engineer"><EngineerIcon /><span>Engineer</span></NavLink>
+        <NavLink to="/sessions"><SessionsIcon /><span>Sessions</span></NavLink>
+        <NavLink to="/processes"><ProcessesIcon /><span>Processes</span></NavLink>
+        {isHost ? <NavLink to="/config"><ConfigIcon /><span>Config</span></NavLink> : null}
       </nav>
-      <span className="topbar-right">
-        {profile === "replay" ? <Badge tone="info">replay database</Badge> : null}
-        {connected ? null : <Badge tone="bad">disconnected</Badge>}
-      </span>
+      <div className="sidebar-status">
+        <ProcStatus name="sampler" />
+        <ProcStatus name="agent" />
+        {profile === "replay" || !connected ? (
+          <div className="sidebar-badges">
+            {profile === "replay" ? <Badge tone="info">replay database</Badge> : null}
+            {connected ? null : <Badge tone="bad">disconnected</Badge>}
+          </div>
+        ) : null}
+      </div>
     </header>
   );
 }
@@ -62,8 +78,8 @@ export function App() {
   useEffect(() => connectLive(), []);
   const isHost = useIsHost();
   return (
-    <>
-      <TopBar isHost={isHost === true} />
+    <div className="shell">
+      <SideBar isHost={isHost === true} />
       <main>
         <Routes>
           <Route path="/" element={<Dashboard />} />
@@ -76,6 +92,6 @@ export function App() {
           <Route path="*" element={<Dashboard />} />
         </Routes>
       </main>
-    </>
+    </div>
   );
 }

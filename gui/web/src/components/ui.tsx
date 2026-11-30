@@ -14,17 +14,34 @@ export function Card({ title, extra, children, className = "" }: {
   );
 }
 
-export function Stat({ label, value, tone }: { label: string; value: ReactNode; tone?: "warn" | "bad" | "good" }) {
+/** A page's title, a line about it, and its actions on the right. */
+export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className={`stat ${tone ?? ""}`}>
+    <header className="page-head">
+      <div className="page-head-text">
+        <h1>{title}</h1>
+        {subtitle ? <p>{subtitle}</p> : null}
+      </div>
+      {actions ? <div className="page-head-actions">{actions}</div> : null}
+    </header>
+  );
+}
+
+export function Stat({ label, value, tone, big }: {
+  label: string; value: ReactNode; tone?: "warn" | "bad" | "good"; big?: boolean;
+}) {
+  return (
+    <div className={`stat ${tone ?? ""}${big ? " big" : ""}`}>
       <span className="stat-label">{label}</span>
       <span className="stat-value">{value}</span>
     </div>
   );
 }
 
-export function Badge({ tone, children }: { tone: "good" | "warn" | "bad" | "idle" | "info"; children: ReactNode }) {
-  return <span className={`badge ${tone}`}>{children}</span>;
+export function Badge({ tone, live, children }: {
+  tone: "good" | "warn" | "bad" | "idle" | "info"; live?: boolean; children: ReactNode;
+}) {
+  return <span className={`badge ${tone}${live ? " live" : ""}`}>{children}</span>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {
