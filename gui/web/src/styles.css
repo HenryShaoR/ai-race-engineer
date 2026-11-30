@@ -262,3 +262,4 @@ a.button.primary { background: var(--accent); border-color: var(--accent); color
 .latency { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .latency-bar { position: relative; flex: 0 1 240px; height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
 .latency-bar span { position: absolute; top: 0; bottom: 0; }
+.tool-result { max-height: 360px; overflow: auto; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-size: 12px; margin: 0; }

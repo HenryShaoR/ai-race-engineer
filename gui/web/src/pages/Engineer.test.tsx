@@ -3,6 +3,8 @@ import type { AgentDecision, AgentStatus } from "../lib/types";
 import { initialState, useLive } from "../stores/live";
 import { Engineer } from "./Engineer";
 
+vi.mock("../components/ToolRunner", () => ({ ToolRunner: () => null })); // tested on its own
+
 const status = (over: Partial<AgentStatus> = {}): AgentStatus => ({
   updated_at: Date.now() / 1000, pid: 1, running: true, backend: "TurnBasedBackend", provider: "openai", model: "gpt-x",
   game_id: "f1_25", session_id: 1, speaking: null, queued: 0,

@@ -3,6 +3,7 @@
 
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { TurnView } from "../components/SessionRadio";
+import { ToolRunner } from "../components/ToolRunner";
 import { Badge, Card, Empty, Stat } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { clock, DASH, label, num } from "../lib/format";
@@ -289,6 +290,7 @@ export function Engineer() {
         <CalloutCard status={status} live={live} />
       </div>
       <DecisionsCard decisions={decisions} />
+      <ToolRunner />
     </div>
   );
 }
