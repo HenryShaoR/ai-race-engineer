@@ -541,6 +541,21 @@ def _row_to_conversation_turn(row: sqlite3.Row) -> ConversationTurnRecord:
     )
 
 
+class PinnedSqliteRaceRepository(SqliteRaceRepository):
+    """A race repository whose "active session" is a given, possibly finished, session.
+
+    The services ask the repository for the active session; pinning it lets the same tools answer
+    about a past session (its post-session summary) exactly as they did during it.
+    """
+
+    def __init__(self, conn: sqlite3.Connection, session_id: int) -> None:
+        super().__init__(conn)
+        self._pinned = int(session_id)
+
+    def active_session(self) -> SessionRecord | None:
+        return self.get_session(self._pinned)
+
+
 class SqliteConversationRepository(ConversationRepository):
     """SQLite persistence for driver/engineer radio conversation turns."""
 

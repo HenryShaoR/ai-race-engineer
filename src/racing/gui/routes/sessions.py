@@ -6,6 +6,7 @@ import time
 
 from aiohttp import web
 
+from racing.app.harness import LocalHarness
 from racing.app.harness.repositories.history import SqliteHistoryRepository
 from racing.gui.context import GUI, is_local_request, json_error
 
@@ -92,6 +93,14 @@ async def get_frames(request: web.Request) -> web.Response:
         raise json_error(400, "from and to must be numbers (seconds)") from None
     limit = _int_query(request, "limit", 1000, low=1, high=5000)
     return web.json_response(await _history(request, lambda repo, sid: repo.frames(sid, start, end, limit)))
+
+
+@routes.get("/api/sessions/{sid}/summary")
+async def get_summary(request: web.Request) -> web.Response:
+    """The engineer's race summary (get_race_summary) for this session, as it stood at its end."""
+    result = await _history(
+        request, lambda repo, sid: LocalHarness.for_session(repo.connection, sid).call("get_race_summary").to_dict())
+    return web.json_response(result)
 
 
 @routes.get("/api/sessions/{sid}/traces")

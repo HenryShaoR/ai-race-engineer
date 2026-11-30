@@ -79,6 +79,10 @@ class SqliteHistoryRepository:
         self._conn = conn
         self._race = SqliteRaceRepository(conn)
 
+    @property
+    def connection(self) -> sqlite3.Connection:
+        return self._conn
+
     # ------------------------------------------------------------------ sessions
 
     def list_sessions(

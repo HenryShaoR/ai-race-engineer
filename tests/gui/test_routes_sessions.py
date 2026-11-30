@@ -81,3 +81,16 @@ def test_playback_frames_come_in_time_windows(settings) -> None:
         assert (await client.get(f"/api/sessions/{sid}/frames?from=x")).status == 400
 
     _run(settings, scenario)
+
+
+def test_a_finished_session_has_the_engineers_summary(settings) -> None:
+    async def scenario(client: TestClient) -> None:
+        sid = (await (await client.get("/api/sessions")).json())["items"][0]["id"]
+        summary = await (await client.get(f"/api/sessions/{sid}/summary")).json()
+        assert summary["available"], summary
+        data = summary["data"]
+        assert data["session"]["session_id"] == sid and data["session"]["track"] == "Monza"
+        assert data["position_and_gaps"]["position"] is not None
+        assert (await client.get("/api/sessions/999/summary")).status == 404
+
+    _run(settings, scenario)

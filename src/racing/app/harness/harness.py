@@ -19,6 +19,7 @@ from racing.app.harness.repositories.base import (
     SubscriptionRepository,
 )
 from racing.app.harness.repositories.sqlite import (
+    PinnedSqliteRaceRepository,
     SqliteConversationRepository,
     SqliteRaceRepository,
     SqliteSubscriptionRepository,
@@ -166,6 +167,15 @@ class LocalHarness(Harness):
             initial_cursor=initial_cursor,
             wear_cliff_pct=wear_cliff_pct,
             owned_connections=tuple(owned),
+        )
+
+    @classmethod
+    def for_session(cls, conn: sqlite3.Connection, session_id: int) -> LocalHarness:
+        """A harness whose tools answer about ``session_id`` (e.g. a finished race), read-only use."""
+        return cls(
+            race_repo=PinnedSqliteRaceRepository(conn, session_id),
+            sub_repo=SqliteSubscriptionRepository(conn),
+            heartbeat_timeout_s=None,
         )
 
     @property

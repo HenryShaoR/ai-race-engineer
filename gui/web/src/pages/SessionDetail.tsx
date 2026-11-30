@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { SessionDebrief } from "../components/SessionDebrief";
 import { LapCharts, LapSummary, LapTable } from "../components/SessionLaps";
 import { RadioTab, TimelineTab } from "../components/SessionRadio";
 import { TelemetryTab } from "../components/SessionTelemetry";
@@ -71,6 +72,7 @@ function Overview({ detail, laps }: { detail: Detail; laps: Lap[] }) {
         <Stat label="Radio" value={detail.turn_count} />
       </div>
       <LapSummary analysis={analysis} />
+      {detail.ended_at ? <SessionDebrief sid={detail.id} /> : null}
       <LapCharts analysis={analysis} />
     </>
   );

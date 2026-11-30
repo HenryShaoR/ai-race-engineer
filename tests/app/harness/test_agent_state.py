@@ -75,3 +75,16 @@ def test_a_turns_event_is_stored_and_read_back(tmp_path: Path) -> None:
     harness.record_conversation_turn(ConversationTurnRecord(id=None, session_id=None, created_at=2.0))
     assert [t.event_id for t in harness.recent_conversation()] == [9, None]
     harness.close()
+
+
+def test_a_harness_pinned_to_a_past_session_answers_about_it(tmp_path: Path) -> None:
+    conn = connect_db(tmp_path / "pinned.db")
+    apply_migrations(conn)
+    with conn:
+        for sid, track in ((1, "Monza"), (2, "Spa")):
+            conn.execute("INSERT INTO sessions (id, session_uid, game_id, track, session_type, started_at, capabilities) "
+                         "VALUES (?, ?, 'f1', ?, 'race', 0, '{}')", (sid, f"u{sid}", track))
+    assert LocalHarness.from_db(conn).active_session_id() == 2  # the newest
+    pinned = LocalHarness.for_session(conn, 1)
+    assert pinned.active_session_id() == 1
+    assert pinned.services.capabilities is not None  # built like any harness
