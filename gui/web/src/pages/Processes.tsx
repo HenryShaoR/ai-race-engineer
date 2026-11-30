@@ -1,7 +1,7 @@
 // Start, stop and watch the sampler and the agent.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Card, Empty } from "../components/ui";
+import { Badge, Card, Empty, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import { bytes, clock, dateTime } from "../lib/format";
 import type { LogLine, ProcInfo, ProcName, ProcStateName, Recording } from "../lib/types";
@@ -78,10 +78,10 @@ function SamplerCard() {
     mode === "live" ? { mode } : { mode, replay_path: recording, speed });
 
   return (
-    <Card title="Sampler" extra={<ProcHeader proc={proc} />}>
+    <Card title="Sampler" className={`proc-card ${proc?.state ?? "stopped"}`} extra={<ProcHeader proc={proc} />}>
       <p className="muted">Reads the game's telemetry and writes it to the database.</p>
       <Controls name="sampler" proc={proc} start={start}>
-        <div className="field-row">
+        <div className="choice">
           <label><input type="radio" checked={mode === "live"} onChange={() => setMode("live")} /> Live game</label>
           <label><input type="radio" checked={mode === "replay"} onChange={() => setMode("replay")} /> Replay a recording</label>
         </div>
@@ -108,10 +108,10 @@ function AgentCard() {
   const proc = useLive((s) => s.procs.agent);
   const [fake, setFake] = useState(false);
   return (
-    <Card title="Engineer" extra={<ProcHeader proc={proc} />}>
+    <Card title="Engineer" className={`proc-card ${proc?.state ?? "stopped"}`} extra={<ProcHeader proc={proc} />}>
       <p className="muted">The voice race engineer: reads the database, talks to you.</p>
       <Controls name="agent" proc={proc} start={() => api.post("/api/processes/agent/start", { fake })}>
-        <div className="field-row">
+        <div className="choice">
           <label><input type="checkbox" checked={fake} onChange={(e) => setFake(e.target.checked)} /> Offline test voice (no API calls)</label>
         </div>
       </Controls>
@@ -143,7 +143,7 @@ function LogView({ name }: { name: ProcName }) {
     <Card title={`${name === "agent" ? "Engineer" : "Sampler"} log`} className="span-2"
           extra={(
             <span className="field-row">
-              <input placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} />
+              <input type="search" placeholder="Filter" aria-label="Filter the log" value={filter} onChange={(e) => setFilter(e.target.value)} />
               <label><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow</label>
             </span>
           )}>
@@ -163,6 +163,7 @@ function LogView({ name }: { name: ProcName }) {
 export function Processes() {
   return (
     <div className="page">
+      <PageHeader title="Processes" subtitle="Start and stop the sampler and the engineer, and watch what they log." />
       <div className="grid two">
         <SamplerCard />
         <AgentCard />

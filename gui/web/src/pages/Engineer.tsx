@@ -4,7 +4,7 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { TurnView } from "../components/SessionRadio";
 import { ToolRunner } from "../components/ToolRunner";
-import { Badge, Card, Empty, Stat } from "../components/ui";
+import { Badge, Card, Empty, PageHeader, Stat } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { clock, DASH, label, num } from "../lib/format";
 import type { AgentCommand, AgentDecision, AgentStatus } from "../lib/types";
@@ -19,6 +19,9 @@ const HEALTH: Record<AgentHealth, { tone: "good" | "bad" | "idle"; text: string 
 
 const ACTION_TEXT: Record<AgentDecision["action"], string> = {
   speak_fixed: "callout", inject_and_respond: "spoke", inject_silent: "noted silently", drop: "dropped",
+};
+const ACTION_TONE: Record<AgentDecision["action"], "good" | "info" | "idle"> = {
+  speak_fixed: "good", inject_and_respond: "good", inject_silent: "info", drop: "idle",
 };
 
 type ActionFilter = "all" | "spoken" | "silent" | "dropped";
@@ -291,7 +294,7 @@ function DecisionsCard({ decisions }: { decisions: AgentDecision[] }) {
   // What the engineer said about each event (its callout or proactive turn), by event id.
   const said = useMemo(() => new Map(turns.filter((t) => t.event_id != null).map((t) => [t.event_id, t.text_out])), [turns]);
   return (
-    <Card title="Event decisions" extra={
+    <Card title="Event decisions" className="decisions" extra={
       <span className="filters">
         <select value={filter} onChange={(e) => setFilter(e.target.value as ActionFilter)} aria-label="Action">
           {Object.keys(FILTERS).map((f) => <option key={f} value={f}>{label(f)}</option>)}
@@ -303,7 +306,7 @@ function DecisionsCard({ decisions }: { decisions: AgentDecision[] }) {
       </span>
     }>
       {!shown.length ? <Empty>No events this session{filter !== "all" || type ? " match the filter" : ""}.</Empty> : (
-        <table className="table compact">
+        <div className="table-wrap"><table className="table compact">
           <thead><tr><th>Time</th><th>Lap</th><th>Event</th><th>Action</th><th>Why</th><th>Said</th></tr></thead>
           <tbody>
             {shown.map((d) => (
@@ -311,13 +314,13 @@ function DecisionsCard({ decisions }: { decisions: AgentDecision[] }) {
                 <td>{clock(d.created_at)}</td>
                 <td>{d.lap ?? DASH}</td>
                 <td>{label(d.event_type)}</td>
-                <td>{ACTION_TEXT[d.action] ?? d.action}</td>
+                <td><Badge tone={ACTION_TONE[d.action] ?? "idle"}>{ACTION_TEXT[d.action] ?? d.action}</Badge></td>
                 <td>{label(d.reason)}</td>
                 <td className="wrap">{d.event_id != null ? said.get(d.event_id) ?? "" : ""}</td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </Card>
   );
@@ -332,7 +335,8 @@ export function Engineer() {
   const agentProc = useLive((s) => s.procs.agent?.state);
   return (
     <div className="page">
-      <div className="grid">
+      <PageHeader title="Engineer" subtitle="What the engineer is doing, what it decided about each event, and ways to talk to it." />
+      <div className="grid three">
         <StatusCard status={status} health={health} />
         <MicCard status={status} health={health} />
         <PolicyCard status={status} />

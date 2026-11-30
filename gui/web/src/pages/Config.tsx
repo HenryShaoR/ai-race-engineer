@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { FormProvider, SectionBody } from "../components/SchemaForm";
 import { DeviceSelect, PttBindings } from "../components/VoiceSetup";
 import { VoiceTab } from "../components/VoiceTab";
-import { Badge, Card } from "../components/ui";
+import { Badge, Card, PageHeader } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { useGames } from "../lib/games";
 import {
@@ -179,8 +179,9 @@ export function Config() {
                            gamesIndex: schema.games_index, set, unset,
                            choiceLabels: { "sampler.game_id": gameLabels }, extras, widgets }}>
       <div className="page config-page">
+        <PageHeader title="Configuration"
+                    subtitle={<><code>{config.path}</code>{config.exists ? null : " (not created yet: defaults in use)"}</>} />
         <div className="savebar">
-          <span className="muted"><code>{config.path}</code>{config.exists ? null : " (not created yet: defaults in use)"}</span>
           {config.comments_supported ? null : <Badge tone="warn">saving drops comments</Badge>}
           <span className="savebar-right">
             {changes ? <span>{changes} unsaved change{changes === 1 ? "" : "s"}</span> : <span className="muted">No changes</span>}
