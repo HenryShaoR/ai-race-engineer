@@ -66,6 +66,7 @@ async def start_agent(request: web.Request) -> web.Response:
     if sampler.running:
         _use_profile(gui, sampler.meta.get("db_profile", gui.db.profile))
     argv = gui.supervisor.agent_argv(gui.db.path, fake=fake)
+    await gui.meter.stop()  # the engineer takes over the microphone (and publishes its own level)
     return await _start(gui, "agent", argv, {"db_profile": gui.db.profile, "fake": fake})
 
 

@@ -28,6 +28,15 @@ async def list_devices(request: web.Request) -> web.Response:
     return web.json_response(devices)
 
 
+@routes.get("/api/voice/meter")
+async def meter(request: web.Request) -> web.Response:
+    """The microphone level while the engineer is stopped (it publishes its own while it runs)."""
+    gui = request.app[GUI]
+    if gui.supervisor.get("agent").running:
+        raise json_error(409, "The engineer is using the microphone; its level is on the Engineer page")
+    return web.json_response(await gui.meter.read())
+
+
 @routes.post("/api/voice/bind")
 async def bind(request: web.Request) -> web.Response:
     gui = request.app[GUI]
