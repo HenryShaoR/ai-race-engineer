@@ -42,7 +42,7 @@ CALLOUT_CLIPS: dict[str, tuple[str, dict[str, Any]]] = {
     **{t: (t, {}) for t in FIXED_CALLOUT_EVENT_TYPES},
     "race_start": (EventType.GREEN_FLAG.value, {"race_start": True}),
     "virtual_safety_car": (EventType.SAFETY_CAR.value, {"status": "vsc", "active": True}),
-    "safety_car_ending": (EventType.SAFETY_CAR.value, {"status": "ending", "previous": "full", "active": True}),
+    "safety_car_ending": (EventType.SAFETY_CAR.value, {"status": "ending", "previous": "sc", "active": True}),
     "virtual_safety_car_ending": (EventType.SAFETY_CAR.value, {"status": "ending", "previous": "vsc", "active": True}),
 }
 

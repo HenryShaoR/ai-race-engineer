@@ -22,9 +22,9 @@ def _event(event_type: str, **payload: object) -> EventRecord:
 
 
 @pytest.mark.parametrize(("event", "clip"), [
-    (_event("safety_car", status="full", active=True), "safety_car"),
+    (_event("safety_car", status="sc", active=True), "safety_car"),
     (_event("safety_car", status="vsc", active=True), "virtual_safety_car"),
-    (_event("safety_car", status="ending", previous="full"), "safety_car_ending"),
+    (_event("safety_car", status="ending", previous="sc"), "safety_car_ending"),
     (_event("safety_car", status="ending", previous="vsc"), "virtual_safety_car_ending"),
     (_event("green_flag", cleared="formation", race_start=True), "race_start"),
     (_event("green_flag", cleared="safety_car", restart=True), "race_start"),

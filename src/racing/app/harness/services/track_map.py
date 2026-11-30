@@ -159,8 +159,11 @@ def _track_flags(flags: FlagsState | None) -> dict[str, Any]:
     if flags is None:
         return {"flag": FlagType.NONE.value, "safety_car": SafetyCarStatus.NONE.value,
                 "sector_flags": [FlagType.NONE.value] * 3}
-    return {"flag": flags.flag.value, "safety_car": flags.safety_car.value,
-            "sector_flags": [sf.value for sf in flags.sector_flags]}
+    out: dict[str, Any] = {"flag": flags.flag.value, "safety_car": flags.safety_car.value,
+                           "sector_flags": [sf.value for sf in flags.sector_flags]}
+    if flags.safety_car_ending:
+        out["safety_car_in_this_lap"] = True
+    return out
 
 
 def _nearby(player_rec: dict[str, Any] | None, others: list[dict[str, Any]]) -> list[dict[str, Any]]:

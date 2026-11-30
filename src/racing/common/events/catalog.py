@@ -177,7 +177,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
     EventTypeSpec(
         event_type=EventType.SAFETY_CAR,
         response=Response.CALLOUT,
-        description="Safety car or virtual safety car deployed or ending.",
+        description="Safety car or virtual safety car deployed, or in this lap (its end is a restart green flag).",
         priority=2,
         critical=True,
         mutable=True,
