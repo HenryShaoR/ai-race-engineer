@@ -146,6 +146,22 @@ class SqliteHistoryRepository:
             "total": total, "stride": stride,
         }
 
+    def frames(self, session_id: int, start: float, end: float, limit: int = 1000) -> dict[str, Any]:
+        """Samples as playback frames (every domain the sample holds) with ``start <= t < end``,
+        plus the session's first and last sample times so a player can size its progress bar."""
+        rows = self._conn.execute(
+            "SELECT recorded_at, payload FROM samples WHERE session_id = ? AND recorded_at >= ? AND recorded_at < ? "
+            "ORDER BY recorded_at LIMIT ?",
+            (int(session_id), float(start), float(end), max(1, int(limit))),
+        ).fetchall()
+        first, last, count = self._conn.execute(
+            "SELECT MIN(recorded_at), MAX(recorded_at), COUNT(*) FROM samples WHERE session_id = ?", (int(session_id),)
+        ).fetchone()
+        return {
+            "frames": [{"t": row[0], "domains": json.loads(row[1])} for row in rows],
+            "first": first, "last": last, "count": count,
+        }
+
     def traces_columns(self, session_id: int, *, lap: int | None = None, max_points: int = 5000) -> dict[str, Any]:
         """The 10 Hz driving trace as columns (see ``TRACE_COLUMNS``), thinned like ``samples_columns``."""
         where, params = "session_id = ?", [int(session_id)]

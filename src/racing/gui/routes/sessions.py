@@ -82,6 +82,18 @@ async def get_samples(request: web.Request) -> web.Response:
     return web.json_response(data)
 
 
+@routes.get("/api/sessions/{sid}/frames")
+async def get_frames(request: web.Request) -> web.Response:
+    """Playback frames: ?from=T&to=T (epoch seconds, sample times) and at most ?limit=N of them."""
+    try:
+        start = float(request.query.get("from", "0"))
+        end = float(request.query.get("to", "1e12"))
+    except ValueError:
+        raise json_error(400, "from and to must be numbers (seconds)") from None
+    limit = _int_query(request, "limit", 1000, low=1, high=5000)
+    return web.json_response(await _history(request, lambda repo, sid: repo.frames(sid, start, end, limit)))
+
+
 @routes.get("/api/sessions/{sid}/traces")
 async def get_traces(request: web.Request) -> web.Response:
     """The 10 Hz driving trace: ?lap=3&max_points=5000 (sessions recorded before it existed have none)."""

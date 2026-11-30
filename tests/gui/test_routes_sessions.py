@@ -65,3 +65,19 @@ def test_live_pit_estimate(settings) -> None:
         assert (await client.get("/api/live/pit-estimate?stationary_s=-1")).status == 400
 
     _run(settings, scenario)
+
+
+def test_playback_frames_come_in_time_windows(settings) -> None:
+    async def scenario(client: TestClient) -> None:
+        sid = (await (await client.get("/api/sessions")).json())["items"][0]["id"]
+        whole = await (await client.get(f"/api/sessions/{sid}/frames")).json()
+        assert whole["count"] == len(whole["frames"]) > 3
+        assert whole["first"] == whole["frames"][0]["t"] and whole["last"] == whole["frames"][-1]["t"]
+        assert {"own_car", "standings", "session"} <= set(whole["frames"][-1]["domains"])  # enough to draw every card
+        times = [f["t"] for f in whole["frames"]]
+        mid = times[len(times) // 2]
+        part = await (await client.get(f"/api/sessions/{sid}/frames", params={"from": mid, "to": times[-1], "limit": 2})).json()
+        assert [f["t"] for f in part["frames"]] == [t for t in times if mid <= t < times[-1]][:2]
+        assert (await client.get(f"/api/sessions/{sid}/frames?from=x")).status == 400
+
+    _run(settings, scenario)
