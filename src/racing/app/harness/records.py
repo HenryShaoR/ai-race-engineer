@@ -62,3 +62,4 @@ class ConversationTurnRecord(Serde):
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     cancelled: bool = False
     latency_ms: dict[str, float] = field(default_factory=dict)
+    event_id: int | None = None  # the event this turn spoke about (callouts and proactive turns)

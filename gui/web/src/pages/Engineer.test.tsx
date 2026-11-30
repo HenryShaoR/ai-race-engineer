@@ -75,6 +75,19 @@ describe("Engineer", () => {
     expect(screen.getByText("callout")).toBeTruthy();
   });
 
+  it("shows what the engineer said about an event", () => {
+    useLive.setState({
+      agentStatus: status(),
+      decisions: [decision(4, "speak_fixed", "yellow_flag")],
+      turns: [{ id: 1, session_id: 1, created_at: 1004, lap: 2, turn_kind: "fixed_callout", provider: null, model: null,
+                text_in: "[callout:yellow_flag]", text_out: "Yellow flag, sector two.", tool_calls: [], cancelled: false,
+                latency_ms: {}, event_id: 4 }],
+    });
+    render(<Engineer />);
+    expect(screen.getAllByText("Yellow flag, sector two.").length).toBeGreaterThan(0);
+    expect(screen.getByRole("table").textContent).toContain("Yellow flag, sector two.");
+  });
+
   it("sends a typed message and waits for the engineer to answer it", async () => {
     fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
       if (init?.method === "POST") return new Response(JSON.stringify({ id: 5 }), { status: 200 });

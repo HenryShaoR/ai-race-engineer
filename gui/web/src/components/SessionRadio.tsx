@@ -52,6 +52,8 @@ export function eventSummary(ev: RaceEvent): string {
 export function TimelineTab({ items }: { items: TimelineItem[] }) {
   const [show, setShow] = useState<"all" | "event" | "turn">("all");
   const shown = show === "all" ? items : items.filter((i) => i.kind === show);
+  // What the engineer said about each event, shown on the event's row.
+  const said = new Map(items.flatMap((i) => (i.kind === "turn" && i.event_id != null ? [[i.event_id, i.text_out] as const] : [])));
   return (
     <>
       <div className="chart-controls">
@@ -74,7 +76,10 @@ export function TimelineTab({ items }: { items: TimelineItem[] }) {
                 {item.kind === "event" ? (
                   <>
                     <td className={item.critical ? "bad-text" : ""}>{label(item.type)}</td>
-                    <td className="muted">{eventSummary(item)}</td>
+                    <td className="muted">
+                      {eventSummary(item)}
+                      {said.get(item.id) ? <div className="engineer">Said: {said.get(item.id)}</div> : null}
+                    </td>
                   </>
                 ) : (
                   <>

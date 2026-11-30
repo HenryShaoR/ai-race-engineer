@@ -65,3 +65,13 @@ def test_local_harness_records_decisions_for_the_events_session(tmp_path: Path) 
     status = SqliteAgentStateRepository(conn).status()
     assert status is not None and status["backend"] == "fake" and status["updated_at"] > 1e9  # wall time
     harness.close()
+
+
+def test_a_turns_event_is_stored_and_read_back(tmp_path: Path) -> None:
+    from racing.app.harness.records import ConversationTurnRecord
+
+    harness = LocalHarness.from_db(tmp_path / "turns.db", clock=lambda: 1.0)
+    harness.record_conversation_turn(ConversationTurnRecord(id=None, session_id=None, created_at=1.0, event_id=9))
+    harness.record_conversation_turn(ConversationTurnRecord(id=None, session_id=None, created_at=2.0))
+    assert [t.event_id for t in harness.recent_conversation()] == [9, None]
+    harness.close()

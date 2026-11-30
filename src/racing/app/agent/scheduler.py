@@ -149,6 +149,13 @@ def _should_preempt(incoming: ScheduledTurn, active: ScheduledTurn) -> bool:
     return False
 
 
+def _about(turn: Turn | None, event: EventRecord) -> Turn | None:
+    """Tag ``turn`` with the event it spoke about, so the GUI can show what each event led to."""
+    if turn is not None and turn.event_id is None:
+        turn.event_id = event.id
+    return turn
+
+
 class TurnScheduler:
     """Coordinates exclusive audio output ownership across driver, callout, and proactive turns."""
 
@@ -533,9 +540,9 @@ class TurnScheduler:
                 return await self._backend.text_turn(item.text)
             return await self._backend.driver_turn(item.audio_clip)
         if isinstance(item, CalloutTurn):
-            return await self._run_fixed_callout(item, token)
+            return _about(await self._run_fixed_callout(item, token), item.event)
         if isinstance(item, EventTurn):
-            return await self._backend.event_turn(item.event, respond=True)
+            return _about(await self._backend.event_turn(item.event, respond=True), item.event)
         raise TypeError(f"Unknown scheduled item {type(item).__name__}")
 
     async def _worker_loop(self) -> None:  # noqa: C901, PLR0915

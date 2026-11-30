@@ -235,6 +235,9 @@ function DecisionsCard({ decisions }: { decisions: AgentDecision[] }) {
     .filter((d) => !type || d.event_type === type)
     .slice().reverse(), [decisions, filter, type]);
   const types = useMemo(() => [...new Set(decisions.map((d) => d.event_type))].sort(), [decisions]);
+  const turns = useLive((s) => s.turns);
+  // What the engineer said about each event (its callout or proactive turn), by event id.
+  const said = useMemo(() => new Map(turns.filter((t) => t.event_id != null).map((t) => [t.event_id, t.text_out])), [turns]);
   return (
     <Card title="Event decisions" extra={
       <span className="filters">
@@ -249,7 +252,7 @@ function DecisionsCard({ decisions }: { decisions: AgentDecision[] }) {
     }>
       {!shown.length ? <Empty>No events this session{filter !== "all" || type ? " match the filter" : ""}.</Empty> : (
         <table className="table compact">
-          <thead><tr><th>Time</th><th>Lap</th><th>Event</th><th>Action</th><th>Why</th></tr></thead>
+          <thead><tr><th>Time</th><th>Lap</th><th>Event</th><th>Action</th><th>Why</th><th>Said</th></tr></thead>
           <tbody>
             {shown.map((d) => (
               <tr key={d.id} className={`decision ${d.action}`}>
@@ -258,6 +261,7 @@ function DecisionsCard({ decisions }: { decisions: AgentDecision[] }) {
                 <td>{label(d.event_type)}</td>
                 <td>{ACTION_TEXT[d.action] ?? d.action}</td>
                 <td>{label(d.reason)}</td>
+                <td className="wrap">{d.event_id != null ? said.get(d.event_id) ?? "" : ""}</td>
               </tr>
             ))}
           </tbody>

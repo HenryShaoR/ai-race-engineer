@@ -137,6 +137,7 @@ class RaceEngineerAgent:
             tool_calls=list(turn.tool_calls),
             cancelled=bool(turn.cancelled),
             latency_ms=dict(turn.latency_ms),
+            event_id=turn.event_id,
         )
         try:
             self.harness.record_conversation_turn(record)

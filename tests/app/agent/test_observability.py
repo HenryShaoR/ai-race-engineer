@@ -74,3 +74,30 @@ def test_status_is_published_a_few_times_a_second_and_on_stop() -> None:
     assert last["running"] is False and last["backend"] == "FakeVoiceBackend"
     assert "yellow_flag" in last["callout_types"]
     json.dumps(last)  # stored as JSON
+
+
+def test_turns_about_an_event_carry_its_id() -> None:
+    from racing.app.harness.records import ConversationTurnRecord
+
+    class _Turns(_RecordingHarness):
+        def __init__(self) -> None:
+            super().__init__()
+            self.turns: list[ConversationTurnRecord] = []
+
+        def record_conversation_turn(self, turn: ConversationTurnRecord) -> int | None:
+            self.turns.append(turn)
+            return len(self.turns)
+
+    harness = _Turns()
+    agent = _agent(harness)
+    callout = EventRecord(id=41, session_id=1, type="yellow_flag", priority=1, lap=2, created_at=100.0)
+    proactive = EventRecord(id=42, session_id=1, type="pit_entry", priority=2, lap=2, created_at=100.0)
+
+    async def main() -> None:
+        await agent.start()
+        await (await agent.scheduler.submit_fixed_callout(callout))
+        await (await agent.scheduler.submit_proactive_turn(proactive))
+        await agent.stop()
+
+    asyncio.run(main())
+    assert [(t.turn_kind, t.event_id) for t in harness.turns] == [("fixed_callout", 41), ("proactive_event", 42)]

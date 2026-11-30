@@ -54,6 +54,7 @@ class Turn:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     cancelled: bool = False
     latency_ms: dict[str, float] = field(default_factory=dict)
+    event_id: int | None = None  # the event a callout or proactive turn spoke about
 
 
 class VoiceBackend(ABC):

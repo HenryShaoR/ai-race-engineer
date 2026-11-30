@@ -286,6 +286,7 @@ class LocalHarness(Harness):
             tool_calls=list(turn.tool_calls),
             cancelled=turn.cancelled,
             latency_ms=dict(turn.latency_ms),
+            event_id=turn.event_id,
         )
         row_id = self._conv_repo.append(record)
         logger.debug(

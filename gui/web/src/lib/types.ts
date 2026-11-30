@@ -169,6 +169,8 @@ export interface ConversationTurn {
   tool_calls: Record<string, unknown>[];
   cancelled: boolean;
   latency_ms: Record<string, number>;
+  /** The event a callout or proactive turn spoke about. */
+  event_id?: number | null;
 }
 
 export type ProcName = "sampler" | "agent";

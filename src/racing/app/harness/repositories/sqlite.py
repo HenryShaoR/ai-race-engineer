@@ -537,6 +537,7 @@ def _row_to_conversation_turn(row: sqlite3.Row) -> ConversationTurnRecord:
         tool_calls=parsed_tools if isinstance(parsed_tools, list) else [],
         cancelled=bool(row["cancelled"]),
         latency_ms=parsed_latency if isinstance(parsed_latency, dict) else {},
+        event_id=row["event_id"] if "event_id" in row.keys() else None,
     )
 
 
@@ -554,9 +555,9 @@ class SqliteConversationRepository(ConversationRepository):
                 """
                 INSERT INTO conversation_turns (
                     session_id, created_at, lap, turn_kind, provider, model,
-                    text_in, text_out, tool_calls, cancelled, latency_ms
+                    text_in, text_out, tool_calls, cancelled, latency_ms, event_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record.session_id,
@@ -570,6 +571,7 @@ class SqliteConversationRepository(ConversationRepository):
                     tools_json,
                     1 if record.cancelled else 0,
                     latency_json,
+                    record.event_id,
                 ),
             )
             return int(cur.lastrowid)
