@@ -15,6 +15,8 @@ const decision = (id: number, action: AgentDecision["action"], event_type: strin
   id, session_id: 1, event_id: id, event_type, lap: 2, created_at: 1000 + id, action, reason: "because",
 });
 
+const stoppedAgent = { name: "agent" as const, state: "stopped" as const, pid: null, exit_code: null, started_at: null, argv: [] };
+
 const fetchMock = vi.fn();
 
 beforeEach(() => {
@@ -36,10 +38,16 @@ describe("Engineer", () => {
     fetchMock.mockImplementation(async () => new Response(JSON.stringify({
       reading: { level_dbfs: -52.5, ambient_dbfs: -70, min_rms_dbfs: -45, max_gate_dbfs: -26 }, error: null,
     })));
-    useLive.setState({ agentStatus: status({ running: false }) });
+    useLive.setState({ agentStatus: status({ running: false }), procs: { agent: stoppedAgent } });
     render(<Engineer />);
     await waitFor(() => expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("-52.5"));
     expect(fetchMock).toHaveBeenCalledWith("/api/voice/meter", expect.anything());
+  });
+
+  it("waits to know whether the engineer is running before opening the microphone", () => {
+    useLive.setState({ agentStatus: null }); // before the first live message
+    render(<Engineer />);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("does not open the microphone while the engineer has it", () => {

@@ -134,7 +134,9 @@ function useStandaloneMeter(enabled: boolean): { reading: MeterReading | null; e
 function MicCard({ status, health }: { status: AgentStatus | null; health: AgentHealth }) {
   const ptt = status?.ptt;
   const live = health === "running";
-  const standalone = useStandaloneMeter(!live);
+  // Not while the engineer runs, nor before its status has arrived (it holds the microphone then).
+  const agentProc = useLive((s) => s.procs.agent?.state);
+  const standalone = useStandaloneMeter(!live && agentProc !== undefined && agentProc !== "running");
   const badge = ptt && live
     ? <Badge tone={ptt.recording ? "good" : "idle"}>{ptt.source === "none" ? "always on" : ptt.recording ? "listening" : "push to talk"}</Badge>
     : <Badge tone="idle">test</Badge>;
@@ -173,6 +175,11 @@ function ChatCard({ live }: { live: boolean }) {
   const [text, setText] = useState("");
   const chat = useCommand();
   const stop = useCommand();
+  const log = useRef<HTMLDivElement>(null);
+  const newest = recent[recent.length - 1]?.id;
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight; // keep the newest turn in view
+  }, [newest]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -185,7 +192,7 @@ function ChatCard({ live }: { live: boolean }) {
   return (
     <Card title="Talk to the engineer"
           extra={<button type="button" disabled={!live || stop.busy} onClick={() => void stop.send("cancel_speech")}>Stop speaking</button>}>
-      {recent.length ? <div className="chat-log">{recent.map((t) => <TurnView key={t.id} turn={t} />)}</div>
+      {recent.length ? <div className="chat-log" ref={log}>{recent.map((t) => <TurnView key={t.id} turn={t} />)}</div>
         : <Empty>Nothing said this session yet.</Empty>}
       <form className="chat-input" onSubmit={submit}>
         <input type="text" value={text} maxLength={500} disabled={!live} aria-label="Message to the engineer"
