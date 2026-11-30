@@ -103,6 +103,7 @@ FLAGS: Mapping[int, FlagType] = {
 }
 YFS_RACE_HALT = 8
 FCY_STATES = frozenset(range(1, 8))  # pending .. resume
+FCY_ENDING_STATES = frozenset({6, 7})  # last lap, resume: the safety car comes in this lap
 
 PIT_LANE_MODES = frozenset({1, 2, 3})
 SCHEDULE_DRIVE_THROUGH, SCHEDULE_STOP_GO = 5, 6
@@ -315,7 +316,7 @@ def resolve_flags(sm: Ams2SharedMemory) -> FlagsState:
         safety_car = SafetyCarStatus.FULL
     elif int(sm.mSessionState) == SESSION_FORMATION:
         safety_car = SafetyCarStatus.FORMATION
-    return FlagsState(flag=flag, safety_car=safety_car)
+    return FlagsState(flag=flag, safety_car=safety_car, safety_car_ending=yfs in FCY_ENDING_STATES)
 
 
 # ---------------------------------------------------------------------- overrides
@@ -359,7 +360,7 @@ class SessionOverride(_Ams2Override):
 
 
 class FlagsOverride(_Ams2Override):
-    provides = ("flags.flag", "flags.safety_car")
+    provides = ("flags.flag", "flags.safety_car", "flags.safety_car_ending")
 
     def apply(self, view: Ams2View, raw: RawSnapshot, frame: CanonicalFrame) -> None:
         frame.flags = resolve_flags(view.sm)

@@ -748,7 +748,7 @@
     "flags.flag": "native",
     "flags.marshal_zones": "unavailable",
     "flags.safety_car": "native",
-    "flags.safety_car_ending": "unavailable",
+    "flags.safety_car_ending": "native",
     "flags.sector_flags": "unavailable",
     "fuel.fuel_capacity_kg": "native",
     "fuel.fuel_in_tank_kg": "native",
@@ -876,8 +876,8 @@
     ],
     "counts": {
      "derived": 1,
-     "native": 67,
-     "unavailable": 32
+     "native": 68,
+     "unavailable": 31
     },
     "fields": {
      "derived": {
@@ -888,7 +888,8 @@
      "native": {
       "flags": [
        "flags.flag",
-       "flags.safety_car"
+       "flags.safety_car",
+       "flags.safety_car_ending"
       ],
       "fuel": [
        "fuel.fuel_capacity_kg",
@@ -971,7 +972,6 @@
      "unavailable": {
       "flags": [
        "flags.marshal_zones",
-       "flags.safety_car_ending",
        "flags.sector_flags"
       ],
       "fuel": [

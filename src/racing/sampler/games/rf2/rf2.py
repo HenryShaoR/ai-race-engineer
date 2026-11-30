@@ -70,6 +70,7 @@ FLAG_BLUE = 6
 COUNT_LAP_NOT_TIME, COUNT_LAP_AND_TIME = 1, 2
 # mYellowFlagState 1-6: pending, pits closed, pit lead lap, pits open, last lap, resume.
 FCY_STATES = frozenset(range(1, 7))
+FCY_ENDING_STATES = frozenset({5, 6})  # last lap, resume: the safety car comes in this lap
 
 # Plugin header semantics, confirmed in rF2 (garage exit 4, drive-through 2, stop 3).
 RF2_PIT_STATES: Mapping[int, str] = {0: "none", 1: "request", 2: "entering", 3: "stopped", 4: "exiting"}
@@ -262,7 +263,8 @@ def _total_laps(info: Any) -> int | None:
 def resolve_flags(view: Rf2View) -> FlagsState:
     info, player = view.info, view.player
     phase = int(info.mGamePhase)
-    fcy = phase == PHASE_FCY or int(info.mYellowFlagState) in FCY_STATES
+    yfs = int(info.mYellowFlagState)
+    fcy = phase == PHASE_FCY or yfs in FCY_STATES
     racing = phase in (PHASE_GREEN, PHASE_FCY)
     sectors = tuple(
         FlagType.YELLOW if int(s) == SECTOR_YELLOW and racing else (FlagType.GREEN if racing else FlagType.NONE)
@@ -284,7 +286,8 @@ def resolve_flags(view: Rf2View) -> FlagsState:
         safety_car = SafetyCarStatus.FULL
     elif phase in (PHASE_FORMATION, PHASE_COUNTDOWN):
         safety_car = SafetyCarStatus.FORMATION
-    return FlagsState(flag=flag, safety_car=safety_car, sector_flags=sectors)  # type: ignore[arg-type]
+    return FlagsState(flag=flag, safety_car=safety_car, safety_car_ending=fcy and yfs in FCY_ENDING_STATES,
+                      sector_flags=sectors)  # type: ignore[arg-type]
 
 
 def standings(view: Rf2View) -> StandingsState:
@@ -339,7 +342,7 @@ class SessionOverride(_ScoringOverride):
 
 
 class FlagsOverride(_ScoringOverride):
-    provides = ("flags.flag", "flags.safety_car", "flags.sector_flags")
+    provides = ("flags.flag", "flags.safety_car", "flags.safety_car_ending", "flags.sector_flags")
 
     def apply(self, view: Rf2View, raw: RawSnapshot, frame: CanonicalFrame) -> None:
         frame.flags = resolve_flags(view)

@@ -125,6 +125,12 @@ def test_rf2_flags(si: dict, player: dict, flag: FlagType, sc: SafetyCarStatus, 
     assert (f.flags.flag, f.flags.safety_car, list(f.flags.sector_flags)) == (flag, sc, sectors)
 
 
+@pytest.mark.parametrize(("yfs", "ending"), [(0, False), (2, False), (4, False), (5, True), (6, True), (7, False)])
+def test_rf2_safety_car_ending_on_the_last_caution_lap_and_resume(yfs: int, ending: bool) -> None:
+    f = decode_rf2(info(mYellowFlagState=yfs), [car(0, 1, mIsPlayer=True)], [tel(0)])
+    assert f.flags.safety_car_ending is ending
+
+
 def test_rf2_standings_use_native_gaps_and_per_car_compounds() -> None:
     vehicles = [car(7, 3, mInPits=True, mNumPitstops=1), car(0, 2, mIsPlayer=True), car(4, 1), car(9, 0)]
     telems = [tel(4, mFrontTireCompoundName="Wet"), tel(0), tel(7)]

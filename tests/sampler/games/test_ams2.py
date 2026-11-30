@@ -143,6 +143,11 @@ def test_flags(kw: dict, flag: FlagType, sc: SafetyCarStatus) -> None:
     assert (f.flags.flag, f.flags.safety_car) == (flag, sc)
 
 
+@pytest.mark.parametrize(("yfs", "ending"), [(0, False), (2, False), (5, False), (6, True), (7, True), (8, False)])
+def test_safety_car_ending_on_the_last_caution_lap_and_resume(yfs: int, ending: bool) -> None:
+    assert decode(block(mYellowFlagState=yfs)).flags.safety_car_ending is ending
+
+
 def test_standings_order_names_and_progress_gaps() -> None:
     decoder = AMS2_SPEC.build_decoder()
     cars = lambda d0, d1: [dict(mRacePosition=2, mCurrentLapDistance=d0), dict(mRacePosition=1, mCurrentLapDistance=d1)]
