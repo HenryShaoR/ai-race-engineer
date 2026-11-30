@@ -41,6 +41,17 @@ def test_without_wall_clock_timestamps_stay_recording_relative(tmp_path: Path) -
         assert buf.last_timestamp_s == 1.0
 
 
+def test_recorded_time_puts_records_at_when_they_were_recorded(tmp_path: Path) -> None:
+    rec = tmp_path / "f1.rec"
+    _build_f1_replay_fixture(rec)
+    with ReplayBuffer(rec, speed=0.0, recorded_time=True) as buf:
+        buf.step_burst()
+        assert buf.header is not None
+        assert buf.last_timestamp_s == buf.header.created_at + 1.0  # the first record is 1 s into the capture
+    with pytest.raises(ValueError):
+        ReplayBuffer(rec, wall_clock=True, recorded_time=True)
+
+
 def test_paced_replay_sleeps_between_ticks_instead_of_spinning(tmp_path: Path) -> None:
     rec = tmp_path / "f1.rec"
     _build_f1_replay_fixture(rec)  # 9 s of recording: 0.18 s at speed 50
@@ -91,3 +102,16 @@ def test_harness_cli_uses_the_given_db(tmp_path: Path, isolated_config, capsys) 
 
     with pytest.raises(SystemExit):
         harness_cli(["--db", str(db), "--replay", str(tmp_path / "x.rec"), "tools"])
+
+
+def test_sampler_cli_imports_a_recording_at_its_recorded_time(tmp_path: Path, isolated_config) -> None:
+    rec = tmp_path / "f1.rec"
+    _build_f1_replay_fixture(rec)
+    db = tmp_path / "replay.db"
+    assert sampler_main(["--replay", str(rec), "--db", str(db), "--recorded-time"]) == 0
+    with ReplayBuffer(rec) as buf:
+        recorded = buf.header.created_at
+    conn = sqlite3.connect(db)
+    started_at, ended_at = conn.execute("SELECT started_at, ended_at FROM sessions").fetchone()
+    conn.close()
+    assert recorded <= started_at <= ended_at <= recorded + 15  # not the time it was imported

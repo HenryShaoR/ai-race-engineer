@@ -42,6 +42,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Shift replay timestamps to start at the current time so a live agent can follow the replay "
         "(default: on when --speed > 0)",
     )
+    parser.add_argument(
+        "--recorded-time",
+        action="store_true",
+        help="Shift replay timestamps to when the recording was made (importing a recording into the history)",
+    )
     return parser
 
 
@@ -84,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915
     apply_migrations(conn)
 
     if args.replay is not None:
-        wall_clock = args.wall_clock if args.wall_clock is not None else args.speed > 0
+        wall_clock = not args.recorded_time and (args.wall_clock if args.wall_clock is not None else args.speed > 0)
         logger.info(
             "Starting sampler replay (game_id=%s, db=%s, replay=%s, speed=%.2f, wall_clock=%s, log_level=%s)",
             game_id,
@@ -94,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915
             wall_clock,
             cfg.log_level,
         )
-        buf = ReplayBuffer(args.replay, speed=args.speed, wall_clock=wall_clock)
+        buf = ReplayBuffer(args.replay, speed=args.speed, wall_clock=wall_clock, recorded_time=args.recorded_time)
         sampler = Sampler(
             buffer=buf,
             decoder=registry.get(game_id).decoder(composite=composite),

@@ -197,6 +197,8 @@ class ReplayBuffer(TelemetryBuffer):
     timestamp is shifted so the first record lands at the wall-clock time the replay is opened;
     durations within the recording are kept, so timestamps run ahead of wall time at speed > 1.
     That lets a live agent (which uses ``time.time()``) read a replay without expiring its events.
+    With ``recorded_time`` they are shifted to when the recording was made instead (its header's
+    ``created_at`` is the capture's start), so an imported session shows the day it was driven.
     """
 
     def __init__(
@@ -207,12 +209,16 @@ class ReplayBuffer(TelemetryBuffer):
         clock: Callable[[], float] = time.monotonic,
         wall_clock: bool = False,
         wall_time: Callable[[], float] = time.time,
+        recorded_time: bool = False,
     ) -> None:
+        if wall_clock and recorded_time:
+            raise ValueError("Use either wall_clock or recorded_time, not both")
         if speed < 0.0:
             raise ValueError("Replay speed must be non-negative")
         self.recording_path = Path(recording_path)
         self.speed = float(speed)
         self.wall_clock = bool(wall_clock)
+        self.recorded_time = bool(recorded_time)
         self._wall_time = wall_time
         self._offset_s = 0.0
         self._clock = clock
@@ -238,7 +244,10 @@ class ReplayBuffer(TelemetryBuffer):
         self.header, self._records = reader.read_all()
         self._cursor = 0
         first_ts = self._records[0].timestamp_s if self._records else 0.0
-        self._offset_s = self._wall_time() - first_ts if self.wall_clock else 0.0
+        if self.wall_clock:
+            self._offset_s = self._wall_time() - first_ts
+        else:
+            self._offset_s = self.header.created_at if self.recorded_time else 0.0
         self._store.clear(first_ts + self._offset_s)
         self._start_real_s = None
         self._is_open = True
