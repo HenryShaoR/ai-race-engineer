@@ -36,7 +36,7 @@ def _sample_fields() -> frozenset[str]:
 SAMPLE_FIELDS = _sample_fields()
 
 #: The traces table's value columns (migration 005), in the order ``traces_columns`` returns them.
-TRACE_COLUMNS = ("lap_distance_m", "speed_kph", "throttle_pct", "brake_pct", "gear",
+TRACE_COLUMNS = ("lap_distance_m", "speed_kph", "throttle_pct", "brake_pct", "steer_pct", "gear",
                  "ers_store_pct", "ers_deployed_j", "ers_mode", "status")
 
 

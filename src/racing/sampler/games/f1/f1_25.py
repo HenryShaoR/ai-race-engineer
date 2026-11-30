@@ -551,6 +551,7 @@ class F125Spec(GameSpec):
             "own_car.world_z": FieldSpec(MOTION, player(MOTION, lambda c: round(float(c.world_z), 1))),
             "own_car.throttle_pct": FieldSpec(TELEMETRY, tel("throttle"), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
             "own_car.brake_pct": FieldSpec(TELEMETRY, tel("brake"), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
+            "own_car.steer_pct": FieldSpec(TELEMETRY, tel("steer"), transform=lambda v: round(float(v) * 100.0, 1), min_val=-100.0, max_val=100.0),
             "own_car.rpm": FieldSpec(TELEMETRY, tel("engine_rpm"), min_val=0, max_val=20000),
             "own_car.drs_active": FieldSpec(TELEMETRY, lambda p, c: bool(drs(p, c))),
             # driver aids and settings: car status

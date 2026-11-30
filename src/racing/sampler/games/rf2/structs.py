@@ -75,6 +75,7 @@ Rf2VehicleTelemetry = sparse_struct("Rf2VehicleTelemetry", 1888, [
     ("mEngineRPM", 356, f64),
     ("mFilteredThrottle", 420, f64),  # 0-1, after driving aids
     ("mFilteredBrake", 428, f64),  # 0-1
+    ("mFilteredSteering", 436, f64),  # -1 left to 1 right (checked against probe snapshots)
     ("mFuel", 524, f64),  # litres
     ("mEngineMaxRPM", 532, f64),
     ("mOverheating", 541, boolean),

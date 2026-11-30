@@ -483,6 +483,7 @@ class Rf2FamilySpec(ShmGameSpec):
             "own_car.world_z": FieldSpec(TELEMETRY, telem_x(lambda t: round(float(t.mPos[2]), 1))),
             "own_car.throttle_pct": FieldSpec(TELEMETRY, telem_x(lambda t: t.mFilteredThrottle), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
             "own_car.brake_pct": FieldSpec(TELEMETRY, telem_x(lambda t: t.mFilteredBrake), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
+            "own_car.steer_pct": FieldSpec(TELEMETRY, telem_x(lambda t: t.mFilteredSteering), transform=lambda v: round(float(v) * 100.0, 1), min_val=-100.0, max_val=100.0),
             "own_car.pit_limiter": FieldSpec(
                 TELEMETRY, telem_x(lambda t: bool(t.mSpeedLimiter) if t.mSpeedLimiterAvailable else None)
             ),

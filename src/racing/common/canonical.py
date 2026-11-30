@@ -182,6 +182,7 @@ class OwnCarState(Serde):
     rpm: int | None = None
     throttle_pct: float | None = None  # pedal input the car receives, 0-100
     brake_pct: float | None = None  # 0-100
+    steer_pct: float | None = None  # steering input, -100 full left to 100 full right
     drs_allowed: bool | None = None
     drs_active: bool | None = None
     in_pits: bool | None = None

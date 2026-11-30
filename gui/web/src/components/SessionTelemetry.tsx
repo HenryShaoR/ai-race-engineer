@@ -57,6 +57,11 @@ export const PRESETS = {
       { title: "Brake (%)", fields: ["brake_pct"], digits: 0, range: [0, 100] },
     ],
   },
+  steering: {
+    title: "Steering", source: "traces", yRange: [-100, 100],
+    series: [{ field: "steer_pct", label: "Steering (% left − / right +)", color: "var(--series-2)", digits: 0 }],
+    compare: [{ title: "Steering (%, left − / right +)", fields: ["steer_pct"], digits: 0, range: [-100, 100] }],
+  },
   gear: {
     title: "Gear", source: "traces",
     series: [{ field: "gear", label: "Gear", color: "var(--series-1)", digits: 0, stepped: true }],

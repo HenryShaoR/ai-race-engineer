@@ -115,6 +115,7 @@
     "sector1_time_ms": 27500,
     "sector2_time_ms": 30100,
     "speed_kph": 288.0,
+    "steer_pct": 0.0,
     "suspension_damage_pct": null,
     "tc_level": 1,
     "throttle_pct": 80.0,
@@ -634,6 +635,7 @@
      "sector1_time_ms": 27500,
      "sector2_time_ms": 30100,
      "speed_kph": 288.0,
+     "steer_pct": 0.0,
      "suspension_damage_pct": null,
      "tc_level": 1,
      "throttle_pct": 80.0,
@@ -818,6 +820,7 @@
      "sector1_time_ms": 27500,
      "sector2_time_ms": 30100,
      "speed_kph": 288.0,
+     "steer_pct": 0.0,
      "suspension_damage_pct": null,
      "tc_level": 1,
      "throttle_pct": 80.0,
@@ -937,7 +940,7 @@
    "sector": 2,
    "session_id": 1
   },
-  "sha256": "d984117861e70d40dfec9cb8778b888b166254d027d68926aa93a57f776011c8"
+  "sha256": "045caf9a9f85ced11f573cb555ad66976e12b6587175b38f6a9d17032c6b6e3b"
  },
  "sessions": [
   {
@@ -989,6 +992,7 @@
     "own_car.sector1_time_ms": "native",
     "own_car.sector2_time_ms": "native",
     "own_car.speed_kph": "native",
+    "own_car.steer_pct": "native",
     "own_car.suspension_damage_pct": "unavailable",
     "own_car.tc_level": "native",
     "own_car.throttle_pct": "native",
@@ -1072,7 +1076,7 @@
     ],
     "counts": {
      "derived": 0,
-     "native": 80,
+     "native": 81,
      "unavailable": 18
     },
     "fields": {
@@ -1120,6 +1124,7 @@
        "own_car.sector1_time_ms",
        "own_car.sector2_time_ms",
        "own_car.speed_kph",
+       "own_car.steer_pct",
        "own_car.tc_level",
        "own_car.throttle_pct",
        "own_car.wing_damage_fl_pct",
@@ -2707,6 +2712,7 @@
    "session_id": 1,
    "speed_kph": 288.0,
    "status": 0,
+   "steer_pct": 0.0,
    "throttle_pct": 80.0,
    "world_x": -119.5,
    "world_z": 340.2
@@ -2724,10 +2730,11 @@
    "session_id": 1,
    "speed_kph": 288.0,
    "status": 0,
+   "steer_pct": 0.0,
    "throttle_pct": 80.0,
    "world_x": -116.5,
    "world_z": 340.2
   },
-  "sha256": "c7b0a5de2eb4e15244ca7615d76b906f037ecdc650d87aa2c9d46326df52a15e"
+  "sha256": "2131dbbb6585350152556645d3dc63cee491991954e7e30842eb3f4676d3a727"
  }
 }

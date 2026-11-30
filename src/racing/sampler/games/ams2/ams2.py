@@ -483,6 +483,7 @@ class Ams2Spec(ShmGameSpec):
             "own_car.rpm": FieldSpec(CHANNEL, sm_x(lambda s: int(s.mRpm)), min_val=0, max_val=25000),
             "own_car.throttle_pct": FieldSpec(CHANNEL, sm_x(lambda s: s.mThrottle), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
             "own_car.brake_pct": FieldSpec(CHANNEL, sm_x(lambda s: s.mBrake), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
+            "own_car.steer_pct": FieldSpec(CHANNEL, sm_x(lambda s: s.mSteering), transform=lambda v: round(float(v) * 100.0, 1), min_val=-100.0, max_val=100.0),
             "own_car.pit_limiter": FieldSpec(CHANNEL, sm_x(lambda s: bool(int(s.mCarFlags) & CAR_SPEED_LIMITER))),
             "own_car.brake_bias_pct": FieldSpec(
                 # mBrakeBias is the rear share: 0.45 live with 55 % front shown in game.

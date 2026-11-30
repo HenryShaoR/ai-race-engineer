@@ -128,6 +128,7 @@
     "sector1_time_ms": null,
     "sector2_time_ms": null,
     "speed_kph": 90.400002,
+    "steer_pct": 0.0,
     "suspension_damage_pct": 0.0,
     "tc_level": 6,
     "throttle_pct": 0.0,
@@ -397,6 +398,7 @@
      "sector1_time_ms": null,
      "sector2_time_ms": null,
      "speed_kph": null,
+     "steer_pct": null,
      "suspension_damage_pct": null,
      "tc_level": null,
      "throttle_pct": null,
@@ -531,6 +533,7 @@
      "sector1_time_ms": null,
      "sector2_time_ms": null,
      "speed_kph": 90.400002,
+     "steer_pct": 0.0,
      "suspension_damage_pct": 0.0,
      "tc_level": 6,
      "throttle_pct": 0.0,
@@ -650,7 +653,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "00db053963e0257de25cd17c85d77e51495c2b2680dfc37f7c8a7b711ec5a196"
+  "sha256": "6caa1c8e7de2b2aeafe1489faa2b5611eb9628fdd82a64b13665cb3a1c9bdcf3"
  },
  "sessions": [
   {
@@ -702,6 +705,7 @@
     "own_car.sector1_time_ms": "native",
     "own_car.sector2_time_ms": "native",
     "own_car.speed_kph": "native",
+    "own_car.steer_pct": "native",
     "own_car.suspension_damage_pct": "native",
     "own_car.tc_level": "native",
     "own_car.throttle_pct": "native",
@@ -784,7 +788,7 @@
     ],
     "counts": {
      "derived": 1,
-     "native": 62,
+     "native": 63,
      "unavailable": 35
     },
     "fields": {
@@ -825,6 +829,7 @@
        "own_car.sector1_time_ms",
        "own_car.sector2_time_ms",
        "own_car.speed_kph",
+       "own_car.steer_pct",
        "own_car.suspension_damage_pct",
        "own_car.tc_level",
        "own_car.throttle_pct",
@@ -2121,6 +2126,7 @@
    "session_id": 1,
    "speed_kph": null,
    "status": 0,
+   "steer_pct": null,
    "throttle_pct": null,
    "world_x": null,
    "world_z": null
@@ -2138,10 +2144,11 @@
    "session_id": 1,
    "speed_kph": 90.400002,
    "status": 0,
+   "steer_pct": 0.0,
    "throttle_pct": 0.0,
    "world_x": null,
    "world_z": null
   },
-  "sha256": "914cd363948e52fd09c928dc31dc8ff35bc1829bca34e665a8b23a0614058b6c"
+  "sha256": "bbffbdcd9a7c7eee4e5588e6123e531056bb2cfda69ab9bf3b7dc7294d0c2f21"
  }
 }

@@ -85,6 +85,7 @@
     "sector1_time_ms": null,
     "sector2_time_ms": null,
     "speed_kph": 180.0,
+    "steer_pct": 0.0,
     "suspension_damage_pct": null,
     "tc_level": null,
     "throttle_pct": 0.0,
@@ -497,6 +498,7 @@
      "sector1_time_ms": null,
      "sector2_time_ms": null,
      "speed_kph": 180.0,
+     "steer_pct": 0.0,
      "suspension_damage_pct": null,
      "tc_level": null,
      "throttle_pct": 0.0,
@@ -646,6 +648,7 @@
      "sector1_time_ms": null,
      "sector2_time_ms": null,
      "speed_kph": 180.0,
+     "steer_pct": 0.0,
      "suspension_damage_pct": null,
      "tc_level": null,
      "throttle_pct": 0.0,
@@ -735,7 +738,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "c3423733879244ab51c43b12a621408bd9f37ff7a1ea51d0299907f41cf72f9e"
+  "sha256": "3536595c8cd240485d53cb2c64916a96a60464e53a235c104f348ccfebf3d9f2"
  },
  "sessions": [
   {
@@ -787,6 +790,7 @@
     "own_car.sector1_time_ms": "native",
     "own_car.sector2_time_ms": "native",
     "own_car.speed_kph": "native",
+    "own_car.steer_pct": "native",
     "own_car.suspension_damage_pct": "unavailable",
     "own_car.tc_level": "native",
     "own_car.throttle_pct": "native",
@@ -869,7 +873,7 @@
     ],
     "counts": {
      "derived": 1,
-     "native": 66,
+     "native": 67,
      "unavailable": 31
     },
     "fields": {
@@ -913,6 +917,7 @@
        "own_car.sector1_time_ms",
        "own_car.sector2_time_ms",
        "own_car.speed_kph",
+       "own_car.steer_pct",
        "own_car.tc_level",
        "own_car.throttle_pct",
        "own_car.world_x",
@@ -2240,6 +2245,7 @@
    "session_id": 1,
    "speed_kph": 180.0,
    "status": 0,
+   "steer_pct": 0.0,
    "throttle_pct": 0.0,
    "world_x": 0.0,
    "world_z": 0.0
@@ -2257,10 +2263,11 @@
    "session_id": 1,
    "speed_kph": 180.0,
    "status": 0,
+   "steer_pct": 0.0,
    "throttle_pct": 0.0,
    "world_x": 0.0,
    "world_z": 0.0
   },
-  "sha256": "9ce44757e1c478f91ebf81bbb4cdcf7b3d991b9cc207a45c48cfc866716de508"
+  "sha256": "e2c6f3e339a87101be4d183bc7b54affda87c6261cb2a6e847c0402fa3b9b1ce"
  }
 }

@@ -72,6 +72,7 @@
     "sector1_time_ms": null,
     "sector2_time_ms": null,
     "speed_kph": 90.400002,
+    "steer_pct": 0.0,
     "suspension_damage_pct": 0.0,
     "tc_level": 6,
     "throttle_pct": 0.0,
@@ -509,6 +510,7 @@
      "sector1_time_ms": null,
      "sector2_time_ms": null,
      "speed_kph": 90.400002,
+     "steer_pct": 0.0,
      "suspension_damage_pct": 0.0,
      "tc_level": 6,
      "throttle_pct": 0.0,
@@ -638,6 +640,7 @@
      "sector1_time_ms": null,
      "sector2_time_ms": null,
      "speed_kph": 90.400002,
+     "steer_pct": 0.0,
      "suspension_damage_pct": 0.0,
      "tc_level": 6,
      "throttle_pct": 0.0,
@@ -707,7 +710,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "3e05dd327e795c75b30ad833b142d0ab2e25165695c281cb49ef496bd5854290"
+  "sha256": "a3a591c1a5c4a27e496fdc148dee39ea6960a5aea410773a5c44589019f3185b"
  },
  "sessions": [
   {
@@ -759,6 +762,7 @@
     "own_car.sector1_time_ms": "native",
     "own_car.sector2_time_ms": "native",
     "own_car.speed_kph": "native",
+    "own_car.steer_pct": "native",
     "own_car.suspension_damage_pct": "native",
     "own_car.tc_level": "native",
     "own_car.throttle_pct": "native",
@@ -837,7 +841,7 @@
     ],
     "counts": {
      "derived": 1,
-     "native": 57,
+     "native": 58,
      "unavailable": 40
     },
     "fields": {
@@ -876,6 +880,7 @@
        "own_car.sector1_time_ms",
        "own_car.sector2_time_ms",
        "own_car.speed_kph",
+       "own_car.steer_pct",
        "own_car.suspension_damage_pct",
        "own_car.tc_level",
        "own_car.throttle_pct",
@@ -1962,6 +1967,7 @@
    "session_id": 1,
    "speed_kph": 90.400002,
    "status": 0,
+   "steer_pct": 0.0,
    "throttle_pct": 0.0,
    "world_x": 0.0,
    "world_z": 0.0
@@ -1979,10 +1985,11 @@
    "session_id": 1,
    "speed_kph": 90.400002,
    "status": 0,
+   "steer_pct": 0.0,
    "throttle_pct": 0.0,
    "world_x": 0.0,
    "world_z": 0.0
   },
-  "sha256": "bdd032fc8be3fc8a97808f845f13cad781ec69a5011cd5dd3b33199e854d5f17"
+  "sha256": "39de69025fce843a74114c196af133ba3061230d1f0892988f4a0846cc2674e1"
  }
 }

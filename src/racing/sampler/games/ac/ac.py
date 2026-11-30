@@ -428,6 +428,7 @@ class AcSpec(ShmGameSpec):
             "own_car.rpm": FieldSpec("physics", self.p("rpms"), min_val=0, max_val=25000),
             "own_car.throttle_pct": FieldSpec("physics", self.p("gas"), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
             "own_car.brake_pct": FieldSpec("physics", self.p("brake"), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
+            "own_car.steer_pct": FieldSpec("physics", self.p("steerAngle"), transform=lambda v: round(float(v) * 100.0, 1), min_val=-100.0, max_val=100.0),
             "own_car.pit_limiter": FieldSpec("physics", self.p("pitLimiterOn", bool)),
             "own_car.brake_bias_pct": FieldSpec(
                 "physics", self.p("brakeBias", lambda v: round(v * 100.0, 1)), min_val=1.0, max_val=99.0
