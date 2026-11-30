@@ -1,6 +1,6 @@
 // Live dashboard. Each card subscribes to only the domain it shows.
 
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { SessionTable } from "../components/SessionTable";
 import { TimeSeries, type SeriesSpec } from "../components/TimeSeries";
@@ -12,8 +12,9 @@ import { useGameNames } from "../lib/games";
 import { lapSectors, liveSectors } from "../lib/sectors";
 import { useNow } from "../lib/useNow";
 import type { FlagType, Lap, PitEstimate, SessionSummary, TrackOutline, TyreCorner } from "../lib/types";
-import { isSessionLive, useLive } from "../stores/live";
-import { HISTORY_S, speedRpm } from "../stores/telemetry";
+import { useDash, useDashSource } from "../lib/dash";
+import { isSessionLive } from "../stores/live";
+import { HISTORY_S } from "../stores/telemetry";
 
 const SPEED_RPM: SeriesSpec[] = [
   { label: "Speed (km/h)", color: "var(--series-1)", scale: "kph" },
@@ -26,16 +27,18 @@ const FLAG_TONE: Partial<Record<FlagType, "good" | "warn" | "bad" | "info">> = {
 };
 
 
+/** Whether to show the session as being driven: live now, or being played back. */
 function useIsLive(): boolean {
-  const session = useLive((s) => s.session);
-  const heartbeat = useLive((s) => s.heartbeat);
-  return isSessionLive(session, heartbeat, useNow());
+  const session = useDash((s) => s.session);
+  const heartbeat = useDash((s) => s.heartbeat);
+  const now = useNow();
+  return useDashSource().mode === "playback" || isSessionLive(session, heartbeat, now);
 }
 
 function SessionBanner({ live }: { live: boolean }) {
-  const session = useLive((s) => s.session);
-  const info = useLive((s) => s.domains.session);
-  const heartbeat = useLive((s) => s.heartbeat);
+  const session = useDash((s) => s.session);
+  const info = useDash((s) => s.domains.session);
+  const heartbeat = useDash((s) => s.heartbeat);
   const gameName = useGameNames();
   const samplerUp = heartbeat?.status === "waiting" || heartbeat?.status === "running";
   // After a session ends the sampler keeps listening, and in the game's menus each input flips
@@ -68,9 +71,9 @@ function SessionBanner({ live }: { live: boolean }) {
 const RECENT = 5;
 
 function RecentSessions() {
-  const sessionId = useLive((s) => s.session?.id);
-  const endedAt = useLive((s) => s.session?.ended_at);
-  const profile = useLive((s) => s.dbProfile);
+  const sessionId = useDash((s) => s.session?.id);
+  const endedAt = useDash((s) => s.session?.ended_at);
+  const profile = useDash((s) => s.dbProfile);
   const [items, setItems] = useState<SessionSummary[] | null>(null);
 
   // Not on every heartbeat: in the game's menus the sampler flips between waiting and running.
@@ -90,7 +93,8 @@ function RecentSessions() {
 }
 
 function DriveCard() {
-  const car = useLive((s) => s.domains.own_car);
+  const car = useDash((s) => s.domains.own_car);
+  const { ring } = useDashSource();
   return (
     <Card title="Car" className="span-2">
       <div className="stats">
@@ -101,7 +105,7 @@ function DriveCard() {
         <Stat label="Brake bias" value={num(car?.brake_bias_pct, 1, "%")} />
         {car?.pit_limiter ? <Stat label="Pit limiter" value="ON" tone="warn" /> : null}
       </div>
-      <TimeSeries ring={speedRpm} series={SPEED_RPM} windowS={HISTORY_S} />
+      <TimeSeries ring={ring} series={SPEED_RPM} windowS={HISTORY_S} />
     </Card>
   );
 }
@@ -112,11 +116,13 @@ function secs(ms: number | null): string {
 
 /** This lap's sectors (the one being driven counts up) and the last completed lap's. */
 function Sectors() {
-  const car = useLive((s) => s.domains.own_car);
-  const sid = useLive((s) => s.session?.id);
+  const car = useDash((s) => s.domains.own_car);
+  const sid = useDash((s) => s.session?.id);
   // Refetch when a lap completes (the last lap time changes): the sampler has stored its sectors by then.
   const laps = useApi<{ items: Lap[] }>(sid ? `/api/sessions/${sid}/laps?after=${car?.last_lap_time_ms ?? 0}` : null);
-  const last = laps.data?.items.at(-1);
+  // The newest completed lap before the one being driven (a playback has every lap stored already).
+  const current = car?.current_lap;
+  const last = laps.data?.items.filter((l) => current == null || l.lap_number < current).at(-1);
   const live = liveSectors(car);
   const done = lapSectors(last);
   return (
@@ -137,7 +143,7 @@ function Sectors() {
 }
 
 function LapCard() {
-  const car = useLive((s) => s.domains.own_car);
+  const car = useDash((s) => s.domains.own_car);
   return (
     <Card title="Lap">
       <div className="stats">
@@ -154,7 +160,7 @@ function LapCard() {
 }
 
 function FuelCard() {
-  const fuel = useLive((s) => s.domains.fuel);
+  const fuel = useDash((s) => s.domains.fuel);
   const margin = fuel?.fuel_margin_laps;
   return (
     <Card title="Fuel">
@@ -183,7 +189,7 @@ function Corner({ name, corner }: { name: string; corner: TyreCorner | undefined
 }
 
 function TyresCard() {
-  const tyres = useLive((s) => s.domains.tyres);
+  const tyres = useDash((s) => s.domains.tyres);
   return (
     <Card title="Tyres" extra={<span className="muted">{tyres?.visual_compound ?? tyres?.compound ?? ""} {tyres?.age_laps ? `· ${tyres.age_laps} laps` : ""}</span>}>
       <div className="tyre-grid">
@@ -197,8 +203,8 @@ function TyresCard() {
 }
 
 function ConditionsCard() {
-  const flags = useLive((s) => s.domains.flags);
-  const weather = useLive((s) => s.domains.weather);
+  const flags = useDash((s) => s.domains.flags);
+  const weather = useDash((s) => s.domains.weather);
   const flag = flags?.flag ?? "none";
   return (
     <Card title="Track">
@@ -252,8 +258,8 @@ function PitLine({ estimate }: { estimate: PitEstimate }) {
 
 /** The track's real outline, asked for again each lap (the first clean lap makes one). */
 function useOutline(): TrackOutline | null {
-  const session = useLive((s) => s.session);
-  const lap = useLive((s) => s.domains.own_car?.current_lap ?? 0);
+  const session = useDash((s) => s.session);
+  const lap = useDash((s) => s.domains.own_car?.current_lap ?? 0);
   const path = session?.track
     ? `/api/tracks/outline?${new URLSearchParams({ game_id: session.game_id, track: session.track, lap: String(lap) })}`
     : null;
@@ -261,11 +267,13 @@ function useOutline(): TrackOutline | null {
 }
 
 function TrackMapCard() {
-  const live = useIsLive();
+  // The pit estimate is about the race happening now: not for a playback.
+  const showing = useIsLive();
+  const live = useDashSource().mode === "live" && showing;
   const outline = useOutline();
-  const standings = useLive((s) => s.domains.standings);
-  const trackLength = useLive((s) => s.domains.session?.track_length_m);
-  const zones = useLive((s) => s.domains.flags?.marshal_zones);
+  const standings = useDash((s) => s.domains.standings);
+  const trackLength = useDash((s) => s.domains.session?.track_length_m);
+  const zones = useDash((s) => s.domains.flags?.marshal_zones);
   const estimate = usePitEstimate(live);
   const ghost = estimate?.rejoin_lap_distance_m != null
     ? { distanceM: estimate.rejoin_lap_distance_m, label: `P${estimate.estimated_position}` } : null;
@@ -291,7 +299,7 @@ function TrackMapCard() {
 }
 
 function StandingsCard() {
-  const standings = useLive((s) => s.domains.standings);
+  const standings = useDash((s) => s.domains.standings);
   const entries = [...(standings?.entries ?? [])].sort((a, b) => a.position - b.position);
   return (
     <Card title="Standings" className="span-2 tall">
@@ -319,7 +327,7 @@ function StandingsCard() {
 }
 
 function EventsCard() {
-  const events = useLive((s) => s.events);
+  const events = useDash((s) => s.events);
   return (
     <Card title="Events" className="tall">
       {events.length === 0 ? <Empty>No events yet.</Empty> : (
@@ -337,7 +345,7 @@ function EventsCard() {
 }
 
 function RadioCard() {
-  const turns = useLive((s) => s.turns);
+  const turns = useDash((s) => s.turns);
   return (
     <Card title="Radio" className="tall">
       {turns.length === 0 ? <Empty>No radio yet. Start the agent and press your push-to-talk key.</Empty> : (
@@ -355,11 +363,12 @@ function RadioCard() {
   );
 }
 
-export function Dashboard() {
+/** The dashboard's cards; ``banner`` replaces the live session banner (the playback controls). */
+export function Dashboard({ banner }: { banner?: ReactNode } = {}) {
   const live = useIsLive();
   return (
     <div className="page">
-      <SessionBanner live={live} />
+      {banner ?? <SessionBanner live={live} />}
       {live ? null : <RecentSessions />}
       <div className={live ? "grid" : "grid last-session"}>
         <DriveCard />
