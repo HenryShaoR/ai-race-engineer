@@ -1,6 +1,7 @@
 // Past sessions in the current database (live race history, or the replay database).
 
 import { useCallback, useEffect, useState } from "react";
+import { ImportRecording } from "../components/ImportRecording";
 import { SessionTable } from "../components/SessionTable";
 import { Card, Empty } from "../components/ui";
 import { api } from "../lib/api";
@@ -43,6 +44,7 @@ export function Sessions() {
           <button className={profile === "replay" ? "on" : ""} onClick={() => switchProfile("replay")}>Replays</button>
         </span>
       )}>
+        {profile === "replay" ? <ImportRecording onImported={load} /> : null}
         {error ? <p className="bad-text">{error}</p> : null}
         {items.length === 0 ? <Empty>No sessions in this database yet.</Empty> : (
           <SessionTable items={items} liveId={items.find((s) => s.id === activeId && !s.ended_at)?.id} />

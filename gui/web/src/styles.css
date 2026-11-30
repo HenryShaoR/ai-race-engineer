@@ -250,3 +250,4 @@ select option.fastest { color: var(--series-4); font-weight: 600; }
 .callout-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .table tr.decision.drop td { color: var(--muted); }
 .table tr.decision.speak_fixed td:nth-child(4), .table tr.decision.inject_and_respond td:nth-child(4) { color: var(--good); font-weight: 600; }
+.import-row { margin-bottom: 12px; }
