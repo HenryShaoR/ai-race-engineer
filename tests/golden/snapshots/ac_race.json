@@ -990,7 +990,7 @@
      {
       "critical": true,
       "currently_muted": false,
-      "description": "Safety car or virtual safety car deployed or ending.",
+      "description": "Safety car or virtual safety car deployed, or in this lap (its end is a restart green flag).",
       "event_type": "safety_car",
       "mandatory": false,
       "mutable": true,
