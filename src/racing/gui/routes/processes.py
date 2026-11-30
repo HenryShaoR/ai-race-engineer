@@ -7,6 +7,7 @@ from typing import Any
 
 from aiohttp import web
 
+from racing.common.recording import read_recording_header
 from racing.gui.context import GUI, GuiContext, json_error
 from racing.gui.supervisor import ProcessBusyError
 
@@ -51,6 +52,8 @@ async def start_sampler(request: web.Request) -> web.Response:
         raise json_error(400, "speed must be a number") from None
     if speed < 0:
         raise json_error(400, "speed must be >= 0")
+    if mode == "replay" and gui.importer.running:
+        raise json_error(409, f"Wait for the import of {gui.importer.recording} to finish: it writes the replay database")
     _use_profile(gui, mode)
     argv = gui.supervisor.sampler_argv(gui.db.path, replay=replay, speed=speed)
     meta = {"db_profile": mode, "mode": mode, "replay": replay.name if replay else None, "speed": speed}
@@ -105,6 +108,43 @@ async def process_logs(request: web.Request) -> web.Response:
     except ValueError:
         raise json_error(400, "tail must be an integer") from None
     return web.json_response({"lines": [line.to_dict() for line in proc.logs.tail(tail)]})
+
+
+# A session whose start lies this close after a recording's start came from that recording.
+_IMPORTED_WINDOW_S = (-5.0, 120.0)
+
+
+def _imported_session(conn, created_at: float) -> int | None:
+    row = conn.execute("SELECT id FROM sessions WHERE started_at BETWEEN ? AND ? ORDER BY id LIMIT 1",
+                       (created_at + _IMPORTED_WINDOW_S[0], created_at + _IMPORTED_WINDOW_S[1])).fetchone()
+    return int(row[0]) if row is not None else None
+
+
+@routes.post("/api/recordings/import")
+async def import_recording(request: web.Request) -> web.Response:
+    """Replay a recording into the replay database as fast as possible, at the time it was recorded."""
+    gui = request.app[GUI]
+    body = await request.json() if request.can_read_body else {}
+    recording = resolve_recording(gui, body.get("replay_path"))
+    sampler = gui.supervisor.get("sampler")
+    if sampler.running and sampler.meta.get("db_profile") == "replay":
+        raise json_error(409, "A replay is running into the replay database; stop it first")
+    if gui.importer.running:
+        raise json_error(409, f"Already importing {gui.importer.recording}")
+    try:
+        created_at = read_recording_header(recording).created_at
+    except (ValueError, EOFError, KeyError, OSError) as exc:
+        raise json_error(400, f"Not a readable recording: {exc}") from None
+    existing = await gui.db.run(lambda conn: _imported_session(conn, created_at), profile="replay")
+    if existing is not None:
+        raise json_error(409, f"This recording looks imported already (session {existing}); delete that session first")
+    gui.importer.start(recording, gui.settings.db_path("replay"))
+    return web.json_response(gui.importer.info())
+
+
+@routes.get("/api/recordings/import")
+async def import_status(request: web.Request) -> web.Response:
+    return web.json_response(request.app[GUI].importer.info())
 
 
 @routes.get("/api/recordings")

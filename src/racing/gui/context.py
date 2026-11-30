@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from aiohttp import web
 
 from racing.gui.dbaccess import DbAccess
+from racing.gui.imports import RecordingImport
 from racing.gui.live import LiveHub
 from racing.gui.meter import MicMeter
 from racing.gui.settings import GuiSettings
@@ -22,6 +23,7 @@ class GuiContext:
     hub: LiveHub
     supervisor: Supervisor
     meter: MicMeter
+    importer: RecordingImport
     # Held while racing-ptt waits for a push-to-talk press (one bind at a time).
     bind_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 

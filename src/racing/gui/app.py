@@ -12,6 +12,7 @@ from aiohttp import web
 
 from racing.gui.context import GUI, GuiContext, is_local_request
 from racing.gui.dbaccess import DbAccess
+from racing.gui.imports import RecordingImport
 from racing.gui.live import LiveHub
 from racing.gui.meter import MicMeter
 from racing.gui.routes import add_routes
@@ -95,6 +96,7 @@ async def _background(app: web.Application) -> AsyncIterator[None]:
     with contextlib.suppress(asyncio.CancelledError):
         await task
     await gui.meter.stop()
+    await gui.importer.stop()
     await gui.supervisor.shutdown()
     gui.db.close()
 
@@ -106,7 +108,8 @@ def create_app(settings: GuiSettings, *, supervisor_options: dict | None = None)
     supervisor = Supervisor(python_exe=settings.python_exe, cwd=settings.workdir, publish=hub.publish,
                             **(supervisor_options or {}))
     meter = MicMeter([settings.python_exe, "-m", PTT_MODULE, "meter", "--json"], cwd=settings.workdir)
-    app[GUI] = GuiContext(settings=settings, db=db, hub=hub, supervisor=supervisor, meter=meter)
+    importer = RecordingImport(python_exe=settings.python_exe, cwd=settings.workdir)
+    app[GUI] = GuiContext(settings=settings, db=db, hub=hub, supervisor=supervisor, meter=meter, importer=importer)
     add_routes(app)
     _add_static(app, settings)
     app.cleanup_ctx.append(_background)

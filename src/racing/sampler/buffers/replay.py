@@ -10,9 +10,11 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Callable, Iterator
 
+from racing.common.recording import RECORDING_MAGIC, RecordingHeader, parse_recording_header
 from racing.sampler.buffers.base import RawEvent, RawSnapshot, SlotStore, TelemetryBuffer
 
-RECORDING_MAGIC = b"AREREC01"
+__all__ = ["RECORDING_MAGIC", "RecordingHeader", "RecordingReader", "RecordingWriter", "ReplayBuffer"]
+
 _RECORD_HEADER_STRUCT = struct.Struct("<BdQII")
 
 
@@ -21,15 +23,6 @@ class RecordType(IntEnum):
 
     SLOT = 0
     EVENT = 1
-
-
-@dataclass(frozen=True)
-class RecordingHeader:
-    """File-level metadata stored at the start of a telemetry recording."""
-
-    game_id: str
-    transport: str
-    created_at: float
 
 
 @dataclass(frozen=True)
@@ -172,22 +165,7 @@ class RecordingReader:
 
     @staticmethod
     def _parse_header(fp) -> RecordingHeader:
-        magic = fp.read(len(RECORDING_MAGIC))
-        if magic != RECORDING_MAGIC:
-            raise ValueError(f"Invalid recording magic header: {magic!r}")
-        raw_len = fp.read(4)
-        if len(raw_len) < 4:
-            raise EOFError("Truncated metadata length in recording file")
-        (meta_len,) = struct.unpack("<I", raw_len)
-        meta_bytes = fp.read(meta_len)
-        if len(meta_bytes) < meta_len:
-            raise EOFError("Truncated metadata payload in recording file")
-        meta = json.loads(meta_bytes.decode("utf-8"))
-        return RecordingHeader(
-            game_id=str(meta["game_id"]),
-            transport=str(meta["transport"]),
-            created_at=float(meta["created_at"]),
-        )
+        return parse_recording_header(fp)
 
 
 class ReplayBuffer(TelemetryBuffer):
