@@ -30,6 +30,7 @@ from racing.sampler.game_spec import GameSpec
 from racing.sampler.games.f1.penalties import describe_penalty
 from racing.sampler.games.f1.records import (
     CAR_DAMAGE,
+    CAR_MOTION,
     CAR_STATUS_25,
     CAR_TELEMETRY_25,
     F1_WHEELS,
@@ -41,6 +42,7 @@ MAX_MARSHAL_ZONES = 21
 _FUEL_MIX_NAMES: dict[int, str] = {0: "lean", 1: "standard", 2: "rich", 3: "max"}
 MAX_WEATHER_SAMPLES = 64
 
+PACKET_MOTION = 0
 PACKET_SESSION = 1
 PACKET_LAP_DATA = 2
 PACKET_EVENT = 3
@@ -142,6 +144,12 @@ _ZONE_FLAGS: dict[int, FlagType] = {
     3: FlagType.YELLOW,
 }
 
+# Safety car event (SCAR): type 1 full, 2 virtual, 3 formation; event 0 deployed, 1 returning
+# (in this lap), 2 returned, 3 resume race.
+_SC_TYPES_ON_TRACK = (1, 2)
+_SC_DEPLOYED = 0
+_SC_RETURNING = 1
+
 _SAFETY_CAR_MAP: dict[int, SafetyCarStatus] = {
     0: SafetyCarStatus.NONE,
     1: SafetyCarStatus.FULL,
@@ -196,6 +204,22 @@ class F1Packets:
     def __init__(self, spec: F125Spec) -> None:
         self.spec = spec
         self._cache: dict[str, tuple[bytes, Any]] = {}
+        # Latched from the safety car event's "returning" until the status goes back to none.
+        self.safety_car_ending = False
+
+    def observe_events(self, raw: RawSnapshot) -> None:
+        """Track the safety car event: "returning" (in this lap) latches, a new deployment clears."""
+        for raw_event in raw.events:
+            native = self.spec.decode_event(raw_event)
+            if native is None or native.code != NativeCode.SAFETY_CAR:
+                continue
+            if int(native.payload.get("safety_car_type", 0)) not in _SC_TYPES_ON_TRACK:
+                continue  # the formation lap's car
+            phase = int(native.payload.get("event_type", -1))
+            if phase == _SC_RETURNING:
+                self.safety_car_ending = True
+            elif phase == _SC_DEPLOYED:
+                self.safety_car_ending = False
 
     def parse(self, channel: str, payload: bytes) -> Any:
         entry = self._cache.get(channel)
@@ -220,6 +244,7 @@ LAP_DATA_CH = "f1.lap_data"
 TELEMETRY = "f1.car_telemetry"
 STATUS = "f1.car_status"
 DAMAGE = "f1.car_damage"
+MOTION = "f1.motion"
 
 FieldReader = Callable[[bytes, Mapping[str, Any]], Any]
 
@@ -246,6 +271,7 @@ class F125Spec(GameSpec):
     car_telemetry: CarRecord = CAR_TELEMETRY_25
     car_status: CarRecord = CAR_STATUS_25
     car_damage: CarRecord = CAR_DAMAGE
+    car_motion: CarRecord = CAR_MOTION
     lap_data: CarRecord = LAP_DATA
 
     ers_modes: dict[int, str] = {
@@ -281,6 +307,7 @@ class F125Spec(GameSpec):
     }
 
     packet_channels: dict[int, tuple[str, bool]] = {
+        PACKET_MOTION: ("f1.motion", False),
         PACKET_SESSION: ("f1.session", False),
         PACKET_LAP_DATA: ("f1.lap_data", False),
         PACKET_EVENT: ("f1.event", True),
@@ -350,6 +377,10 @@ class F125Spec(GameSpec):
                 break
             cars.append(record.unpack_from(payload, offset))
         return hdr, cars
+
+    def parse_motion_packet(self, payload: bytes) -> dict[str, Any]:
+        hdr, cars = self._parse_car_array(payload, self.car_motion)
+        return {"header": hdr, "cars": cars}
 
     def parse_lap_data_packet(self, payload: bytes) -> dict[str, Any]:
         hdr, cars = self._parse_car_array(payload, self.lap_data)
@@ -451,6 +482,7 @@ class F125Spec(GameSpec):
     def parsers(self) -> dict[str, Callable[[bytes], Any]]:
         """Packet slot channel -> parser."""
         return {
+            "f1.motion": self.parse_motion_packet,
             "f1.session": self.parse_session_packet,
             "f1.lap_data": self.parse_lap_data_packet,
             "f1.participants": self.parse_participants_packet,
@@ -537,6 +569,11 @@ class F125Spec(GameSpec):
             # own car: telemetry
             "own_car.speed_kph": FieldSpec(TELEMETRY, tel("speed"), transform=float, min_val=0.0, max_val=450.0),
             "own_car.gear": FieldSpec(TELEMETRY, tel("gear"), min_val=-1, max_val=8),
+            "own_car.world_x": FieldSpec(MOTION, player(MOTION, lambda c: round(float(c.world_x), 1))),
+            "own_car.world_z": FieldSpec(MOTION, player(MOTION, lambda c: round(float(c.world_z), 1))),
+            "own_car.throttle_pct": FieldSpec(TELEMETRY, tel("throttle"), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
+            "own_car.brake_pct": FieldSpec(TELEMETRY, tel("brake"), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
+            "own_car.steer_pct": FieldSpec(TELEMETRY, tel("steer"), transform=lambda v: round(float(v) * 100.0, 1), min_val=-100.0, max_val=100.0),
             "own_car.rpm": FieldSpec(TELEMETRY, tel("engine_rpm"), min_val=0, max_val=20000),
             "own_car.drs_active": FieldSpec(TELEMETRY, lambda p, c: bool(drs(p, c))),
             # driver aids and settings: car status
@@ -660,6 +697,7 @@ class F1Decoder(FieldMapDecoder):
         self._packets = packets
 
     def prepare(self, raw: RawSnapshot) -> tuple[RawSnapshot, F1Packets]:
+        self._packets.observe_events(raw)
         return raw, self._packets
 
 
@@ -679,7 +717,7 @@ class FlagsOverride(FrameOverride[F1Packets]):
     """Track flag from the player's FIA flag and the marshal zones; sector and zone flags."""
 
     channels = frozenset({"f1.session", "f1.car_status"})
-    provides = ("flags.flag", "flags.sector_flags", "flags.marshal_zones")
+    provides = ("flags.flag", "flags.sector_flags", "flags.marshal_zones", "flags.safety_car_ending")
 
     def apply(self, view: F1Packets, raw: RawSnapshot, frame: CanonicalFrame) -> None:
         flags = frame.flags or FlagsState()
@@ -687,6 +725,8 @@ class FlagsOverride(FrameOverride[F1Packets]):
         formation_lap = False
         sess = view.get(raw, "f1.session")
         if sess is not None:
+            if sess.get("safety_car") not in (SafetyCarStatus.FULL, SafetyCarStatus.VIRTUAL):
+                view.safety_car_ending = False
             zones = sess["marshal_zones"]
             # Formation lap, or the session's first packets before marshal zones exist (the
             # formation status arrives ~1 s after the player's formation yellow).
@@ -711,6 +751,7 @@ class FlagsOverride(FrameOverride[F1Packets]):
             flags.flag = FlagType.GREEN
         else:
             flags.flag = FlagType.NONE
+        flags.safety_car_ending = view.safety_car_ending
         frame.flags = flags
 
 

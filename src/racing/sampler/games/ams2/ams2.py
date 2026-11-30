@@ -21,7 +21,7 @@ from __future__ import annotations
 import functools
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, ClassVar, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -33,6 +33,7 @@ from racing.common.canonical import (
     SessionState,
     SessionType,
     StandingsState,
+    combine_compounds,
 )
 from racing.common.units import (
     CORNERS,
@@ -103,6 +104,7 @@ FLAGS: Mapping[int, FlagType] = {
 }
 YFS_RACE_HALT = 8
 FCY_STATES = frozenset(range(1, 8))  # pending .. resume
+FCY_ENDING_STATES = frozenset({6, 7})  # last lap, resume: the safety car comes in this lap
 
 PIT_LANE_MODES = frozenset({1, 2, 3})
 SCHEDULE_DRIVE_THROUGH, SCHEDULE_STOP_GO = 5, 6
@@ -315,7 +317,7 @@ def resolve_flags(sm: Ams2SharedMemory) -> FlagsState:
         safety_car = SafetyCarStatus.FULL
     elif int(sm.mSessionState) == SESSION_FORMATION:
         safety_car = SafetyCarStatus.FORMATION
-    return FlagsState(flag=flag, safety_car=safety_car)
+    return FlagsState(flag=flag, safety_car=safety_car, safety_car_ending=yfs in FCY_ENDING_STATES)
 
 
 # ---------------------------------------------------------------------- overrides
@@ -359,7 +361,7 @@ class SessionOverride(_Ams2Override):
 
 
 class FlagsOverride(_Ams2Override):
-    provides = ("flags.flag", "flags.safety_car")
+    provides = ("flags.flag", "flags.safety_car", "flags.safety_car_ending")
 
     def apply(self, view: Ams2View, raw: RawSnapshot, frame: CanonicalFrame) -> None:
         frame.flags = resolve_flags(view.sm)
@@ -445,6 +447,7 @@ class Ams2Decoder(FieldMapDecoder):
 @dataclass(frozen=True)
 class Ams2Spec(ShmGameSpec):
     game_id: str = "ams2"
+    process_names: ClassVar[tuple[str, ...]] = ("ams2avx.exe", "ams2.exe", "ams2demoavx.exe", "ams2demo.exe")
 
     def block_specs(self) -> dict[str, ShmBlockSpec]:
         return {CHANNEL: ShmBlockSpec(BLOCK_NAME, SHARED_MEMORY_SIZE, Seqlock(offset=SEQUENCE_OFFSET),
@@ -473,11 +476,16 @@ class Ams2Spec(ShmGameSpec):
             "own_car.sector": FieldSpec(CHANNEL, player_x(lambda p: canonical_sector(p.mCurrentSector))),
             "own_car.lap_distance_m": FieldSpec(
                 CHANNEL, player_x(lambda p: round(float(p.mCurrentLapDistance), 1)), min_val=0.0),
+            "own_car.world_x": FieldSpec(CHANNEL, player_x(lambda p: round(float(p.mWorldPosition[0]), 1))),
+            "own_car.world_z": FieldSpec(CHANNEL, player_x(lambda p: round(float(p.mWorldPosition[2]), 1))),
             "own_car.in_pits": FieldSpec(CHANNEL, sm_x(lambda s: int(s.mPitMode) != 0)),
             "own_car.speed_kph": FieldSpec(CHANNEL, sm_x(lambda s: round(float(s.mSpeed) * 3.6, 1)),
                                            min_val=0.0, max_val=500.0),
             "own_car.gear": FieldSpec(CHANNEL, sm_x(lambda s: int(s.mGear)), min_val=-1, max_val=10),
             "own_car.rpm": FieldSpec(CHANNEL, sm_x(lambda s: int(s.mRpm)), min_val=0, max_val=25000),
+            "own_car.throttle_pct": FieldSpec(CHANNEL, sm_x(lambda s: s.mThrottle), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
+            "own_car.brake_pct": FieldSpec(CHANNEL, sm_x(lambda s: s.mBrake), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
+            "own_car.steer_pct": FieldSpec(CHANNEL, sm_x(lambda s: s.mSteering), transform=lambda v: round(float(v) * 100.0, 1), min_val=-100.0, max_val=100.0),
             "own_car.pit_limiter": FieldSpec(CHANNEL, sm_x(lambda s: bool(int(s.mCarFlags) & CAR_SPEED_LIMITER))),
             "own_car.brake_bias_pct": FieldSpec(
                 # mBrakeBias is the rear share: 0.45 live with 55 % front shown in game.
@@ -503,7 +511,8 @@ class Ams2Spec(ShmGameSpec):
                 min_val=0.0, max_val=300.0),
             "fuel.fuel_capacity_kg": FieldSpec(
                 CHANNEL, sm_x(lambda s: litres_to_kg(s.mFuelCapacity) or None), min_val=1.0, max_val=300.0),
-            "tyres.compound": FieldSpec(CHANNEL, sm_x(lambda s: cstr(s.mTyreCompound[0]) or None)),
+            "tyres.compound": FieldSpec(
+                CHANNEL, sm_x(lambda s: combine_compounds(*(cstr(s.mTyreCompound[i]) or None for i in range(4))))),
             "weather.air_temp_c": FieldSpec(CHANNEL, sm_x(lambda s: round(float(s.mAmbientTemperature), 1)),
                                             min_val=-40.0, max_val=80.0),
             "weather.track_temp_c": FieldSpec(CHANNEL, sm_x(lambda s: round(float(s.mTrackTemperature), 1)),
@@ -512,6 +521,7 @@ class Ams2Spec(ShmGameSpec):
                                           min_val=0.0, max_val=100.0),
         }
         for i, c in enumerate(CORNERS):
+            m[f"tyres.{c}.compound"] = FieldSpec(CHANNEL, sm_x(lambda s, i=i: cstr(s.mTyreCompound[i]) or None))
             m[f"tyres.{c}.wear_pct"] = FieldSpec(  # 0 = new, rises (~0.5 %/lap live)
                 CHANNEL, sm_x(lambda s, i=i: round(float(s.mTyreWear[i]) * 100.0, 2)), min_val=0.0, max_val=100.0)
             m[f"tyres.{c}.surface_temp_c"] = FieldSpec(

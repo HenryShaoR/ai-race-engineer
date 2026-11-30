@@ -1,0 +1,116 @@
+"""The aiohttp application: routes, static frontend, access checks, background tasks."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from typing import AsyncIterator, Awaitable, Callable
+from urllib.parse import urlsplit
+
+from aiohttp import web
+
+from racing.gui.context import GUI, GuiContext, is_local_request
+from racing.gui.dbaccess import DbAccess
+from racing.gui.imports import RecordingImport
+from racing.gui.live import LiveHub
+from racing.gui.meter import MicMeter
+from racing.gui.routes import add_routes
+from racing.gui.settings import GuiSettings
+from racing.gui.supervisor import Supervisor
+from racing.gui.tools import PTT_MODULE
+
+logger = logging.getLogger("racing.gui")
+Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
+VITE_DEV_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
+HOST_ONLY_PREFIXES = ("/api/config", "/api/voice")
+
+NOT_BUILT_PAGE = """<!doctype html><meta charset="utf-8"><title>AI Race Engineer</title>
+<body style="font-family:system-ui;max-width:40rem;margin:4rem auto;line-height:1.5">
+<h1>The GUI frontend is not built yet</h1>
+<p>Build it once with <code>npm --prefix gui/web ci</code> and <code>npm --prefix gui/web run build</code>,
+then reload. For frontend development run <code>npm --prefix gui/web run dev</code> and open
+<a href="http://localhost:5173">localhost:5173</a>. The API is up at <a href="/api/status">/api/status</a>.</p>
+</body>"""
+
+
+def _origin_allowed(request: web.Request, settings: GuiSettings) -> bool:
+    origin = request.headers.get("Origin")
+    if origin is None:
+        return True  # not a browser cross-site request (curl, the test client)
+    if urlsplit(origin).netloc == request.host:
+        return True
+    allowed = settings.extra_origins + (VITE_DEV_ORIGINS if settings.dev else ())
+    return origin in allowed
+
+
+@web.middleware
+async def access_middleware(request: web.Request, handler: Handler) -> web.StreamResponse:
+    """API and WebSocket calls must come from the GUI's own pages (no cross-site requests).
+
+    Configuration (and binding push-to-talk, which writes it) is only for the PC the GUI runs on:
+    other devices on the network can watch and drive sessions but not see or change config.yaml.
+    """
+    settings = request.app[GUI].settings
+    guarded = request.path.startswith("/api/") or request.path == "/ws"
+    if guarded and not _origin_allowed(request, settings):
+        return web.json_response({"error": "cross-origin request refused"}, status=403)
+    if request.path.startswith(HOST_ONLY_PREFIXES) and not is_local_request(request):
+        return web.json_response({"error": "Configuration can only be opened on the PC running the GUI"}, status=403)
+    try:
+        return await handler(request)
+    except web.HTTPException:
+        raise
+    except Exception:
+        if not request.path.startswith("/api/"):
+            raise
+        logger.exception("Unhandled error in %s %s", request.method, request.path)
+        return web.json_response({"error": "internal error (see the GUI log)"}, status=500)
+
+
+def _add_static(app: web.Application, settings: GuiSettings) -> None:
+    index = settings.static_dir / "index.html"
+    assets = settings.static_dir / "assets"
+    if assets.is_dir():
+        app.router.add_static("/assets", assets)
+
+    async def spa(request: web.Request) -> web.StreamResponse:
+        if request.path.startswith("/api/"):
+            raise web.HTTPNotFound()
+        if not index.is_file():
+            return web.Response(text=NOT_BUILT_PAGE, content_type="text/html")
+        candidate = (settings.static_dir / request.match_info["tail"]).resolve()
+        if candidate.is_file() and candidate.is_relative_to(settings.static_dir.resolve()):
+            return web.FileResponse(candidate)
+        return web.FileResponse(index)  # client-side routes
+
+    app.router.add_get("/{tail:.*}", spa)
+
+
+async def _background(app: web.Application) -> AsyncIterator[None]:
+    gui = app[GUI]
+    gui.hub.add_tick_callback(gui.supervisor.flush_logs)
+    task = asyncio.create_task(gui.hub.run(), name="live-hub")
+    yield
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    await gui.meter.stop()
+    await gui.importer.stop()
+    await gui.supervisor.shutdown()
+    gui.db.close()
+
+
+def create_app(settings: GuiSettings, *, supervisor_options: dict | None = None) -> web.Application:
+    app = web.Application(middlewares=[access_middleware])
+    db = DbAccess(settings)
+    hub = LiveHub(db)
+    supervisor = Supervisor(python_exe=settings.python_exe, cwd=settings.workdir, publish=hub.publish,
+                            **(supervisor_options or {}))
+    meter = MicMeter([settings.python_exe, "-m", PTT_MODULE, "meter", "--json"], cwd=settings.workdir)
+    importer = RecordingImport(python_exe=settings.python_exe, cwd=settings.workdir)
+    app[GUI] = GuiContext(settings=settings, db=db, hub=hub, supervisor=supervisor, meter=meter, importer=importer)
+    add_routes(app)
+    _add_static(app, settings)
+    app.cleanup_ctx.append(_background)
+    return app

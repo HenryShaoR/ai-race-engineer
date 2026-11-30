@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from racing.app.harness.repositories.agent_state import SqliteAgentStateRepository
 from racing.common.canonical import (
     CanonicalFrame,
     DriverStanding,
@@ -160,6 +161,7 @@ def _sample_f1_packets(
                 }
             },
         ),
+        "f1.motion": F1_25_PACKETS.pack_motion_packet(session_uid=session_uid, cars={0: (512.5, -88.25)}),
     }
 
 
@@ -765,6 +767,29 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
         _, evs = step(260.0, events=("STLG", "LGOT"), fia_flag=0, safety_car=0, marshal_zones=[(0.0, 0)])
         self.assertNotIn("green_flag", [e.event_type for e in evs])  # only one race start
 
+    def test_f1_safety_car_returning_event_latches_safety_car_ending(self) -> None:
+        from racing.sampler.buffers.base import RawEvent
+
+        decoder = F1_25_SPEC.build_decoder()
+        seq = [0]
+
+        def step(ts: float, safety_car: int, scar: tuple[int, int] | None = None):
+            pkts = _sample_f1_packets(lap=5, safety_car=safety_car)
+            seq[0] += 10
+            slots = {ch: RawSlot(ch, d, ts, seq[0] + i) for i, (ch, d) in enumerate(pkts.items())}
+            events = () if scar is None else (
+                RawEvent("f1.event", F1_25_PACKETS.pack_event_packet("SCAR", bytes(scar)), ts, seq[0] + 9),
+            )
+            return decoder.decode(RawSnapshot(ts, slots, events)).flags
+
+        self.assertFalse(step(1.0, 2, (2, 0)).safety_car_ending)  # VSC deployed
+        self.assertTrue(step(2.0, 2, (2, 1)).safety_car_ending)  # VSC ending
+        self.assertTrue(step(3.0, 2).safety_car_ending)  # stays latched while the VSC is out
+        self.assertFalse(step(4.0, 0).safety_car_ending)  # racing again
+        self.assertFalse(step(5.0, 1, (1, 0)).safety_car_ending)  # a new safety car does not inherit it
+        self.assertFalse(step(6.0, 3, (3, 1)).safety_car_ending)  # the formation lap's car is ignored
+        self.assertEqual(decoder.capabilities()["flags.safety_car_ending"], Provenance.NATIVE)
+
     def test_green_after_formation_is_race_start_and_after_red_is_restart(self) -> None:
         from racing.common.canonical import CanonicalFrame, FlagsState, OwnCarState, SafetyCarStatus
 
@@ -956,10 +981,11 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             ]
             sampler = Sampler(buffer=buf, decoder=profile.build_decoder(), conn=conn, sinks=sinks)
 
-            # Step through each of the 6 ticks (6 slots per tick + 1 event on tick 5)
+            # Step through each of the 6 ticks (one record per packet + 1 event on tick 5)
+            slots = len(_sample_f1_packets())
             with buf:
                 for step_idx in range(6):
-                    count = 7 if step_idx == 4 else 6
+                    count = slots + 1 if step_idx == 4 else slots
                     buf.step(count)
                     sampler.tick()
             sampler.close(ended_at=3.1)
@@ -1049,9 +1075,15 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             s3 = Sampler(buffer=buf3, decoder=F1_25_SPEC.build_decoder(), conn=conn)
             s3.tick()
             self.assertNotEqual(s3.session_id, first_id)
+            # The agent decides about an event while the placeholder is active: that row must move too.
+            SqliteAgentStateRepository(conn).add_decision(
+                session_id=s3.session_id, event_id=None, event_type="lap_completed", lap=4, created_at=13.2,
+                action="drop", reason="duplicate",
+            )
             buf3.ingest_datagram(pkts3["f1.session"], timestamp_s=13.5)
             s3.tick()
             self.assertEqual(s3.session_id, first_id)
+            self.assertEqual(len(SqliteAgentStateRepository(conn).recent_decisions(first_id)), 1)
             buf3.close()
             conn.close()
 

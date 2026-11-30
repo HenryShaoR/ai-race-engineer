@@ -37,6 +37,8 @@ class TurnSource(StrEnum):
     DRIVER = "driver"  # push-to-talk or always-on speech
     CALLOUT = "callout"  # a fixed pre-recorded callout
     EVENT = "event"  # a proactive event the model speaks about
+    TEXT = "text"  # a message the driver typed (the GUI's text chat)
+    SAY = "say"  # a voice test: the given words read out (the GUI's "Say this")
 
 
 @dataclass
@@ -53,6 +55,15 @@ class Turn:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     cancelled: bool = False
     latency_ms: dict[str, float] = field(default_factory=dict)
+    event_id: int | None = None  # the event a callout or proactive turn spoke about
+
+
+# A voice with no separate text-to-speech (realtime, or a model that speaks itself) is asked to read.
+SAY_PROMPT = "Voice test from the GUI. Read the following out exactly, word for word, and say nothing else:\n{text}"
+
+
+async def _one(text: str) -> AsyncIterator[str]:
+    yield text
 
 
 class VoiceBackend(ABC):
@@ -100,6 +111,14 @@ class VoiceBackend(ABC):
     async def event_turn(self, event: EventRecord, *, respond: bool) -> Turn | None:
         """Inject a telemetry event silently (respond=False) or request a spoken response."""
 
+    async def text_turn(self, text: str) -> Turn:
+        """Answer a typed driver message, out loud like a spoken one."""
+        raise NotImplementedError(f"{type(self).__name__} does not take typed messages")
+
+    async def say(self, text: str) -> Turn:
+        """Read ``text`` out in the engineer's voice (a voice test)."""
+        raise NotImplementedError(f"{type(self).__name__} cannot read text out")
+
     @abstractmethod
     async def cancel(self) -> None:
         """Cancel any active backend response and flush queued playback."""
@@ -115,6 +134,9 @@ class STT(ABC):
     @abstractmethod
     async def transcribe(self, audio: bytes, *, sample_rate_hz: int = 16000) -> str:
         """Transcribe raw mono PCM16 audio into text."""
+
+    async def warm_up(self) -> None:
+        """Get ready before the first transcription (e.g. load a local model). Raises when it cannot."""
 
 
 class LLMClient(ABC):

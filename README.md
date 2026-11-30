@@ -28,6 +28,8 @@ python -m racing.sampler.main --replay data/f1_26_flashback.rec --speed 0
 
 Replays use the `game_id` stored in the recording, so `config.yaml` does not need to match.
 
+With `sampler.game_id: auto` the sampler watches the running processes (Windows) and samples the first supported game it finds. A second game started meanwhile is ignored; once the detected game is closed, its session ends and the sampler looks again.
+
 #### Assetto Corsa (`game_id: ac`)
 
 AC publishes telemetry through Windows shared memory (`Local\acpmf_physics`, `_graphics`, `_static`), so the sampler must run on the same PC, as the same user (and elevated only if AC is). No in-game setting is needed. Set `sampler.game_id: ac`; the sampler waits until the game is running and re-opens the blocks if AC restarts. AC's shared memory has no data for other cars, lap validity, DRS/ERS or wing damage. Other cars and lap validity come from our small in-game Python app, which copies every car into an extra shared-memory block (`Local\acpmf_airaceengineer`):
@@ -123,6 +125,17 @@ python -m racing.cli.harness agent --fake --duration 5
 python -m racing.cli.harness --replay data/capture.rec agent --fake --duration 2
 ```
 
+### 7. Web GUI
+
+`racing-gui` serves a local web page that starts and stops the sampler and the agent, shows live telemetry, events and radio, and lists past sessions. Build the frontend once (Node 20+), then start it:
+
+```powershell
+cd gui/web; npm ci; npm run build; cd ../..
+python -m racing.gui.main            # opens http://127.0.0.1:8765
+```
+
+On the Processes page pick **Live game** or **Replay a recording** (any `.rec` in `gui.recordings_dir`), then start the engineer. A replay runs with `--wall-clock` into `gui.replay_db_path`, so it stays out of your race history. To browse a recording without replaying it in real time, use **Import recording** on the Sessions page (Replays): it replays as fast as possible, dated when the recording was made, and can run while the sampler records a live race. The Engineer page's microphone meter works while the engineer is stopped too, for setting up push-to-talk. The live track map draws the circuit's real outline once you have driven a clean lap there (valid, no pit stop) in that game; until then it shows a ring. While the engineer runs, the Engineer page shows what it is saying, a microphone meter marked with the speech threshold, and what it did with each event (spoke, a fixed callout, noted silently, or dropped, and why). It also lets you type a message the engineer answers on the radio, have it read out any text in its voice ("Say this"), play any fixed callout, and stop its speech. With the engineer stopped, the callouts play on this PC's speakers instead (`racing-ptt callouts` lists them, `racing-ptt play-callout CLIP` plays one, e.g. `virtual_safety_car` or `race_start`). To work on the frontend, run `python -m racing.gui.main --dev --no-browser` and `npm run dev` in `gui/web`, then open http://localhost:5173. To use a tablet or second PC, set `gui.host: 0.0.0.0` and `gui.allow_remote: true`, then open one of the LAN URLs the GUI prints at startup. There is no login, so only do this on a network you trust.
+
 ## Configuration
 
 Copy [`config.example.yaml`](config.example.yaml) to `config.yaml`. All CLIs (`racing.sampler.main`, `racing.cli.harness`, `racing.app.agent.audio.cli`) always read and update the centralised `config.yaml` at the repository root (falling back to built-in defaults if `config.yaml` is absent). All settings (`db.*`, `sampler.*`, `voice.*`, `log_level`) come from `config.yaml` or built-in defaults with no CLI or environment variable overrides. See [`config.example.yaml`](config.example.yaml) for the full schema and all valid options:
@@ -132,7 +145,7 @@ log_level: INFO
 db:
   path: data/race_engineer.db
 sampler:
-  game_id: f1
+  game_id: auto
   tick_hz: 20.0
   games:
     f1:
@@ -185,6 +198,8 @@ voice:
 | `gemini` | `gemini-3.5-transcribe`, `gemini-3.5-transcribe-live` |
 | `openai` | `gpt-transcribe`, `gpt-live-transcribe` |
 | `local_whisper` | `tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo` |
+
+`local_whisper` needs `pip install -e .[local-stt]`. `tiny`/`base`/`small` run on the CPU; `medium` and larger use an NVIDIA GPU when one is available — install `.[local-stt-cuda]` for the CUDA 12 cuBLAS/cuDNN 9 libraries (otherwise they fall back to the CPU).
 
 #### LLM (`voice.turn_based.llm`)
 

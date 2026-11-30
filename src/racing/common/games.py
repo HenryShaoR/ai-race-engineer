@@ -19,6 +19,14 @@ class GameRules:
     refueling_allowed: bool = True
     # Canonical wear_pct at which tyres are considered finished (laps-to-cliff target).
     tyre_wear_cliff_pct: float = 75.0
+    # The config section with this game's own settings (sampler.games.<section>), if it has one.
+    config_section: str | None = None
+    # How the game is named to people (the GUI); the id stays the config and DB value.
+    display_name: str | None = None
+    # Rough pit-stop costs for the rejoin estimate: time lost driving the pit lane instead of the
+    # track (a drive-through), and time stood in the box for a usual stop.
+    drive_through_s: float = 20.0
+    pit_stop_s: float = 15.0
 
     @property
     def tyre_warning_pct(self) -> float:
@@ -66,8 +74,14 @@ _RF2_FAMILY_PENALTIES = (
 )
 
 GAMES: dict[str, GameRules] = {
+    # The sampler picks the running game by its process; sessions record the game it found.
+    "auto": GameRules(game_id="auto", display_name="Detect automatically (the running game)"),
     "f1_26": GameRules(
         game_id="f1_26",
+        drive_through_s=18.0,
+        pit_stop_s=2.5,
+        display_name="F1 26",
+        config_section="f1",
         refueling_allowed=False,
         prompt=(
             "Game-specific context (EA Sports F1 26 / 2026 F1 regulations): "
@@ -83,6 +97,10 @@ GAMES: dict[str, GameRules] = {
     ),
     "f1_25": GameRules(
         game_id="f1_25",
+        drive_through_s=18.0,
+        pit_stop_s=2.5,
+        display_name="F1 25",
+        config_section="f1",
         refueling_allowed=False,
         prompt=(
             "Game-specific context (EA Sports F1 25 / 2025 F1 regulations): "
@@ -95,6 +113,10 @@ GAMES: dict[str, GameRules] = {
     ),
     "f1": GameRules(
         game_id="f1",
+        drive_through_s=18.0,
+        pit_stop_s=2.5,
+        display_name="F1 25 / F1 26 (detect automatically)",
+        config_section="f1",
         refueling_allowed=False,
         prompt=(
             "Game-specific context (Formula 1 auto-detect): "
@@ -107,6 +129,10 @@ GAMES: dict[str, GameRules] = {
     ),
     "ac": GameRules(
         game_id="ac",
+        drive_through_s=20.0,
+        pit_stop_s=15.0,
+        display_name="Assetto Corsa",
+        config_section="ac",
         # AC's wear is tiny on the canonical scale (100 - tyreWear); tyres are finished at ~5 %.
         tyre_wear_cliff_pct=5.0,
         prompt=(
@@ -118,6 +144,10 @@ GAMES: dict[str, GameRules] = {
     ),
     "acc": GameRules(
         game_id="acc",
+        drive_through_s=25.0,
+        pit_stop_s=30.0,
+        display_name="Assetto Corsa Competizione",
+        config_section="acc",
         prompt=(
             "Game-specific context (Assetto Corsa Competizione, GT3/GT4 racing): use GT radio "
             "terminology — TC and ABS levels, engine map, brake bias, tyre sets, dry and wet "
@@ -129,6 +159,9 @@ GAMES: dict[str, GameRules] = {
     ),
     "rf2": GameRules(
         game_id="rf2",
+        drive_through_s=25.0,
+        pit_stop_s=30.0,
+        display_name="rFactor 2",
         # Estimate: canonical wear is (1 - mWear) * 100; a USF 2000 wore ~1.2 %/lap at Zandvoort.
         tyre_wear_cliff_pct=35.0,
         prompt=(
@@ -141,6 +174,10 @@ GAMES: dict[str, GameRules] = {
     ),
     "lmu": GameRules(
         game_id="lmu",
+        drive_through_s=25.0,
+        pit_stop_s=30.0,
+        display_name="Le Mans Ultimate",
+        config_section="lmu",
         # Estimate: a Hypercar wore ~0.6 %/lap at Bahrain; endurance stints run long.
         tyre_wear_cliff_pct=35.0,
         prompt=(
@@ -158,6 +195,9 @@ GAMES: dict[str, GameRules] = {
     ),
     "ams2": GameRules(
         game_id="ams2",
+        drive_through_s=20.0,
+        pit_stop_s=15.0,
+        display_name="Automobilista 2",
         prompt=(
             "Game-specific context (Automobilista 2): cars range from karts and historic single-"
             "seaters to GT and prototypes, so use neutral racing terminology. Refuelling is "
@@ -187,6 +227,19 @@ def rules_for(game_id: str | None) -> GameRules:
     if norm.startswith("f1_"):
         return GAMES["f1"]
     return GameRules(game_id=norm)
+
+
+def display_name(game_id: str | None) -> str:
+    """The game's name for people (the id itself for a game without one)."""
+    norm = _norm(game_id)
+    rules = GAMES.get(norm) if norm else None
+    return (rules.display_name if rules and rules.display_name else None) or (game_id or "Unknown game")
+
+
+def config_section_for(game_id: str | None) -> str | None:
+    """The ``sampler.games`` section holding ``game_id``'s settings (f1_25 -> f1), or None."""
+    norm = _norm(game_id)
+    return GAMES[norm].config_section if norm in GAMES else None
 
 
 def tyre_warning_pct(game_id: str | None) -> float:

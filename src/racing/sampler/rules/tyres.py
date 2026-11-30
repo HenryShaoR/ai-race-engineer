@@ -57,7 +57,7 @@ class TyreWearRule(EventRule):
             self._tyre_set = current
             self._reconcile_after_rewind = False
         else:
-            self._follow_tyre_set(current)
+            self._follow_tyre_set(current, wear, rules)
 
         crossed = [s for s in WearStage if wear >= s.threshold_pct(rules) and s not in self._announced]
         if not crossed:
@@ -86,9 +86,10 @@ class TyreWearRule(EventRule):
             )
         ]
 
-    def _follow_tyre_set(self, current: TyreSet) -> None:
-        """On a new set of tyres, the stages can be announced again."""
+    def _follow_tyre_set(self, current: TyreSet, wear: float, rules: GameRules) -> None:
+        """On a new set of tyres, the stages can be announced again: those its most worn tyre has
+        not reached (with one tyre changed, an older one may still be past some)."""
         if self._tyre_set is not None and current.replaces(self._tyre_set):
-            self._announced.clear()
+            self._announced = {s for s in WearStage if wear >= s.threshold_pct(rules)}
             self._debounce.drop_candidate()
         self._tyre_set = current.known_from(self._tyre_set)

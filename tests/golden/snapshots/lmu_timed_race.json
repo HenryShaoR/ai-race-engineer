@@ -51,6 +51,7 @@
     "aero_damage_pct": 0.0,
     "best_lap_time_ms": 100000,
     "brake_bias_pct": 56.0,
+    "brake_pct": 0.0,
     "current_lap": 4,
     "current_lap_invalid": false,
     "current_lap_time_ms": 89000,
@@ -84,10 +85,14 @@
     "sector1_time_ms": null,
     "sector2_time_ms": null,
     "speed_kph": 180.0,
+    "steer_pct": 0.0,
     "suspension_damage_pct": null,
     "tc_level": null,
+    "throttle_pct": 0.0,
     "wing_damage_fl_pct": null,
-    "wing_damage_fr_pct": null
+    "wing_damage_fr_pct": null,
+    "world_x": 0.0,
+    "world_z": 0.0
    },
    "seq": 390,
    "session_id": 1,
@@ -114,6 +119,7 @@
     "fl": {
      "brake_pad_mm": null,
      "brake_temp_c": 300.0,
+     "compound": "Medium",
      "inner_temp_c": 70.0,
      "pressure_psi": 20.02,
      "surface_temp_c": 62.0,
@@ -122,6 +128,7 @@
     "fr": {
      "brake_pad_mm": null,
      "brake_temp_c": 300.0,
+     "compound": "Medium",
      "inner_temp_c": 70.0,
      "pressure_psi": 20.02,
      "surface_temp_c": 62.0,
@@ -130,6 +137,7 @@
     "rl": {
      "brake_pad_mm": null,
      "brake_temp_c": 300.0,
+     "compound": "Medium",
      "inner_temp_c": 70.0,
      "pressure_psi": 20.02,
      "surface_temp_c": 62.0,
@@ -138,6 +146,7 @@
     "rr": {
      "brake_pad_mm": null,
      "brake_temp_c": 300.0,
+     "compound": "Medium",
      "inner_temp_c": 70.0,
      "pressure_psi": 20.02,
      "surface_temp_c": 62.0,
@@ -169,6 +178,7 @@
     "flag": "green",
     "marshal_zones": [],
     "safety_car": "none",
+    "safety_car_ending": false,
     "sector_flags": [
      "green",
      "green",
@@ -441,6 +451,7 @@
      "flag": "green",
      "marshal_zones": [],
      "safety_car": "none",
+     "safety_car_ending": false,
      "sector_flags": [
       "green",
       "green",
@@ -459,6 +470,7 @@
      "aero_damage_pct": 0.0,
      "best_lap_time_ms": null,
      "brake_bias_pct": 56.0,
+     "brake_pct": 0.0,
      "current_lap": 1,
      "current_lap_invalid": false,
      "current_lap_time_ms": null,
@@ -492,10 +504,45 @@
      "sector1_time_ms": null,
      "sector2_time_ms": null,
      "speed_kph": 180.0,
+     "steer_pct": 0.0,
      "suspension_damage_pct": null,
      "tc_level": null,
+     "throttle_pct": 0.0,
      "wing_damage_fl_pct": null,
-     "wing_damage_fr_pct": null
+     "wing_damage_fr_pct": null,
+     "world_x": 0.0,
+     "world_z": 0.0
+    },
+    "session": {
+     "additional_laps": null,
+     "game_id": "lmu",
+     "ruleset": null,
+     "session_time_left_s": 600.0,
+     "session_type": "race",
+     "session_uid": "f0979aff6089f634",
+     "total_laps": null,
+     "track_length_m": 3500.0,
+     "track_name": "Bahrain Outer Circuit"
+    },
+    "standings": {
+     "entries": [
+      {
+       "best_lap_ms": null,
+       "car_index": 0,
+       "current_lap": 1,
+       "driver_name": "Driver 0",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": 0.0,
+       "in_pits": false,
+       "lap_distance_m": 0.0,
+       "last_lap_ms": null,
+       "pit_stops": 0,
+       "position": 1,
+       "sector": 1,
+       "tyre_compound": "Medium"
+      }
+     ],
+     "player_car_index": 0
     },
     "tyres": {
      "age_laps": null,
@@ -503,6 +550,7 @@
      "fl": {
       "brake_pad_mm": null,
       "brake_temp_c": 300.0,
+      "compound": "Medium",
       "inner_temp_c": 70.0,
       "pressure_psi": 20.02,
       "surface_temp_c": 62.0,
@@ -511,6 +559,7 @@
      "fr": {
       "brake_pad_mm": null,
       "brake_temp_c": 300.0,
+      "compound": "Medium",
       "inner_temp_c": 70.0,
       "pressure_psi": 20.02,
       "surface_temp_c": 62.0,
@@ -519,6 +568,7 @@
      "rl": {
       "brake_pad_mm": null,
       "brake_temp_c": 300.0,
+      "compound": "Medium",
       "inner_temp_c": 70.0,
       "pressure_psi": 20.02,
       "surface_temp_c": 62.0,
@@ -527,6 +577,7 @@
      "rr": {
       "brake_pad_mm": null,
       "brake_temp_c": 300.0,
+      "compound": "Medium",
       "inner_temp_c": 70.0,
       "pressure_psi": 20.02,
       "surface_temp_c": 62.0,
@@ -555,6 +606,7 @@
      "flag": "green",
      "marshal_zones": [],
      "safety_car": "none",
+     "safety_car_ending": false,
      "sector_flags": [
       "green",
       "green",
@@ -573,6 +625,7 @@
      "aero_damage_pct": 0.0,
      "best_lap_time_ms": 100000,
      "brake_bias_pct": 56.0,
+     "brake_pct": 0.0,
      "current_lap": 4,
      "current_lap_invalid": false,
      "current_lap_time_ms": 89000,
@@ -606,10 +659,45 @@
      "sector1_time_ms": null,
      "sector2_time_ms": null,
      "speed_kph": 180.0,
+     "steer_pct": 0.0,
      "suspension_damage_pct": null,
      "tc_level": null,
+     "throttle_pct": 0.0,
      "wing_damage_fl_pct": null,
-     "wing_damage_fr_pct": null
+     "wing_damage_fr_pct": null,
+     "world_x": 0.0,
+     "world_z": 0.0
+    },
+    "session": {
+     "additional_laps": null,
+     "game_id": "lmu",
+     "ruleset": null,
+     "session_time_left_s": 211.0,
+     "session_type": "race",
+     "session_uid": "f0979aff6089f634",
+     "total_laps": null,
+     "track_length_m": 3500.0,
+     "track_name": "Bahrain Outer Circuit"
+    },
+    "standings": {
+     "entries": [
+      {
+       "best_lap_ms": 100000,
+       "car_index": 0,
+       "current_lap": 4,
+       "driver_name": "Driver 0",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": 0.0,
+       "in_pits": false,
+       "lap_distance_m": 3115.0,
+       "last_lap_ms": 100000,
+       "pit_stops": 0,
+       "position": 1,
+       "sector": 1,
+       "tyre_compound": "Medium"
+      }
+     ],
+     "player_car_index": 0
     },
     "tyres": {
      "age_laps": null,
@@ -617,6 +705,7 @@
      "fl": {
       "brake_pad_mm": null,
       "brake_temp_c": 300.0,
+      "compound": "Medium",
       "inner_temp_c": 70.0,
       "pressure_psi": 20.02,
       "surface_temp_c": 62.0,
@@ -625,6 +714,7 @@
      "fr": {
       "brake_pad_mm": null,
       "brake_temp_c": 300.0,
+      "compound": "Medium",
       "inner_temp_c": 70.0,
       "pressure_psi": 20.02,
       "surface_temp_c": 62.0,
@@ -633,6 +723,7 @@
      "rl": {
       "brake_pad_mm": null,
       "brake_temp_c": 300.0,
+      "compound": "Medium",
       "inner_temp_c": 70.0,
       "pressure_psi": 20.02,
       "surface_temp_c": 62.0,
@@ -641,6 +732,7 @@
      "rr": {
       "brake_pad_mm": null,
       "brake_temp_c": 300.0,
+      "compound": "Medium",
       "inner_temp_c": 70.0,
       "pressure_psi": 20.02,
       "surface_temp_c": 62.0,
@@ -661,7 +753,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "000b58155ebd77529284c320cc64a8be8eebab1894f885b06163db202a24bdfe"
+  "sha256": "4bdcaa98f861a4daef4a0db38666578f5f0d4b6ced02ab05597c70cd2943c87b"
  },
  "sessions": [
   {
@@ -669,6 +761,7 @@
     "flags.flag": "native",
     "flags.marshal_zones": "unavailable",
     "flags.safety_car": "native",
+    "flags.safety_car_ending": "native",
     "flags.sector_flags": "native",
     "fuel.fuel_capacity_kg": "native",
     "fuel.fuel_in_tank_kg": "native",
@@ -679,6 +772,7 @@
     "own_car.aero_damage_pct": "native",
     "own_car.best_lap_time_ms": "native",
     "own_car.brake_bias_pct": "native",
+    "own_car.brake_pct": "native",
     "own_car.current_lap": "native",
     "own_car.current_lap_invalid": "native",
     "own_car.current_lap_time_ms": "native",
@@ -712,10 +806,14 @@
     "own_car.sector1_time_ms": "native",
     "own_car.sector2_time_ms": "native",
     "own_car.speed_kph": "native",
+    "own_car.steer_pct": "native",
     "own_car.suspension_damage_pct": "unavailable",
     "own_car.tc_level": "native",
+    "own_car.throttle_pct": "native",
     "own_car.wing_damage_fl_pct": "unavailable",
     "own_car.wing_damage_fr_pct": "unavailable",
+    "own_car.world_x": "native",
+    "own_car.world_z": "native",
     "session.additional_laps": "unavailable",
     "session.game_id": "native",
     "session.ruleset": "unavailable",
@@ -731,24 +829,28 @@
     "tyres.compound": "native",
     "tyres.fl.brake_pad_mm": "unavailable",
     "tyres.fl.brake_temp_c": "native",
+    "tyres.fl.compound": "native",
     "tyres.fl.inner_temp_c": "native",
     "tyres.fl.pressure_psi": "native",
     "tyres.fl.surface_temp_c": "native",
     "tyres.fl.wear_pct": "native",
     "tyres.fr.brake_pad_mm": "unavailable",
     "tyres.fr.brake_temp_c": "native",
+    "tyres.fr.compound": "native",
     "tyres.fr.inner_temp_c": "native",
     "tyres.fr.pressure_psi": "native",
     "tyres.fr.surface_temp_c": "native",
     "tyres.fr.wear_pct": "native",
     "tyres.rl.brake_pad_mm": "unavailable",
     "tyres.rl.brake_temp_c": "native",
+    "tyres.rl.compound": "native",
     "tyres.rl.inner_temp_c": "native",
     "tyres.rl.pressure_psi": "native",
     "tyres.rl.surface_temp_c": "native",
     "tyres.rl.wear_pct": "native",
     "tyres.rr.brake_pad_mm": "unavailable",
     "tyres.rr.brake_temp_c": "native",
+    "tyres.rr.compound": "native",
     "tyres.rr.inner_temp_c": "native",
     "tyres.rr.pressure_psi": "native",
     "tyres.rr.surface_temp_c": "native",
@@ -779,6 +881,7 @@
      "get_fuel_status",
      "get_leaderboard",
      "get_gap_to",
+     "get_pit_rejoin_estimate",
      "get_track_map",
      "get_lap_times",
      "get_capabilities",
@@ -790,7 +893,7 @@
     ],
     "counts": {
      "derived": 1,
-     "native": 62,
+     "native": 72,
      "unavailable": 31
     },
     "fields": {
@@ -803,6 +906,7 @@
       "flags": [
        "flags.flag",
        "flags.safety_car",
+       "flags.safety_car_ending",
        "flags.sector_flags"
       ],
       "fuel": [
@@ -815,6 +919,7 @@
        "own_car.aero_damage_pct",
        "own_car.best_lap_time_ms",
        "own_car.brake_bias_pct",
+       "own_car.brake_pct",
        "own_car.current_lap",
        "own_car.current_lap_invalid",
        "own_car.current_lap_time_ms",
@@ -833,7 +938,11 @@
        "own_car.sector1_time_ms",
        "own_car.sector2_time_ms",
        "own_car.speed_kph",
-       "own_car.tc_level"
+       "own_car.steer_pct",
+       "own_car.tc_level",
+       "own_car.throttle_pct",
+       "own_car.world_x",
+       "own_car.world_z"
       ],
       "session": [
        "session.game_id",
@@ -851,21 +960,25 @@
       "tyres": [
        "tyres.compound",
        "tyres.fl.brake_temp_c",
+       "tyres.fl.compound",
        "tyres.fl.inner_temp_c",
        "tyres.fl.pressure_psi",
        "tyres.fl.surface_temp_c",
        "tyres.fl.wear_pct",
        "tyres.fr.brake_temp_c",
+       "tyres.fr.compound",
        "tyres.fr.inner_temp_c",
        "tyres.fr.pressure_psi",
        "tyres.fr.surface_temp_c",
        "tyres.fr.wear_pct",
        "tyres.rl.brake_temp_c",
+       "tyres.rl.compound",
        "tyres.rl.inner_temp_c",
        "tyres.rl.pressure_psi",
        "tyres.rl.surface_temp_c",
        "tyres.rl.wear_pct",
        "tyres.rr.brake_temp_c",
+       "tyres.rr.compound",
        "tyres.rr.inner_temp_c",
        "tyres.rr.pressure_psi",
        "tyres.rr.surface_temp_c",
@@ -1082,7 +1195,7 @@
      {
       "critical": true,
       "currently_muted": false,
-      "description": "Safety car or virtual safety car deployed or ending.",
+      "description": "Safety car or virtual safety car deployed, or in this lap (its end is a restart green flag).",
       "event_type": "safety_car",
       "mandatory": false,
       "mutable": true,
@@ -1481,6 +1594,58 @@
      "gap": "s",
      "lap_time": "ms"
     }
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_pit_rejoin_estimate": {
+   "available": true,
+   "data": {
+    "breakdown": {
+     "drive_through_s": 25.0,
+     "drive_throughs_pending": 0,
+     "penalties_s": 0.0,
+     "stationary_s": 30.0,
+     "stationary_source": "typical stop for this game",
+     "stop_go_pending_s": [],
+     "time_penalties_s": 0
+    },
+    "car_ahead": null,
+    "car_behind": null,
+    "current_position": 1,
+    "estimated_position": 1,
+    "notes": [
+     "Rough estimate: fixed pit-lane and stop times for this game.",
+     "A penalty of unknown kind is pending; it is not included."
+    ],
+    "rejoin_lap_distance_m": 1190.0,
+    "total_time_lost_s": 55.0
+   },
+   "data_age": 0.0,
+   "reason": null
+  },
+  "get_pit_rejoin_estimate({\"stationary_s\": 30.0})": {
+   "available": true,
+   "data": {
+    "breakdown": {
+     "drive_through_s": 25.0,
+     "drive_throughs_pending": 0,
+     "penalties_s": 0.0,
+     "stationary_s": 30.0,
+     "stationary_source": "given",
+     "stop_go_pending_s": [],
+     "time_penalties_s": 0
+    },
+    "car_ahead": null,
+    "car_behind": null,
+    "current_position": 1,
+    "estimated_position": 1,
+    "notes": [
+     "Rough estimate: fixed pit-lane and stop times for this game.",
+     "A penalty of unknown kind is pending; it is not included."
+    ],
+    "rejoin_lap_distance_m": 1190.0,
+    "total_time_lost_s": 55.0
    },
    "data_age": 0.0,
    "reason": null
@@ -2080,6 +2245,7 @@
    "get_gap_to",
    "get_lap_times",
    "get_leaderboard",
+   "get_pit_rejoin_estimate",
    "get_race_summary",
    "get_recent_events",
    "get_track_map",
@@ -2088,5 +2254,45 @@
    "subscribe",
    "unsubscribe"
   ]
+ },
+ "traces": {
+  "count": 390,
+  "first": {
+   "brake_pct": 0.0,
+   "ers_deployed_j": null,
+   "ers_mode": null,
+   "ers_store_pct": null,
+   "game_time_s": null,
+   "gear": 4,
+   "lap_distance_m": 0.0,
+   "lap_number": 1,
+   "recorded_at": 0.0,
+   "session_id": 1,
+   "speed_kph": 180.0,
+   "status": 0,
+   "steer_pct": 0.0,
+   "throttle_pct": 0.0,
+   "world_x": 0.0,
+   "world_z": 0.0
+  },
+  "last": {
+   "brake_pct": 0.0,
+   "ers_deployed_j": null,
+   "ers_mode": null,
+   "ers_store_pct": null,
+   "game_time_s": null,
+   "gear": 4,
+   "lap_distance_m": 3115.0,
+   "lap_number": 4,
+   "recorded_at": 389.0,
+   "session_id": 1,
+   "speed_kph": 180.0,
+   "status": 0,
+   "steer_pct": 0.0,
+   "throttle_pct": 0.0,
+   "world_x": 0.0,
+   "world_z": 0.0
+  },
+  "sha256": "e2c6f3e339a87101be4d183bc7b54affda87c6261cb2a6e847c0402fa3b9b1ce"
  }
 }

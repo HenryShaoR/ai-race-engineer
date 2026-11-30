@@ -13,6 +13,7 @@ from racing.app.harness.services.events import EventQueryService
 from racing.app.harness.services.fuel import FuelService
 from racing.app.harness.services.gap import GapService
 from racing.app.harness.services.laps import LapService
+from racing.app.harness.services.pit_rejoin import PitRejoinService
 from racing.app.harness.services.summary import RaceSummaryService
 from racing.app.harness.services.track_map import TrackMapService
 from racing.app.harness.services.tyres import TyreService
@@ -31,6 +32,7 @@ class HarnessServices:
     track_map: TrackMapService
     events: EventQueryService
     summary: RaceSummaryService
+    pit_rejoin: PitRejoinService
 
     @classmethod
     def build(
@@ -70,4 +72,5 @@ class HarnessServices:
             track_map=TrackMapService(race_repo, **common),
             events=events,
             summary=summary,
+            pit_rejoin=PitRejoinService(race_repo, gap_service=gaps, **common),
         )

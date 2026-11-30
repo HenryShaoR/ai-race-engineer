@@ -29,7 +29,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, ClassVar, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -201,6 +201,7 @@ class AccSpec(AcSpec):
     """ACC extends AC: same channels and override logic, different structs and field set."""
 
     game_id: str = "acc"
+    process_names: ClassVar[tuple[str, ...]] = ("ac2-win64-shipping.exe",)
     structs: Mapping[str, type] = field(default_factory=lambda: dict(ACC_STRUCTS))
     session_types: Mapping[int, SessionType] = field(default_factory=lambda: dict(ACC_SESSION_TYPES))
     flags: Mapping[int, FlagType] = field(default_factory=lambda: dict(ACC_FLAGS))
@@ -213,6 +214,16 @@ class AccSpec(AcSpec):
 
     def extension(self) -> TransportExtension | None:
         return None if self.broadcast else AccBroadcastExtension(self)
+
+    def player_coordinates(self, view: AcView, axis: int) -> float | None:
+        """ACC lists every car's position; the player's is the slot whose carID is playerCarID."""
+        g = view.graphics
+        if g is None:
+            return None
+        for i in range(max(0, min(int(g.activeCars), len(g.carID)))):
+            if g.carID[i] == g.playerCarID:
+                return round(float(g.carCoordinates[i][axis]), 1)
+        return None
 
     def build_field_map(self) -> dict[str, FieldSpec]:
         m = {k: v for k, v in super().build_field_map().items() if k not in ACC_REMOVED_FIELDS}
@@ -256,11 +267,9 @@ class AccSpec(AcSpec):
             out.append(BroadcastOverride())
         return out
 
-    def sector2_time(self, last_sector_ms: int | None, sector1_ms: int | None) -> int | None:
-        """ACC reports lastSectorTime as the cumulative split from the start of the lap."""
-        if last_sector_ms is None or sector1_ms is None or last_sector_ms <= sector1_ms:
-            return None
-        return last_sector_ms - sector1_ms
+    def cumulative_split(self, last_sector_ms: int | None, split_ms: int | None) -> int | None:
+        """ACC reports lastSectorTime as the cumulative split from the start of the lap already."""
+        return last_sector_ms
 
     def session_key(self, graphics: Any, static: Any) -> tuple[Any, ...]:
         return (*super().session_key(graphics, static), int(graphics.sessionIndex))

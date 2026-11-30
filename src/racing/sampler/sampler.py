@@ -26,15 +26,17 @@ from racing.sampler.sinks.current_state import CurrentStateSink
 from racing.sampler.sinks.events import EventSink
 from racing.sampler.sinks.laps import LapSink
 from racing.sampler.sinks.samples import SampleSink
+from racing.sampler.sinks.traces import TraceSink
 
 logger = logging.getLogger("racing.sampler")
 
 
 def default_sinks() -> list[Sink]:
-    """Create the standard four sampler sinks with default rules."""
+    """Create the standard sampler sinks with default rules."""
     return [
         CurrentStateSink(),
         SampleSink(),
+        TraceSink(),
         LapSink(),
         EventSink(rules=[FlagRule(), FuelRule(), LapRule(), PositionRule(), PitRule(), TyreWearRule(), DamageRule(), WeatherRule()]),
     ]
@@ -52,6 +54,7 @@ class Sampler:
         sinks: Iterable[Sink] | None = None,
         context: ContextTracker | None = None,
         clock: Callable[[], float] = time.time,
+        resume_sessions: bool = True,
     ) -> None:
         self.buffer = buffer
         self.decoder = decoder
@@ -60,7 +63,7 @@ class Sampler:
         self.context = context or ContextTracker()
         self._clock = clock
 
-        self.sessions = SessionStore(conn, decoder)
+        self.sessions = SessionStore(conn, decoder, resume=resume_sessions)
         self._waiting_logged: bool = False
         self._tick_count: int = 0
 
@@ -131,13 +134,20 @@ class Sampler:
         batch.commit(self.conn)
         return frame
 
-    def run_replay(self, *, max_ticks: int | None = None) -> int:
-        """Consume a ReplayBuffer end-to-end and return the number of ticks processed."""
+    def run_replay(self, *, max_ticks: int | None = None, period_s: float = 0.0) -> int:
+        """Consume a ReplayBuffer end-to-end and return the number of ticks processed.
+
+        At speed 0 the buffer is stepped record burst by record burst as fast as possible. At
+        speed > 0 the buffer follows its own clock, so each tick sleeps out the rest of
+        ``period_s`` (the live tick period) instead of spinning.
+        """
         if not isinstance(self.buffer, ReplayBuffer):
             raise TypeError("run_replay requires a ReplayBuffer")
+        paced = self.buffer.speed > 0.0 and period_s > 0.0
         ticks = 0
         with self.buffer:
             while max_ticks is None or ticks < max_ticks:
+                tick_start = time.monotonic()
                 if self.buffer.speed <= 0.0:
                     applied = self.buffer.step_burst()
                     if applied == 0:
@@ -146,6 +156,10 @@ class Sampler:
                 ticks += 1
                 if self.buffer.finished:
                     break
+                if paced:
+                    remaining = period_s - (time.monotonic() - tick_start)
+                    if remaining > 0:
+                        time.sleep(remaining)
         return ticks
 
     def close(self, ended_at: float | None = None) -> None:

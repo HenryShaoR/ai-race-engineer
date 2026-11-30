@@ -12,7 +12,10 @@ Only `racing/sampler/games/` (one package per game family) knows any game's data
 - buffers do not import decoders;
 - the sampler and the app do not import each other; CLIs that wire both together live in `racing/cli/`;
 - the agent imports only `racing.app.harness`;
+- the GUI (`racing/gui/`, a third process) starts the sampler and agent only as subprocesses (`python -m ...`) and reads the database through `racing.app.harness`; it imports neither process, nor `racing.cli` or devtools, and nothing imports it;
 - game ids are compared only in game modules, the registry, `common/games.py` and devtools.
+
+Every process calls `common/process.install_graceful_shutdown()` first: a supervisor stops a child with Ctrl+Break, which then raises `KeyboardInterrupt` so the session is closed and the heartbeat says `stopped`. A replay started with `--wall-clock` (the default at `--speed > 0`) shifts the recording's timestamps to the current time, so a live agent can follow it.
 
 `ruff check .` (also run by `tests/test_lint.py`) limits functions in `src/` to complexity 12 and 50 statements. `src/racing/devtools/` is exempt (research tools run by hand). Other functions that predate the limits carry `# noqa: C901, PLR0915` on their `def` line; split one, then remove its noqa.
 

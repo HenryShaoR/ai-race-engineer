@@ -51,8 +51,11 @@ class _SessionMeta:
 class SessionStore:
     """Owns the current session row for one game (see the module docstring)."""
 
-    def __init__(self, conn: sqlite3.Connection, decoder: GameDecoder) -> None:
+    def __init__(self, conn: sqlite3.Connection, decoder: GameDecoder, *, resume: bool = True) -> None:
         self.conn = conn
+        # False: never continue a stored session with the same uid (importing a recording must not
+        # append to an earlier replay of it), always start a new one.
+        self.resume = resume
         self.decoder = decoder  # its game_id can settle after the first packets (F1 auto-detect)
         self.session_id: int | None = None
         self._uid: str | None = None
@@ -142,6 +145,8 @@ class SessionStore:
         self._uid = meta.uid
 
     def _lookup(self, session_uid: str) -> int | None:
+        if not self.resume:
+            return None
         row = self.conn.execute(
             "SELECT id FROM sessions WHERE game_id = ? AND session_uid = ? ORDER BY id DESC LIMIT 1",
             (self.game_id, session_uid),
@@ -197,7 +202,7 @@ class SessionStore:
             """,
             (target_id, placeholder_id),
         )
-        for table in ("samples", "events", "conversation_turns"):
+        for table in ("samples", "traces", "events", "conversation_turns", "agent_decisions"):
             self.conn.execute(f"UPDATE {table} SET session_id = ? WHERE session_id = ?", (target_id, placeholder_id))
         self.conn.execute(
             """

@@ -3,15 +3,25 @@
 from __future__ import annotations
 
 import argparse
+import logging
+import sqlite3
 import time
 from pathlib import Path
+from typing import Callable
 
-from racing.common.config import load_app_config
+from racing.common.config import AppConfig, load_app_config
 from racing.common.db import apply_migrations, connect_db
 from racing.common.logging import configure_logging
+from racing.common.process import install_graceful_shutdown
 from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
-from racing.sampler.registry import default_registry
+from racing.sampler.detect import GameDetector
+from racing.sampler.game_spec import GameSpec
+from racing.sampler.registry import GameRegistry, default_registry
 from racing.sampler.sampler import Sampler
+
+logger = logging.getLogger("racing.sampler")
+AUTO_GAME_ID = "auto"
+PROCESS_CHECK_S = 1.0  # how often auto mode looks for a game, and whether it still runs
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -24,16 +34,45 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Replay speed multiplier (0 = deterministic step-by-step)",
     )
     parser.add_argument("--duration", type=float, default=0.0, help="Live run duration limit (0 = until Ctrl+C)")
+    parser.add_argument("--db", type=Path, default=None, help="SQLite database path (default: db.path from config)")
+    parser.add_argument(
+        "--wall-clock",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Shift replay timestamps to start at the current time so a live agent can follow the replay "
+        "(default: on when --speed > 0)",
+    )
+    parser.add_argument(
+        "--new-sessions",
+        action="store_true",
+        help="Always start new sessions, never continue a stored one with the same uid (importing a recording)",
+    )
+    parser.add_argument(
+        "--recorded-time",
+        action="store_true",
+        help="Shift replay timestamps to when the recording was made (importing a recording into the history)",
+    )
     return parser
 
 
+def _run_replay(sampler: Sampler, period_s: float) -> int | None:
+    """Run the replay to the end; None when it was interrupted (Ctrl+C or Ctrl+Break)."""
+    try:
+        return sampler.run_replay(period_s=period_s)
+    except KeyboardInterrupt:
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915
+    install_graceful_shutdown()
+    start_s = time.monotonic()
     args = _build_parser().parse_args(argv)
     cfg = load_app_config()
-    logger = configure_logging(cfg.log_level, process_name="sampler")
+    configure_logging(cfg.log_level, process_name="sampler")
 
     game_id = cfg.sampler.game_id
-    db_path = cfg.db.path
+    db_path = args.db if args.db is not None else cfg.db.path
+    period = 1.0 / cfg.sampler.tick_hz if cfg.sampler.tick_hz > 0 else 0.05
 
     registry = default_registry()
     composite = False
@@ -48,75 +87,124 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915
                 game_id,
             )
             game_id = recorded_game
-    spec = registry.get(game_id)
-    if args.replay is None:
-        composite = spec.composite_enabled(cfg.sampler)
-    decoder = spec.decoder(composite=composite)
+    if game_id != AUTO_GAME_ID or args.replay is not None:
+        registry.get(game_id)  # an unknown game fails before the database is touched
 
     conn = connect_db(db_path, busy_timeout_ms=cfg.db.busy_timeout_ms)
     apply_migrations(conn)
 
     if args.replay is not None:
+        wall_clock = not args.recorded_time and (args.wall_clock if args.wall_clock is not None else args.speed > 0)
         logger.info(
-            "Starting sampler replay (game_id=%s, db=%s, replay=%s, speed=%.2f, log_level=%s)",
+            "Starting sampler replay (game_id=%s, db=%s, replay=%s, speed=%.2f, wall_clock=%s, log_level=%s)",
             game_id,
             db_path,
             args.replay,
             args.speed,
+            wall_clock,
             cfg.log_level,
         )
-        buf = ReplayBuffer(args.replay, speed=args.speed)
+        buf = ReplayBuffer(args.replay, speed=args.speed, wall_clock=wall_clock, recorded_time=args.recorded_time)
         sampler = Sampler(
             buffer=buf,
-            decoder=decoder,
+            decoder=registry.get(game_id).decoder(composite=composite),
             conn=conn,
             clock=lambda: buf.last_timestamp_s,
+            resume_sessions=not args.new_sessions,
         )
         try:
-            ticks = sampler.run_replay()
-            logger.info("Replayed %d ticks into %s (session_id=%s)", ticks, db_path, sampler.session_id)
+            ticks = _run_replay(sampler, period)
+            if ticks is None:
+                logger.info("Sampler replay interrupted; shutting down cleanly.")
+            else:
+                logger.info("Replayed %d ticks into %s (session_id=%s)", ticks, db_path, sampler.session_id)
         finally:
             sampler.close()
             conn.close()
         return 0
 
-    transport_desc = spec.describe_live(cfg.sampler)
+    deadline = start_s + args.duration if args.duration > 0 else None
+    try:
+        if game_id == AUTO_GAME_ID:
+            _run_auto(registry, cfg, conn, db_path, period, deadline)
+        else:
+            spec = registry.get(game_id)
+            _log_live_start(spec, cfg, db_path, args.duration)
+            _run_live(spec, cfg, conn, period, deadline)
+    except KeyboardInterrupt:
+        logger.info("Sampler interrupted; shutting down cleanly.")
+    finally:
+        conn.close()
+    return 0
+
+
+def _log_live_start(spec: GameSpec, cfg: AppConfig, db_path: Path, duration_s: float) -> None:
     logger.info(
         "Starting live sampler (game_id=%s, %s, tick_hz=%.1f, db=%s, duration=%s, log_level=%s)",
-        game_id,
-        transport_desc,
+        spec.game_id,
+        spec.describe_live(cfg.sampler),
         cfg.sampler.tick_hz,
         db_path,
-        f"{args.duration:.1f}s" if args.duration > 0 else "unlimited",
+        f"{duration_s:.1f}s" if duration_s > 0 else "unlimited",
         cfg.log_level,
     )
+
+
+def _run_live(
+    spec: GameSpec,
+    cfg: AppConfig,
+    conn: sqlite3.Connection,
+    period: float,
+    deadline: float | None,
+    still_running: Callable[[], bool] = lambda: True,
+) -> None:
+    """Sample one game until the deadline, Ctrl+C, or ``still_running()`` turns False (checked each second)."""
+    decoder = spec.decoder(composite=spec.composite_enabled(cfg.sampler))
     buf = spec.build_live_buffer(cfg.sampler)
     sampler = Sampler(buffer=buf, decoder=decoder, conn=conn)
-    period = 1.0 / cfg.sampler.tick_hz if cfg.sampler.tick_hz > 0 else 0.05
-    start = time.monotonic()
     ticks = 0
-
+    next_check = time.monotonic() + PROCESS_CHECK_S
     try:
         with buf:
             while True:
                 tick_start = time.monotonic()
                 sampler.tick()
                 ticks += 1
-                if args.duration > 0 and (tick_start - start) >= args.duration:
+                if deadline is not None and tick_start >= deadline:
                     break
-                elapsed = time.monotonic() - tick_start
-                sleep_time = period - elapsed
+                if tick_start >= next_check:
+                    next_check = tick_start + PROCESS_CHECK_S
+                    if not still_running():
+                        break
+                sleep_time = period - (time.monotonic() - tick_start)
                 if sleep_time > 0:
                     time.sleep(sleep_time)
-    except KeyboardInterrupt:
-        logger.info("Sampler interrupted; shutting down cleanly.")
     finally:
         sampler.close()
-        conn.close()
         logger.info("Sampler finished (%d ticks, session_id=%s)", ticks, sampler.session_id)
 
-    return 0
 
+def _run_auto(
+    registry: GameRegistry,
+    cfg: AppConfig,
+    conn: sqlite3.Connection,
+    db_path: Path,
+    period: float,
+    deadline: float | None,
+) -> None:
+    """``game_id: auto``: sample whichever game runs; detect again only once it has exited."""
+    detector = GameDetector(registry.specs())
+    logger.info("Waiting for a supported game to start (game_id=auto)...")
+    while deadline is None or time.monotonic() < deadline:
+        found = detector.detect()
+        if found is None:
+            time.sleep(PROCESS_CHECK_S)
+            continue
+        pid, spec = found
+        logger.info("Detected %s (pid %d)", spec.game_id, pid)
+        _log_live_start(spec, cfg, db_path, 0.0)
+        _run_live(spec, cfg, conn, period, deadline, lambda: detector.running(pid, spec))
+        logger.info("%s has exited; waiting for a supported game to start...", spec.game_id)
 
 if __name__ == "__main__":
     raise SystemExit(main())

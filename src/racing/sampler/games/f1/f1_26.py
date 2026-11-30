@@ -9,7 +9,13 @@ from racing.common.canonical import CanonicalFrame, NativeCode, OwnCarState
 from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.decoders.overrides import FrameOverride
 from racing.sampler.games.f1.f1_25 import F1Packets, F125Spec
-from racing.sampler.games.f1.records import CAR_STATUS_26, CAR_TELEMETRY_2, CAR_TELEMETRY_26, CarRecord
+from racing.sampler.games.f1.records import (
+    CAR_MOTION_26,
+    CAR_STATUS_26,
+    CAR_TELEMETRY_2,
+    CAR_TELEMETRY_26,
+    CarRecord,
+)
 
 PACKET_CAR_TELEMETRY_2 = 16
 
@@ -32,6 +38,7 @@ class F126Spec(F125Spec):
     participant_struct: struct.Struct = struct.Struct("<BHHHBBB32sBBHBB12s")
     car_telemetry: CarRecord = CAR_TELEMETRY_26
     car_status: CarRecord = CAR_STATUS_26
+    car_motion: CarRecord = CAR_MOTION_26
     car_telemetry2: CarRecord = CAR_TELEMETRY_2
 
     ers_modes: dict[int, str] = {

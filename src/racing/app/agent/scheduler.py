@@ -111,7 +111,9 @@ class ScheduledTurn:
 
 @dataclass(kw_only=True)
 class DriverTurn(ScheduledTurn):
-    audio_clip: bytes
+    audio_clip: bytes = b""
+    text: str | None = None  # a typed message instead of a clip
+    say: bool = False  # read ``text`` out as given (a voice test) instead of answering it
 
 
 @dataclass(kw_only=True)
@@ -146,6 +148,13 @@ def _should_preempt(incoming: ScheduledTurn, active: ScheduledTurn) -> bool:
             )
         return active.kind == TurnKind.PROACTIVE_LLM
     return False
+
+
+def _about(turn: Turn | None, event: EventRecord) -> Turn | None:
+    """Tag ``turn`` with the event it spoke about, so the GUI can show what each event led to."""
+    if turn is not None and turn.event_id is None:
+        turn.event_id = event.id
+    return turn
 
 
 class TurnScheduler:
@@ -421,6 +430,20 @@ class TurnScheduler:
             )
         )
 
+    async def submit_driver_text(self, text: str) -> asyncio.Future[Turn | None]:
+        """Schedule a typed driver message, at the same priority as a spoken one."""
+        self._seq += 1
+        return await self.submit(
+            DriverTurn(kind=TurnKind.DRIVER, priority=TurnPriority.DRIVER, seq=self._seq, text=text)
+        )
+
+    async def submit_say(self, text: str) -> asyncio.Future[Turn | None]:
+        """Schedule reading ``text`` out (a voice test), at driver priority."""
+        self._seq += 1
+        return await self.submit(
+            DriverTurn(kind=TurnKind.DRIVER, priority=TurnPriority.DRIVER, seq=self._seq, text=text, say=True)
+        )
+
     async def submit_fixed_callout(
         self,
         event: EventRecord,
@@ -521,11 +544,13 @@ class TurnScheduler:
         token: CancellationToken,
     ) -> Turn | None:
         if isinstance(item, DriverTurn):
+            if item.text is not None:
+                return await (self._backend.say(item.text) if item.say else self._backend.text_turn(item.text))
             return await self._backend.driver_turn(item.audio_clip)
         if isinstance(item, CalloutTurn):
-            return await self._run_fixed_callout(item, token)
+            return _about(await self._run_fixed_callout(item, token), item.event)
         if isinstance(item, EventTurn):
-            return await self._backend.event_turn(item.event, respond=True)
+            return _about(await self._backend.event_turn(item.event, respond=True), item.event)
         raise TypeError(f"Unknown scheduled item {type(item).__name__}")
 
     async def _worker_loop(self) -> None:  # noqa: C901, PLR0915

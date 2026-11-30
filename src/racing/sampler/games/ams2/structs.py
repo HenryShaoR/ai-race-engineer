@@ -73,6 +73,9 @@ Ams2SharedMemory = sparse_struct("Ams2SharedMemory", SHARED_MEMORY_SIZE, [
     ("mSpeed", 6848, f32),
     ("mRpm", 6852, f32),
     ("mMaxRPM", 6856, f32),
+    ("mBrake", 6860, f32),  # 0-1, as the car receives it
+    ("mThrottle", 6864, f32),
+    ("mSteering", 6872, f32),  # -1 left to 1 right (checked against probe snapshots)  # 0-1
     ("mGear", 6876, i32),
     ("mTyreTemp", 7072, f32 * 4),  # Celsius (fallback for the L/C/R temperatures)
     ("mTyreWear", 7136, f32 * 4),

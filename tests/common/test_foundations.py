@@ -57,7 +57,7 @@ from tests.support.paths import REPO_ROOT
 class ConfigAndLoggingTests(unittest.TestCase):
     def test_load_default_and_yaml_config(self) -> None:
         default_cfg = load_config()
-        self.assertEqual(default_cfg.sampler.game_id, "f1")
+        self.assertEqual(default_cfg.sampler.game_id, "auto")
 
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "racing.yaml"
@@ -91,6 +91,16 @@ class ConfigAndLoggingTests(unittest.TestCase):
             message = str(ctx.exception)
             self.assertIn("config.sampler.udp_port moved to sampler.games.f1.udp.port", message)
             self.assertIn("config.sampler.udp_host moved to sampler.games.f1.udp.host", message)
+
+    def test_gui_listens_on_the_network_only_when_allowed(self) -> None:
+        self.assertEqual(load_config().gui.host, "127.0.0.1")
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "racing.yaml"
+            cfg_path.write_text("gui:\n  host: 0.0.0.0\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "set gui.allow_remote: true"):
+                load_config(cfg_path)
+            cfg_path.write_text("gui:\n  host: 0.0.0.0\n  allow_remote: true\n", encoding="utf-8")
+            self.assertTrue(load_config(cfg_path).gui.allow_remote)
 
     def test_f1_udp_port_must_be_valid(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -268,7 +278,7 @@ class DatabaseTests(unittest.TestCase):
                 self.assertEqual(str(mode).lower(), "wal")
 
                 first_run = apply_migrations(conn)
-                self.assertEqual(first_run, [1, 2, 3, 4])
+                self.assertEqual(first_run, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
                 second_run = apply_migrations(conn)
                 self.assertEqual(second_run, [])
 

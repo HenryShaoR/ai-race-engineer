@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+from typing import ClassVar
 
 from racing.common.canonical import CanonicalFrame, Provenance
 from racing.common.config import SamplerConfig
@@ -120,6 +121,8 @@ class F1AutoSpec(GameSpec):
 
     game_id = "f1"
     transport = "udp"
+    # F1 26 is a DLC run by F1_25.exe; the packets say which year is running.
+    process_names: ClassVar[tuple[str, ...]] = ("f1_25.exe",)
 
     def build_decoder(self) -> GameDecoder:
         return F1AutoDecoder()

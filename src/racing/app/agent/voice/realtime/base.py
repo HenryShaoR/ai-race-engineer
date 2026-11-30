@@ -9,7 +9,7 @@ from abc import abstractmethod
 from typing import Any, Callable, Mapping
 
 from racing.app.agent.audio.io import AudioIO
-from racing.app.agent.voice.base import Turn, TurnSource, VoiceBackend
+from racing.app.agent.voice.base import SAY_PROMPT, Turn, TurnSource, VoiceBackend
 from racing.app.agent.voice.events import (
     build_race_context_snapshot,
     event_turn_tag,
@@ -405,6 +405,28 @@ class RealtimeBackend(VoiceBackend):
             if self._ptt_enabled:
                 await self._send_turn_end()
 
+            return await turn_future
+
+    async def text_turn(self, text: str) -> Turn:
+        """Send a typed driver message as a user message and await the spoken answer."""
+        if not self._started:
+            raise RuntimeError("RealtimeBackend must be started before text_turn")
+        async with self._turn_lock:
+            await self._maybe_resync()
+            turn_future = self.turns.begin(accepting=True, source=TurnSource.TEXT)
+            self.turns.active.text_in_parts.append(text)
+            await self._inject_context_text(text, respond=True)
+            return await turn_future
+
+    async def say(self, text: str) -> Turn:
+        """Realtime voices have no separate text-to-speech: ask the model to read the text out."""
+        if not self._started:
+            raise RuntimeError("RealtimeBackend must be started before say")
+        async with self._turn_lock:
+            await self._maybe_resync()
+            turn_future = self.turns.begin(accepting=True, source=TurnSource.SAY)
+            self.turns.active.text_in_parts.append(text)
+            await self._inject_context_text(SAY_PROMPT.format(text=text), respond=True)
             return await turn_future
 
     def _format_proactive_event_prompt(self, event: EventRecord) -> str:

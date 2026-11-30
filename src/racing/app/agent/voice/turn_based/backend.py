@@ -8,7 +8,7 @@ import time
 from typing import Any, Callable
 
 from racing.app.agent.audio.io import AudioIO
-from racing.app.agent.voice.base import Turn, VoiceBackend
+from racing.app.agent.voice.base import SAY_PROMPT, Turn, TurnSource, VoiceBackend, _one
 from racing.app.agent.voice.events import (
     build_race_context_snapshot,
     event_turn,
@@ -86,6 +86,18 @@ class TurnBasedBackend(VoiceBackend):
         self._system_prompt = system_prompt
         self._started = True
         self._stopped = False
+        await self._warm_up_stt()
+
+    async def _warm_up_stt(self) -> None:
+        """Load speech-to-text now. On failure the engineer still runs (callouts work) and the driver's
+        next message tries again; the error is logged here, at startup, instead of mid-race."""
+        for stt in (getattr(self.pipeline, "stt", None), getattr(self.pipeline, "history_stt", None)):
+            if stt is None:
+                continue
+            try:
+                await stt.warm_up()
+            except Exception:
+                logger.exception("Speech-to-text is not ready; push-to-talk messages will fail until it is")
 
     async def reset_session(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
         self._tools = list(tools)
@@ -183,13 +195,36 @@ class TurnBasedBackend(VoiceBackend):
             self._compact_history()
 
     async def driver_turn(self, audio_clip: bytes) -> Turn:
+        return await self._driver_turn(Turn(audio_in=bytes(audio_clip)))
+
+    async def text_turn(self, text: str) -> Turn:
+        # With text_in already set, the pipeline skips speech-to-text.
+        return await self._driver_turn(Turn(source=TurnSource.TEXT, text_in=text))
+
+    async def say(self, text: str) -> Turn:
+        """Straight to text-to-speech: no model call, nothing added to the conversation. A model that
+        speaks for itself (no TTS) is asked to read the text out instead."""
+        tts = self.pipeline.tts
+        if tts is None:
+            return await self._driver_turn(Turn(source=TurnSource.SAY, text_in=SAY_PROMPT.format(text=text)))
+        async with self._turn_lock:
+            start = self._clock()
+            played = bytearray()
+            async for frame in tts.synthesize(_one(text)):
+                if frame.pcm_bytes:
+                    played.extend(frame.pcm_bytes)
+                    self._audio_io.play(frame)
+            total_ms = round((self._clock() - start) * 1000.0, 2)
+            return Turn(source=TurnSource.SAY, text_in=text, text_out=text, audio_out=bytes(played) or None,
+                        latency_ms={"total_ms": total_ms})
+
+    async def _driver_turn(self, turn: Turn) -> Turn:
         if not self._started:
             raise RuntimeError("TurnBasedBackend must be started before driver_turn")
         async with self._turn_lock:
             now_s = float(self._clock())
             user_prefix = self._drain_pending_context_prefix(now_s)
             messages = self._build_messages()
-            turn = Turn(audio_in=bytes(audio_clip))
             cancel_evt = asyncio.Event()
             self._active_cancel_event = cancel_evt
             task = asyncio.create_task(

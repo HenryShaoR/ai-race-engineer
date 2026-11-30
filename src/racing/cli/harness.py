@@ -26,6 +26,7 @@ from racing.app.harness.repositories.sqlite import SqliteRaceRepository
 from racing.common.config import load_app_config
 from racing.common.db import apply_migrations, connect_db
 from racing.common.logging import configure_logging
+from racing.common.process import install_graceful_shutdown
 from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
@@ -109,6 +110,9 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Use wall clock even when running against a .rec replay",
     )
     parser.add_argument("--json", action="store_true", help="Output structured JSON")
+    parser.add_argument(
+        "--db", type=Path, default=None, help="SQLite database path (default: db.path from config; not with --replay)"
+    )
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -169,9 +173,15 @@ def _print_events(events: list[EventRecord], *, as_json: bool) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv)
+    install_graceful_shutdown()
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.db is not None and args.replay is not None:
+        parser.error("--db cannot be combined with --replay (a replay runs in an in-memory database)")
     cfg = load_app_config()
     configure_logging(cfg.log_level, process_name="app")
+    if args.db is not None:
+        cfg.db.path = args.db
     db_target: Path | str = ":memory:" if args.replay is not None else cfg.db.path
     conn = connect_db(db_target, busy_timeout_ms=cfg.db.busy_timeout_ms)
     apply_migrations(conn)

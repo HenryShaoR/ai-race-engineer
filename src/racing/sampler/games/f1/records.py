@@ -77,6 +77,16 @@ CAR_STATUS_26 = CarRecord("CarStatus", "<BBBBBfffHHBBHBBBbfffBffffB", [
     *_STATUS_HEAD, "ers_harvest_limit_per_lap", "ers_deployed_this_lap", "network_paused",
 ])
 
+CAR_MOTION = CarRecord("CarMotion", "<6f6h6f", [
+    "world_x", "world_y", "world_z", "vel_x", "vel_y", "vel_z",
+    "fwd_x", "fwd_y", "fwd_z", "right_x", "right_y", "right_z",
+    "g_lat", "g_long", "g_vert", "yaw", "pitch", "roll",
+])
+
+# F1 26 shortened CarMotionData to 54 bytes (24 cars in a 1325-byte packet, checked against a
+# recording). Position and velocity still come first; only they are read, the rest is skipped.
+CAR_MOTION_26 = CarRecord("CarMotion26", "<6f30x", ["world_x", "world_y", "world_z", "vel_x", "vel_y", "vel_z"])
+
 CAR_DAMAGE = CarRecord("CarDamage", "<4f4B4B4B18B", [
     *wheels("tyre_wear"), *wheels("tyre_damage"), *wheels("brake_damage"), *wheels("tyre_blisters"),
     "front_left_wing_damage", "front_right_wing_damage", "rear_wing_damage", "floor_damage",

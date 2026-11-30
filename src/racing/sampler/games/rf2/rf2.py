@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, ClassVar, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -37,6 +37,7 @@ from racing.common.canonical import (
     SessionState,
     SessionType,
     StandingsState,
+    combine_compounds,
 )
 from racing.common.units import (
     CORNERS,
@@ -70,6 +71,7 @@ FLAG_BLUE = 6
 COUNT_LAP_NOT_TIME, COUNT_LAP_AND_TIME = 1, 2
 # mYellowFlagState 1-6: pending, pits closed, pit lead lap, pits open, last lap, resume.
 FCY_STATES = frozenset(range(1, 7))
+FCY_ENDING_STATES = frozenset({5, 6})  # last lap, resume: the safety car comes in this lap
 
 # Plugin header semantics, confirmed in rF2 (garage exit 4, drive-through 2, stop 3).
 RF2_PIT_STATES: Mapping[int, str] = {0: "none", 1: "request", 2: "entering", 3: "stopped", 4: "exiting"}
@@ -203,6 +205,27 @@ def telem_x(fn: Callable[[Any], Any]) -> ExtractorFn:
     return view_field(lambda v: fn(v.player_telemetry) if v.player_telemetry is not None else None)
 
 
+# LMU wheel mCompoundType: the compound's kind. mCompoundIndex is its place in the car's own list,
+# which the front and rear name fields name (seen in a recorded race on Soft/Medium/Hard/Wet corners).
+LMU_COMPOUND_TYPES: Mapping[int, str] = {0: "Soft", 1: "Medium", 2: "Hard", 3: "Wet"}
+
+
+def tyre_compounds(tel: Any, per_wheel: bool) -> tuple[str | None, str | None, str | None, str | None]:
+    """Each corner's compound (FL, FR, RL, RR): per axle from the name fields, or per wheel in LMU,
+    where one tyre can be changed on its own."""
+    front, rear = cstr(tel.mFrontTireCompoundName) or None, cstr(tel.mRearTireCompoundName) or None
+    if not per_wheel:
+        return front, front, rear or front, rear or front
+    names = {int(tel.mRearTireCompoundIndex): rear, int(tel.mFrontTireCompoundIndex): front}
+    out = [names.get(int(w.mCompoundIndex)) or LMU_COMPOUND_TYPES.get(int(w.mCompoundType)) for w in tel.mWheels]
+    return out[0], out[1], out[2], out[3]
+
+
+def _view_compounds(view: Rf2View) -> tuple[str | None, ...] | None:
+    tel = view.player_telemetry
+    return tyre_compounds(tel, view.per_wheel_compounds) if tel is not None else None
+
+
 def _count_flag_invalid(player: Any) -> bool | None:
     flag = int(player.mCountLapFlag)
     if flag == COUNT_LAP_NOT_TIME:
@@ -262,7 +285,8 @@ def _total_laps(info: Any) -> int | None:
 def resolve_flags(view: Rf2View) -> FlagsState:
     info, player = view.info, view.player
     phase = int(info.mGamePhase)
-    fcy = phase == PHASE_FCY or int(info.mYellowFlagState) in FCY_STATES
+    yfs = int(info.mYellowFlagState)
+    fcy = phase == PHASE_FCY or yfs in FCY_STATES
     racing = phase in (PHASE_GREEN, PHASE_FCY)
     sectors = tuple(
         FlagType.YELLOW if int(s) == SECTOR_YELLOW and racing else (FlagType.GREEN if racing else FlagType.NONE)
@@ -284,7 +308,8 @@ def resolve_flags(view: Rf2View) -> FlagsState:
         safety_car = SafetyCarStatus.FULL
     elif phase in (PHASE_FORMATION, PHASE_COUNTDOWN):
         safety_car = SafetyCarStatus.FORMATION
-    return FlagsState(flag=flag, safety_car=safety_car, sector_flags=sectors)  # type: ignore[arg-type]
+    return FlagsState(flag=flag, safety_car=safety_car, safety_car_ending=fcy and yfs in FCY_ENDING_STATES,
+                      sector_flags=sectors)  # type: ignore[arg-type]
 
 
 def standings(view: Rf2View) -> StandingsState:
@@ -306,7 +331,7 @@ def standings(view: Rf2View) -> StandingsState:
             gap_to_leader_s=0.0 if leader else (round(gap_leader, 3) if gap_leader >= 0.0 else None),
             gap_to_car_ahead_s=None if leader else (round(gap_next, 3) if gap_next >= 0.0 else None),
             in_pits=bool(v.mInPits),
-            tyre_compound=(cstr(tel.mFrontTireCompoundName) or None) if tel is not None else None,
+            tyre_compound=combine_compounds(*tyre_compounds(tel, view.per_wheel_compounds)) if tel is not None else None,
             pit_stops=int(v.mNumPitstops),
             sector=canonical_sector(v.mSector),
         ))
@@ -339,7 +364,7 @@ class SessionOverride(_ScoringOverride):
 
 
 class FlagsOverride(_ScoringOverride):
-    provides = ("flags.flag", "flags.safety_car", "flags.sector_flags")
+    provides = ("flags.flag", "flags.safety_car", "flags.safety_car_ending", "flags.sector_flags")
 
     def apply(self, view: Rf2View, raw: RawSnapshot, frame: CanonicalFrame) -> None:
         frame.flags = resolve_flags(view)
@@ -428,6 +453,7 @@ class Rf2FamilySpec(ShmGameSpec):
     """Field map, overrides, blocks and decoder factory for rF2; LmuSpec extends it."""
 
     game_id: str = "rf2"
+    process_names: ClassVar[tuple[str, ...]] = ("rfactor2.exe",)
     pit_states: Mapping[int, str] = field(default_factory=lambda: dict(RF2_PIT_STATES))
 
     # ------------------------------------------------------------------ sources
@@ -477,6 +503,12 @@ class Rf2FamilySpec(ShmGameSpec):
             "own_car.speed_kph": FieldSpec(TELEMETRY, telem_x(_speed_kph), min_val=0.0, max_val=500.0),
             "own_car.gear": FieldSpec(TELEMETRY, telem_x(lambda t: int(t.mGear)), min_val=-1, max_val=10),
             "own_car.rpm": FieldSpec(TELEMETRY, telem_x(lambda t: int(t.mEngineRPM)), min_val=0, max_val=25000),
+            # rF2's x axis runs the other way to the other games': negated so the map is not mirrored.
+            "own_car.world_x": FieldSpec(TELEMETRY, telem_x(lambda t: round(0.0 - float(t.mPos[0]), 1))),
+            "own_car.world_z": FieldSpec(TELEMETRY, telem_x(lambda t: round(float(t.mPos[2]), 1))),
+            "own_car.throttle_pct": FieldSpec(TELEMETRY, telem_x(lambda t: t.mFilteredThrottle), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
+            "own_car.brake_pct": FieldSpec(TELEMETRY, telem_x(lambda t: t.mFilteredBrake), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
+            "own_car.steer_pct": FieldSpec(TELEMETRY, telem_x(lambda t: t.mFilteredSteering), transform=lambda v: round(float(v) * 100.0, 1), min_val=-100.0, max_val=100.0),
             "own_car.pit_limiter": FieldSpec(
                 TELEMETRY, telem_x(lambda t: bool(t.mSpeedLimiter) if t.mSpeedLimiterAvailable else None)
             ),
@@ -496,7 +528,8 @@ class Rf2FamilySpec(ShmGameSpec):
                 min_val=1.0, max_val=300.0,
             ),
             # tyres
-            "tyres.compound": FieldSpec(TELEMETRY, telem_x(lambda t: cstr(t.mFrontTireCompoundName) or None)),
+            "tyres.compound": FieldSpec(
+                TELEMETRY, view_x(lambda v: combine_compounds(*cs) if (cs := _view_compounds(v)) else None)),
             # weather
             "weather.air_temp_c": FieldSpec(
                 SCORING, info_x(lambda i: round(float(i.mAmbientTemp), 1)), min_val=-40.0, max_val=80.0
@@ -512,6 +545,8 @@ class Rf2FamilySpec(ShmGameSpec):
             def wheel(fn: Callable[[Any], Any], idx: int = i) -> ExtractorFn:
                 return telem_x(lambda t: fn(t.mWheels[idx]))
 
+            m[f"tyres.{c}.compound"] = FieldSpec(
+                TELEMETRY, view_x(lambda v, idx=i: cs[idx] if (cs := _view_compounds(v)) else None))
             m[f"tyres.{c}.wear_pct"] = FieldSpec(TELEMETRY, wheel(_wear_pct), min_val=0.0, max_val=100.0)
             m[f"tyres.{c}.surface_temp_c"] = FieldSpec(TELEMETRY, wheel(_surface_temp), min_val=-20.0, max_val=250.0)
             m[f"tyres.{c}.inner_temp_c"] = FieldSpec(

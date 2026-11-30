@@ -27,6 +27,7 @@ from racing.app.agent.voice import (
     build_realtime_backend,
     synthesize_tone_pcm,
 )
+from racing.app.agent.voice.base import TurnSource
 from racing.app.harness import LocalHarness
 from racing.app.harness.records import EventRecord
 from racing.common.canonical import Provenance
@@ -213,7 +214,6 @@ class RealtimeConfigTests(unittest.TestCase):
             tmp_path = Path(tmp)
             for gem_model in (
                 "gemini-3.8-live",
-                "gemini-2.5-flash-native-audio-preview-12-2025",
                 "gemini-3.1-flash-live-preview",
             ):
                 gem_path = tmp_path / f"{gem_model}.yaml"
@@ -226,10 +226,10 @@ class RealtimeConfigTests(unittest.TestCase):
                 self.assertEqual(loaded_g.voice.realtime.provider, "gemini")
 
             for oai_model in (
-                "gpt-realtime-2.1-mini",
                 "gpt-realtime-2.1",
-                "gpt-realtime",
-                "gpt-realtime-mini",
+                "gpt-realtime-2.1-mini",
+                "gpt-realtime-2",
+                "gpt-realtime-1.5",
             ):
                 oai_path = tmp_path / f"{oai_model}.yaml"
                 oai_path.write_text(
@@ -818,6 +818,22 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn('"finishing_position":2', sent_prompt)
                     self.assertIn("Silverstone", sent_prompt)
 
+                    # A typed message goes up as the user's own words and is answered like speech.
+                    typed = await backend.text_turn("Where did we finish?")
+                    self.assertEqual(typed.source, TurnSource.TEXT)
+                    self.assertEqual(typed.text_in, "Where did we finish?")
+                    self.assertIn("P2", typed.text_out or "")
+                    last = [m["clientContent"] for m in transports[0].sent if "clientContent" in m][-1]
+                    self.assertEqual(last["turns"][0]["parts"][0]["text"], "Where did we finish?")
+
+                    # "Say this": no separate text-to-speech, so the model is asked to read it out.
+                    said = await backend.say("Radio check.")
+                    self.assertEqual(said.source, TurnSource.SAY)
+                    prompt = [m["clientContent"] for m in transports[0].sent if "clientContent" in m][-1]
+                    text = prompt["turns"][0]["parts"][0]["text"]
+                    self.assertIn("word for word", text)
+                    self.assertTrue(text.endswith("Radio check."))
+
 
 class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_openai_ptt_mode_tools_resampling_cancel_and_resync(self) -> None:
@@ -886,7 +902,7 @@ class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
             with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
                 backend = OpenAIRealtimeBackend(
                     RealtimeConfig(
-                        model="gpt-realtime",
+                        model="gpt-realtime-2.1",
                         voice="alloy",
                         session_max_age_s=100.0,
                     ),
@@ -904,7 +920,7 @@ class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
                     sess_update = transports[0].sent[0]["session"]
                     assert isinstance(sess_update, dict)
                     self.assertEqual(sess_update["type"], "realtime")
-                    self.assertEqual(sess_update["model"], "gpt-realtime")
+                    self.assertEqual(sess_update["model"], "gpt-realtime-2.1")
                     self.assertEqual(sess_update["output_modalities"], ["audio"])
                     self.assertEqual(sess_update["audio"]["input"]["format"]["rate"], 24000)
                     self.assertIsNone(sess_update["audio"]["input"]["turn_detection"])
@@ -977,7 +993,7 @@ class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
 
             with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
                 backend = OpenAIRealtimeBackend(
-                    RealtimeConfig(model="gpt-realtime"),
+                    RealtimeConfig(model="gpt-realtime-2.1"),
                     harness,
                     audio_io,
                     api_key="sk-test",

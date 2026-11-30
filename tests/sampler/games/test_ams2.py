@@ -143,6 +143,11 @@ def test_flags(kw: dict, flag: FlagType, sc: SafetyCarStatus) -> None:
     assert (f.flags.flag, f.flags.safety_car) == (flag, sc)
 
 
+@pytest.mark.parametrize(("yfs", "ending"), [(0, False), (2, False), (5, False), (6, True), (7, True), (8, False)])
+def test_safety_car_ending_on_the_last_caution_lap_and_resume(yfs: int, ending: bool) -> None:
+    assert decode(block(mYellowFlagState=yfs)).flags.safety_car_ending is ending
+
+
 def test_standings_order_names_and_progress_gaps() -> None:
     decoder = AMS2_SPEC.build_decoder()
     cars = lambda d0, d1: [dict(mRacePosition=2, mCurrentLapDistance=d0), dict(mRacePosition=1, mCurrentLapDistance=d1)]
@@ -288,3 +293,13 @@ def test_an_undamaged_car_reads_zero() -> None:
     assert (own.aero_damage_pct, own.engine_damage_pct, own.suspension_damage_pct) == (0.0, 0.0, 0.0)
     caps = AMS2_SPEC.build_decoder().capabilities()
     assert caps["own_car.part_detached"] == caps["own_car.engine_overheating"] == Provenance.UNAVAILABLE
+
+
+def test_each_corner_has_its_own_compound() -> None:
+    raw = bytearray(block())
+    for i, name in enumerate((b"Soft", b"Soft", b"Soft", b"Wet")):
+        at = Ams2SharedMemory.mTyreCompound.offset + 40 * i
+        raw[at:at + 40] = name.ljust(40, bytes(1))
+    f = decode(bytes(raw))
+    assert [getattr(f.tyres, c).compound for c in ("fl", "fr", "rl", "rr")] == ["Soft", "Soft", "Soft", "Wet"]
+    assert f.tyres.compound == "FL Soft, FR Soft, RL Soft, RR Wet"

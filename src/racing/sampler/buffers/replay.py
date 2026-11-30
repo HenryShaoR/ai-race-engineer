@@ -10,9 +10,11 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Callable, Iterator
 
+from racing.common.recording import RECORDING_MAGIC, RecordingHeader, parse_recording_header
 from racing.sampler.buffers.base import RawEvent, RawSnapshot, SlotStore, TelemetryBuffer
 
-RECORDING_MAGIC = b"AREREC01"
+__all__ = ["RECORDING_MAGIC", "RecordingHeader", "RecordingReader", "RecordingWriter", "ReplayBuffer"]
+
 _RECORD_HEADER_STRUCT = struct.Struct("<BdQII")
 
 
@@ -21,15 +23,6 @@ class RecordType(IntEnum):
 
     SLOT = 0
     EVENT = 1
-
-
-@dataclass(frozen=True)
-class RecordingHeader:
-    """File-level metadata stored at the start of a telemetry recording."""
-
-    game_id: str
-    transport: str
-    created_at: float
 
 
 @dataclass(frozen=True)
@@ -122,6 +115,15 @@ class RecordingWriter:
             self._fp.close()
 
 
+# Channels a recording may carry under an older name: F1's motion packet was recorded as
+# "f1.packet_0" before it was decoded.
+RENAMED_CHANNELS = {"f1.packet_0": "f1.motion"}
+
+
+def _current_name(channel: str) -> str:
+    return RENAMED_CHANNELS.get(channel, channel)
+
+
 class RecordingReader:
     """Reads header metadata and framed records from a telemetry recording."""
 
@@ -152,7 +154,7 @@ class RecordingReader:
                     record_type=RecordType(rec_type),
                     timestamp_s=timestamp_s,
                     seq=seq,
-                    channel=channel_bytes.decode("utf-8"),
+                    channel=_current_name(channel_bytes.decode("utf-8")),
                     data=payload_bytes,
                 )
 
@@ -163,26 +165,19 @@ class RecordingReader:
 
     @staticmethod
     def _parse_header(fp) -> RecordingHeader:
-        magic = fp.read(len(RECORDING_MAGIC))
-        if magic != RECORDING_MAGIC:
-            raise ValueError(f"Invalid recording magic header: {magic!r}")
-        raw_len = fp.read(4)
-        if len(raw_len) < 4:
-            raise EOFError("Truncated metadata length in recording file")
-        (meta_len,) = struct.unpack("<I", raw_len)
-        meta_bytes = fp.read(meta_len)
-        if len(meta_bytes) < meta_len:
-            raise EOFError("Truncated metadata payload in recording file")
-        meta = json.loads(meta_bytes.decode("utf-8"))
-        return RecordingHeader(
-            game_id=str(meta["game_id"]),
-            transport=str(meta["transport"]),
-            created_at=float(meta["created_at"]),
-        )
+        return parse_recording_header(fp)
 
 
 class ReplayBuffer(TelemetryBuffer):
-    """Streams a recorded session back at real-time speed, accelerated speed, or manually."""
+    """Streams a recorded session back at real-time speed, accelerated speed, or manually.
+
+    Recordings store timestamps relative to the start of the capture. With ``wall_clock`` every
+    timestamp is shifted so the first record lands at the wall-clock time the replay is opened;
+    durations within the recording are kept, so timestamps run ahead of wall time at speed > 1.
+    That lets a live agent (which uses ``time.time()``) read a replay without expiring its events.
+    With ``recorded_time`` they are shifted to when the recording was made instead (its header's
+    ``created_at`` is the capture's start), so an imported session shows the day it was driven.
+    """
 
     def __init__(
         self,
@@ -190,11 +185,20 @@ class ReplayBuffer(TelemetryBuffer):
         *,
         speed: float = 1.0,
         clock: Callable[[], float] = time.monotonic,
+        wall_clock: bool = False,
+        wall_time: Callable[[], float] = time.time,
+        recorded_time: bool = False,
     ) -> None:
+        if wall_clock and recorded_time:
+            raise ValueError("Use either wall_clock or recorded_time, not both")
         if speed < 0.0:
             raise ValueError("Replay speed must be non-negative")
         self.recording_path = Path(recording_path)
         self.speed = float(speed)
+        self.wall_clock = bool(wall_clock)
+        self.recorded_time = bool(recorded_time)
+        self._wall_time = wall_time
+        self._offset_s = 0.0
         self._clock = clock
         self.header: RecordingHeader | None = None
         self._records: list[RecordedRecord] = []
@@ -217,7 +221,12 @@ class ReplayBuffer(TelemetryBuffer):
         reader = RecordingReader(self.recording_path)
         self.header, self._records = reader.read_all()
         self._cursor = 0
-        self._store.clear(self._records[0].timestamp_s if self._records else 0.0)
+        first_ts = self._records[0].timestamp_s if self._records else 0.0
+        if self.wall_clock:
+            self._offset_s = self._wall_time() - first_ts
+        else:
+            self._offset_s = self.header.created_at if self.recorded_time else 0.0
+        self._store.clear(first_ts + self._offset_s)
         self._start_real_s = None
         self._is_open = True
 
@@ -295,8 +304,9 @@ class ReplayBuffer(TelemetryBuffer):
         self.advance_to(target_ts)
 
     def _apply_record(self, rec: RecordedRecord) -> None:
+        ts = rec.timestamp_s + self._offset_s
         if rec.record_type in (RecordType.SLOT, RecordType.EVENT):
             is_event = rec.record_type == RecordType.EVENT
-            self._store.put(rec.channel, rec.data, rec.timestamp_s, is_event=is_event, seq=rec.seq)
+            self._store.put(rec.channel, rec.data, ts, is_event=is_event, seq=rec.seq)
         else:
-            self._store.last_ts = rec.timestamp_s
+            self._store.last_ts = ts

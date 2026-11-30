@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, ClassVar, Mapping
 
 from racing.common.canonical import (
     CanonicalFrame,
@@ -272,30 +272,61 @@ class LapDistanceOverride(_AcOverride):
         own.lap_distance_m = round(float(view.graphics.normalizedCarPosition) * float(st.trackSPlineLength), 1)
 
 
-class SectorOverride(_AcOverride):
-    """Sector 1 and 2 times, taken from lastSectorTime when the sector index moves on."""
+def sector_group(index: int, count: int) -> int:
+    """The canonical sector (0-2) of the game's sector ``index`` on a track with ``count`` sectors.
 
-    provides = ("own_car.sector1_time_ms", "own_car.sector2_time_ms")
+    The canonical model has three sectors. An AC track can define more (the Nordschleife has
+    many): they are grouped into thirds, so S1-S3 do not match AC's own in-game splits there.
+    """
+    return min(2, index * 3 // max(3, count))
+
+
+class SectorOverride(_AcOverride):
+    """Current sector and sector 1/2 times, with a track's sectors grouped into three.
+
+    The cumulative split (lap start to the end of each game sector) is tracked as the sector
+    index moves on; S1 and S2 are read where the grouped sector changes.
+    """
+
+    channels = frozenset({"graphics", "static"})
+    provides = ("own_car.sector", "own_car.sector1_time_ms", "own_car.sector2_time_ms")
 
     def __init__(self, spec: AcSpec) -> None:
         super().__init__(spec)
         self.last_index: int | None = None
+        self.split_ms: int | None = None  # lap start to the end of the last completed game sector
         self.sector1_ms: int | None = None
         self.sector2_ms: int | None = None
+
+    def _sector_count(self, view: AcView) -> int:
+        count = int(getattr(view.static, "sectorCount", 0) or 0) if view.static is not None else 0
+        return count if count > 0 else 3
+
+    def _on_index_change(self, idx: int, last_sector_ms: int | None, count: int) -> None:
+        if idx == 0:
+            self.split_ms, self.sector1_ms, self.sector2_ms = 0, None, None
+            return
+        if self.last_index is None or idx != self.last_index + 1:
+            self.split_ms = None  # joined mid-lap or skipped a sector: splits unknown until the line
+            return
+        self.split_ms = self.spec.cumulative_split(last_sector_ms, self.split_ms)
+        group, previous = sector_group(idx, count), sector_group(self.last_index, count)
+        if group == previous or self.split_ms is None:
+            return
+        if group == 1:
+            self.sector1_ms = self.split_ms
+        elif group == 2 and self.sector1_ms is not None and self.split_ms > self.sector1_ms:
+            self.sector2_ms = self.split_ms - self.sector1_ms
 
     def apply(self, view: AcView, raw: RawSnapshot, frame: CanonicalFrame) -> None:
         g = view.graphics
         idx = int(g.currentSectorIndex)
+        count = self._sector_count(view)
         if idx != self.last_index:
-            last = lap_ms(g.lastSectorTime)
-            if idx == 0:
-                self.sector1_ms = self.sector2_ms = None
-            elif idx == 1 and self.last_index == 0:
-                self.sector1_ms = last
-            elif idx == 2 and self.last_index == 1:
-                self.sector2_ms = self.spec.sector2_time(last, self.sector1_ms)
+            self._on_index_change(idx, lap_ms(g.lastSectorTime), count)
             self.last_index = idx
         own = frame.own_car = frame.own_car or OwnCarState()
+        own.sector = sector_group(idx, count) + 1 if idx >= 0 else None
         own.sector1_time_ms = self.sector1_ms
         own.sector2_time_ms = self.sector2_ms
 
@@ -314,6 +345,7 @@ class AcSpec(ShmGameSpec):
     """Field map and decoder factory for Assetto Corsa; subclassed by AccSpec."""
 
     game_id: str = "ac"
+    process_names: ClassVar[tuple[str, ...]] = ("acs.exe", "acs_x86.exe")
     structs: Mapping[str, type[ctypes.Structure]] = field(default_factory=lambda: dict(AC_STRUCTS))
     session_types: Mapping[int, SessionType] = field(default_factory=lambda: dict(AC_SESSION_TYPES))
     flags: Mapping[int, FlagType] = field(default_factory=lambda: dict(AC_FLAGS))
@@ -328,6 +360,10 @@ class AcSpec(ShmGameSpec):
         return None if self.app else AcAppExtension(self)
 
     # ------------------------------------------------------------------ extractors
+
+    def player_coordinates(self, view: AcView, axis: int) -> float | None:
+        """The player's world position on ``axis`` (AC: carCoordinates is the player's own)."""
+        return round(float(view.graphics.carCoordinates[axis]), 1) if view.graphics is not None else None
 
     def p(self, attr: str, fn: Callable[[Any], Any] | None = None) -> ExtractorFn:
         return self._extractor("physics", attr, fn)
@@ -380,17 +416,19 @@ class AcSpec(ShmGameSpec):
             "own_car.current_lap_time_ms": FieldSpec("graphics", self.g("iCurrentTime"), min_val=0),
             "own_car.last_lap_time_ms": FieldSpec("graphics", self.g("iLastTime", lap_ms)),
             "own_car.best_lap_time_ms": FieldSpec("graphics", self.g("iBestTime", lap_ms)),
-            "own_car.sector": FieldSpec(
-                "graphics", self.g("currentSectorIndex", lambda v: int(v) + 1), min_val=1, max_val=3
-            ),
             "own_car.in_pits": FieldSpec(
                 "graphics", view_field(lambda v: bool(v.graphics.isInPit or v.graphics.isInPitLane) if v.graphics else None)
             ),
             "own_car.mandatory_pit_done": FieldSpec("graphics", self.g("mandatoryPitDone", bool)),
+            "own_car.world_x": FieldSpec("graphics", view_field(lambda v: self.player_coordinates(v, 0))),
+            "own_car.world_z": FieldSpec("graphics", view_field(lambda v: self.player_coordinates(v, 2))),
             # own car: physics
             "own_car.speed_kph": FieldSpec("physics", self.p("speedKmh", float), min_val=0.0, max_val=500.0),
             "own_car.gear": FieldSpec("physics", self.p("gear", lambda v: int(v) - 1), min_val=-1, max_val=10),
             "own_car.rpm": FieldSpec("physics", self.p("rpms"), min_val=0, max_val=25000),
+            "own_car.throttle_pct": FieldSpec("physics", self.p("gas"), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
+            "own_car.brake_pct": FieldSpec("physics", self.p("brake"), transform=lambda v: round(float(v) * 100.0, 1), min_val=0.0, max_val=100.0),
+            "own_car.steer_pct": FieldSpec("physics", self.p("steerAngle"), transform=lambda v: round(float(v) * 100.0, 1), min_val=-100.0, max_val=100.0),
             "own_car.pit_limiter": FieldSpec("physics", self.p("pitLimiterOn", bool)),
             "own_car.brake_bias_pct": FieldSpec(
                 "physics", self.p("brakeBias", lambda v: round(v * 100.0, 1)), min_val=1.0, max_val=99.0
@@ -442,9 +480,9 @@ class AcSpec(ShmGameSpec):
     def apply_flags(self, graphics: Any, flags: FlagsState) -> None:
         flags.flag = self.resolve_flag(graphics)
 
-    def sector2_time(self, last_sector_ms: int | None, sector1_ms: int | None) -> int | None:
-        """AC reports lastSectorTime per sector."""
-        return last_sector_ms
+    def cumulative_split(self, last_sector_ms: int | None, split_ms: int | None) -> int | None:
+        """The split at the end of the sector just completed. AC reports each sector's own time."""
+        return None if last_sector_ms is None or split_ms is None else split_ms + last_sector_ms
 
     def overrides(self) -> list[FrameOverride[AcView]]:
         out: list[FrameOverride[AcView]] = [

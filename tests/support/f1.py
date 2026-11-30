@@ -86,6 +86,11 @@ def _build_f1_replay_fixture(rec_path: Path) -> float:
                     },
                 },
             ),
+            "f1.motion": F1_25_PACKETS.pack_motion_packet(
+                session_uid=4242,
+                player_car_index=1,
+                cars={1: (-120.5 + lap, 340.25)},
+            ),
             "f1.car_telemetry": F1_25_PACKETS.pack_car_telemetry_packet(
                 session_uid=4242,
                 player_car_index=1,

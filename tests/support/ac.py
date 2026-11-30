@@ -13,8 +13,9 @@ from tests.support.decode import DecodeDriver
 from tests.support.structs import fill_struct, set_wstr
 
 
-def ac_static(*, track: str = "aa_ims", car: str = "rss_gtm_macca_72_evo_v8") -> bytes:
+def ac_static(*, track: str = "aa_ims", car: str = "rss_gtm_macca_72_evo_v8", sector_count: int = 3) -> bytes:
     st = AcStatic()
+    st.sectorCount = sector_count
     set_wstr(st.smVersion, "1.7")
     set_wstr(st.acVersion, "1.16.4")
     set_wstr(st.track, track)

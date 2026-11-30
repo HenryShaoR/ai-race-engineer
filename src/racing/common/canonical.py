@@ -119,6 +119,21 @@ class TyreCorner(Serde):
     pressure_psi: float | None = None
     brake_temp_c: float | None = None
     brake_pad_mm: float | None = None
+    # Games where one tyre can be changed on its own report each corner's compound (AMS2, rF2, LMU).
+    compound: str | None = None
+
+
+def combine_compounds(fl: str | None, fr: str | None, rl: str | None, rr: str | None) -> str | None:
+    """The car's compound from its four corners: the shared name, "Front/Rear" when each axle has
+    one, otherwise every corner ("FL Soft, FR Medium, RL Hard, RR Wet"). Unknown corners are ignored
+    while the known ones agree."""
+    corners = (fl, fr, rl, rr)
+    known = {c for c in corners if c}
+    if len(known) <= 1:
+        return next(iter(known), None)
+    if fl and fl == fr and rl and rl == rr:
+        return f"{fl}/{rl}"
+    return ", ".join(f"{name.upper()} {c or '?'}" for name, c in zip(("fl", "fr", "rl", "rr"), corners))
 
 
 @dataclass
@@ -172,9 +187,17 @@ class OwnCarState(Serde):
     # (None = use current_lap_invalid from the frame before the line).
     last_lap_invalid: bool | None = None
     lap_distance_m: float | None = None
+    # Where the car is on the ground, in metres (height left out), for drawing the track. Plotted
+    # with x to the right and z downward the track is not mirrored: checked against recordings for
+    # F1 25/26, AC, ACC (as the games report it) and rF2/LMU (x negated); AMS2 is unchecked.
+    world_x: float | None = None
+    world_z: float | None = None
     speed_kph: float | None = None
     gear: int | None = None
     rpm: int | None = None
+    throttle_pct: float | None = None  # pedal input the car receives, 0-100
+    brake_pct: float | None = None  # 0-100
+    steer_pct: float | None = None  # steering input, -100 full left to 100 full right
     drs_allowed: bool | None = None
     drs_active: bool | None = None
     in_pits: bool | None = None
@@ -231,6 +254,8 @@ class FlagsState(Serde):
 
     flag: FlagType = FlagType.NONE
     safety_car: SafetyCarStatus = SafetyCarStatus.NONE
+    # The safety car (or VSC) comes in at the end of this lap ("safety car in this lap").
+    safety_car_ending: bool = False
     sector_flags: tuple[FlagType, FlagType, FlagType] = (
         FlagType.NONE,
         FlagType.NONE,

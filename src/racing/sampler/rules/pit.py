@@ -7,6 +7,7 @@ from typing import Any
 
 from racing.common.canonical import CanonicalFrame, DriverStanding
 from racing.common.events.catalog import EventType
+from racing.common.tyre_sets import TyreSet
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 from racing.sampler.rules.neighbors import neighbor_context
@@ -21,6 +22,7 @@ class PitRule(EventRule):
         self._entry_position: int | None = None
         self._entry_compound: str | None = None
         self._entry_tyre_age_laps: int | None = None
+        self._entry_tyre_set: TyreSet | None = None
         self._stop_seq: int = 0
 
     def reset(self) -> None:
@@ -29,6 +31,7 @@ class PitRule(EventRule):
         self._entry_position = None
         self._entry_compound = None
         self._entry_tyre_age_laps = None
+        self._entry_tyre_set = None
         self._stop_seq = 0
 
     def _clear_entry_state(self) -> None:
@@ -37,6 +40,7 @@ class PitRule(EventRule):
         self._entry_position = None
         self._entry_compound = None
         self._entry_tyre_age_laps = None
+        self._entry_tyre_set = None
 
     @staticmethod
     def _tyre_snapshot(frame: CanonicalFrame) -> dict[str, Any] | None:
@@ -110,6 +114,7 @@ class PitRule(EventRule):
         self._entry_position = snap.position
         self._entry_compound = snap.compound
         self._entry_tyre_age_laps = snap.age_laps
+        self._entry_tyre_set = TyreSet.of(frame.tyres)
         own = frame.own_car
         payload = snap.payload(
             {
@@ -137,6 +142,9 @@ class PitRule(EventRule):
         delta = (before - snap.position) if (before is not None and snap.position is not None) else None
         previous_compound = self._entry_compound
         tyre_changed = _tyre_changed(previous_compound, self._entry_tyre_age_laps, snap.compound, snap.age_laps)
+        corners = _changed_corners(self._entry_tyre_set, TyreSet.of(frame.tyres))
+        if corners:
+            tyre_changed = True
         self._clear_entry_state()
         payload = snap.payload(
             {
@@ -150,6 +158,8 @@ class PitRule(EventRule):
                 "laps_remaining": snap.laps_remaining,
                 "previous_compound": previous_compound,
                 "tyre_changed": tyre_changed,
+                # Which corners got a fresh tyre, when not all four did (one can be changed alone).
+                "tyres_changed_corners": corners if corners and len(corners) < 4 else None,
                 "tyres": snap.tyres,
                 "fuel_remaining_laps": snap.fuel_remaining_laps,
                 "fuel_margin_laps": snap.fuel_margin_laps,
@@ -175,6 +185,10 @@ def _rounded(value: float | None) -> float | None:
 
 def _damage(pct: float | None) -> float | None:
     return round(float(pct), 1) if (pct is not None and pct > 0.0) else None
+
+
+def _changed_corners(entry: TyreSet | None, exit_set: TyreSet | None) -> list[str]:
+    return exit_set.changed_corners(entry) if entry is not None and exit_set is not None else []
 
 
 def _tyre_changed(

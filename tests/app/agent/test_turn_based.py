@@ -927,28 +927,62 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
 
         fake_mod = types.SimpleNamespace(WhisperModel=_FakeWhisperModel)
         pcm = synthesize_tone_pcm(40)
-        with mock.patch.dict("sys.modules", {"faster_whisper": fake_mod}):
-            stt = LocalWhisperSTT(model="base")
+        gpu = mock.patch(f"{LocalWhisperSTT.__module__}._cuda_device_count", return_value=1)
+        with mock.patch.dict("sys.modules", {"faster_whisper": fake_mod}), gpu:
+            stt = LocalWhisperSTT(model="medium")
             self.assertEqual(await stt.transcribe(pcm), "box this lap")
             self.assertEqual(
                 constructed,
-                [("base", "auto", "default"), ("base", "cpu", "int8")],
+                [("medium", "cuda", "float16"), ("medium", "cpu", "int8")],
             )
             self.assertEqual(await stt.transcribe(pcm), "box this lap")
             self.assertEqual(len(constructed), 2)
 
             constructed.clear()
-            stt_lang = LocalWhisperSTT(model="base", language="en")
+            stt_lang = LocalWhisperSTT(model="large-v3", language="en")
             self.assertEqual(await stt_lang.transcribe(pcm), "box this lap")
             self.assertEqual(
                 constructed,
-                [("base", "auto", "default"), ("base", "cpu", "int8")],
+                [("large-v3", "cuda", "float16"), ("large-v3", "cpu", "int8")],
             )
 
             stt_cuda = LocalWhisperSTT(model="base", device="cuda")
             with self.assertRaises(RuntimeError) as ctx:
                 await stt_cuda.transcribe(pcm)
             self.assertIn("cublas64_12.dll", str(ctx.exception))
+
+    async def test_local_whisper_auto_device_by_model_size(self) -> None:
+        constructed: list[tuple[str, str, str]] = []
+
+        class _FakeWhisperModel:
+            def __init__(self, model_name: str, *, device: str, compute_type: str) -> None:
+                constructed.append((model_name, device, compute_type))
+
+            def transcribe(self, samples: Any, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
+                return [], {}
+
+        fake_mod = types.SimpleNamespace(WhisperModel=_FakeWhisperModel)
+        module = LocalWhisperSTT.__module__
+        cases = [
+            # (model, GPUs, expected device, compute type)
+            ("base", 1, "cpu", "int8"),  # small models keep the GPU free for the game
+            ("small.en", 1, "cpu", "int8"),
+            ("distil-small.en", 1, "cpu", "int8"),
+            ("medium", 1, "cuda", "float16"),
+            ("large-v3-turbo", 1, "cuda", "float16"),
+            ("distil-large-v3", 1, "cuda", "float16"),
+            ("medium", 0, "cpu", "int8"),  # no GPU: CPU without trying CUDA
+        ]
+        with mock.patch.dict("sys.modules", {"faster_whisper": fake_mod}):
+            for model, gpus, device, compute in cases:
+                constructed.clear()
+                with mock.patch(f"{module}._cuda_device_count", return_value=gpus):
+                    await LocalWhisperSTT(model=model).transcribe(synthesize_tone_pcm(40))
+                self.assertEqual(constructed, [(model, device, compute)], model)
+
+            constructed.clear()
+            await LocalWhisperSTT(model="base", device="cuda").transcribe(synthesize_tone_pcm(40))
+            self.assertEqual(constructed, [("base", "cuda", "default")])  # explicit device is kept
 
     async def test_piper_tts_resolves_stem_onnx_and_json_paths(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

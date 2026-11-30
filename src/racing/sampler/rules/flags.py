@@ -130,26 +130,44 @@ class RaceStart:
 
 
 class SafetyCarTracker:
-    """Debounced safety car deployment and its end."""
+    """Debounced safety car phases: deployed (full or virtual), in this lap, and back to racing.
+
+    Back to racing is a green flag marked as a restart (it plays the race-start callout). Each
+    deployment gets one "in this lap" warning.
+    """
 
     def __init__(self, samples: int) -> None:
         self.state = Debouncer(SafetyCarStatus.NONE, samples)
+        self.ending = Debouncer(False, samples)
+        self.deployments = 0
+        self.warned = False
 
     def reset(self) -> None:
         self.state.reset()
+        self.ending.reset()
+        self.deployments = 0
+        self.warned = False
 
-    def observe(self, status: SafetyCarStatus, ts: float, lap: int | None) -> EmittedEvent | None:
-        change = self.state.observe(status)
-        if change is None:
-            return None
-        if change.current in _SC_ACTIVE:
-            return _event(EventType.SAFETY_CAR, ts, lap, f"sc:{change.current.value}:{lap}",
-                          {"status": change.current.value, "active": True})
-        if change.current == SafetyCarStatus.NONE and change.previous in _SC_ACTIVE:
-            return _event(EventType.SAFETY_CAR, ts, lap, f"sc:ending:{lap}",
-                          {"status": "ending", "previous": change.previous.value, "active": False},
-                          (EventType.SAFETY_CAR,))
-        return None
+    def observe(self, flags: FlagsState, ts: float, lap: int | None) -> list[EmittedEvent]:
+        change = self.state.observe(flags.safety_car)
+        self.ending.observe(bool(flags.safety_car_ending))
+        events: list[EmittedEvent] = []
+        if change is not None:
+            if change.current in _SC_ACTIVE:
+                if change.previous not in _SC_ACTIVE:
+                    self.deployments += 1
+                    self.warned = False
+                events.append(_event(EventType.SAFETY_CAR, ts, lap, f"sc:{change.current.value}:{lap}",
+                                     {"status": change.current.value, "active": True}))
+            elif change.current == SafetyCarStatus.NONE and change.previous in _SC_ACTIVE:
+                cleared = "vsc" if change.previous == SafetyCarStatus.VIRTUAL else "safety_car"
+                events.append(_green(ts, lap, {"cleared": cleared, "restart": True},
+                                     (EventType.SAFETY_CAR, EventType.YELLOW_FLAG)))
+        if self.ending.active and self.state.active in _SC_ACTIVE and not self.warned:
+            self.warned = True
+            events.append(_event(EventType.SAFETY_CAR, ts, lap, f"sc:ending:{self.deployments}",
+                                 {"status": "ending", "previous": self.state.active.value, "active": True}))
+        return events
 
 
 class FlagRule(EventRule):
@@ -167,6 +185,7 @@ class FlagRule(EventRule):
         self.safety_car = SafetyCarTracker(debounce_samples)
         self.race_start = RaceStart()
         self._clear_since: float | None = None
+        self._restart_cleared_yellow = False
         # event_type -> lap it was last announced on (once-per-lap flags)
         self._announced_lap: dict[str, int | None] = {}
 
@@ -175,6 +194,7 @@ class FlagRule(EventRule):
         self.safety_car.reset()
         self.race_start.reset()
         self._clear_since = None
+        self._restart_cleared_yellow = False
         self._announced_lap = {}
 
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
@@ -182,11 +202,10 @@ class FlagRule(EventRule):
             return []
         lap = frame.own_car.current_lap if frame.own_car is not None else None
         ts = frame.timestamp_s
-        events = [
-            self.race_start.observe(frame, lap),
-            self._evaluate_flag(frame.flags, ts, lap),
-            self.safety_car.observe(frame.flags.safety_car, ts, lap),
-        ]
+        safety_car = self.safety_car.observe(frame.flags, ts, lap)
+        if any(ev.event_type == EventType.GREEN_FLAG for ev in safety_car):
+            self._restart_cleared_yellow = True  # the restart already said "green"
+        events = [self.race_start.observe(frame, lap), self._evaluate_flag(frame.flags, ts, lap), *safety_car]
         return [ev for ev in events if ev is not None]
 
     def _held_yellow(self, flag: FlagType, ts: float) -> bool:
@@ -213,6 +232,7 @@ class FlagRule(EventRule):
             return None
         prev = change.previous
         if curr in _YELLOWS:
+            self._restart_cleared_yellow = False
             payload = {"flag": curr.value, **_yellow_location_details(flags)}
             return _event(EventType.YELLOW_FLAG, ts, lap, f"flag:{curr.value}:{lap}", payload)
         if curr == FlagType.GREEN:
@@ -227,6 +247,9 @@ class FlagRule(EventRule):
 
     def _green_after(self, prev: FlagType, flags: FlagsState, ts: float, lap: int | None) -> EmittedEvent | None:
         """Green ends a yellow, restarts after a red, or starts the race after the formation."""
+        if prev in _YELLOWS and self._restart_cleared_yellow:
+            self._restart_cleared_yellow = False
+            return None
         if prev in _YELLOWS or prev == FlagType.RED:
             payload: dict[str, Any] = {"cleared": prev.value}
             if prev == FlagType.RED:

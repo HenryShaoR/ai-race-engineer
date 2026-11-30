@@ -1,6 +1,7 @@
 """Audio capture, global keyboard/wheel triggers, PushToTalk, and bind helper."""
 
 from racing.app.agent.audio.callouts import (
+    CALLOUT_CLIPS,
     DEFAULT_CALLOUT_PHRASES,
     FIXED_CALLOUT_EVENT_TYPES,
     STANDARD_CALLOUT_FILES,
@@ -62,6 +63,7 @@ __all__ = [
     "AudioOutputStream",
     "AudioPlayer",
     "BindResult",
+    "CALLOUT_CLIPS",
     "CalloutLibrary",
     "CapturedClip",
     "DEFAULT_CALLOUT_PHRASES",

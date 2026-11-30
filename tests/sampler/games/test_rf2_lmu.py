@@ -125,6 +125,12 @@ def test_rf2_flags(si: dict, player: dict, flag: FlagType, sc: SafetyCarStatus, 
     assert (f.flags.flag, f.flags.safety_car, list(f.flags.sector_flags)) == (flag, sc, sectors)
 
 
+@pytest.mark.parametrize(("yfs", "ending"), [(0, False), (2, False), (4, False), (5, True), (6, True), (7, False)])
+def test_rf2_safety_car_ending_on_the_last_caution_lap_and_resume(yfs: int, ending: bool) -> None:
+    f = decode_rf2(info(mYellowFlagState=yfs), [car(0, 1, mIsPlayer=True)], [tel(0)])
+    assert f.flags.safety_car_ending is ending
+
+
 def test_rf2_standings_use_native_gaps_and_per_car_compounds() -> None:
     vehicles = [car(7, 3, mInPits=True, mNumPitstops=1), car(0, 2, mIsPlayer=True), car(4, 1), car(9, 0)]
     telems = [tel(4, mFrontTireCompoundName="Wet"), tel(0), tel(7)]
@@ -283,3 +289,29 @@ def test_lmu_damage_from_either_source(spec: LmuSpec) -> None:
         raw = rf2_snapshot(*rf2_blocks(info(), vehicles, telems), 1.0, 1)
     own = spec.build_decoder().decode(raw).own_car
     assert (own.aero_damage_pct, own.part_detached) == (100.0, True)
+
+
+def _wheels(t, *index_type: tuple[int, int]):
+    for w, (idx, kind) in zip(t.mWheels, index_type):
+        w.mCompoundIndex, w.mCompoundType = idx, kind
+    return t
+
+
+def test_lmu_per_wheel_compounds_from_a_recorded_mixed_set() -> None:
+    from racing.sampler.games.rf2.rf2 import tyre_compounds
+
+    # Recorded in LMU: FL Soft, FR Medium, RL Hard, RR Wet; the name fields name the front and
+    # rear index fields' compounds (the rear pair moved from RL to RR during the lap).
+    t = _wheels(tel(0, mFrontTireCompoundName="Soft", mFrontTireCompoundIndex=0,
+                    mRearTireCompoundName="Hard", mRearTireCompoundIndex=2), (0, 0), (1, 1), (2, 2), (3, 3))
+    assert tyre_compounds(t, per_wheel=True) == ("Soft", "Medium", "Hard", "Wet")
+    t.mRearTireCompoundName, t.mRearTireCompoundIndex = b"Wet", 3
+    assert tyre_compounds(t, per_wheel=True) == ("Soft", "Medium", "Hard", "Wet")
+    # The rF2 plugin does not fill the wheel fields: per axle from the names.
+    assert tyre_compounds(t, per_wheel=False) == ("Soft", "Soft", "Wet", "Wet")
+
+
+def test_rf2_compound_per_axle() -> None:
+    f = decode_rf2(info(), [car(0, 1, mIsPlayer=True)],
+                   [tel(0, mFrontTireCompoundName="Soft", mRearTireCompoundName="Medium")])
+    assert (f.tyres.compound, f.tyres.fl.compound, f.tyres.rr.compound) == ("Soft/Medium", "Soft", "Medium")
