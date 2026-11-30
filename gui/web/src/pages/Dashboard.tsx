@@ -269,13 +269,22 @@ function TrackMapCard() {
   const estimate = usePitEstimate(live);
   const ghost = estimate?.rejoin_lap_distance_m != null
     ? { distanceM: estimate.rejoin_lap_distance_m, label: `P${estimate.estimated_position}` } : null;
+  const map = (shape: TrackOutline | null) => (
+    <TrackMap standings={standings} trackLengthM={trackLength} zones={zones} ghost={ghost} outline={shape} />
+  );
   return (
-    <Card title="Track map" extra={
+    <Card title="Track map" className={outline ? "span-2" : ""} extra={
       <span className="muted small" title={outline ? `Drawn from your lap ${outline.lap_number} (${lapTime(outline.lap_time_ms)})` : undefined}>
-        {outline ? "from your fastest clean lap" : "schematic until a clean lap"}
+        {outline ? "circuit from your fastest clean lap" : "schematic until a clean lap"}
       </span>
     }>
-      <TrackMap standings={standings} trackLengthM={trackLength} zones={zones} ghost={ghost} outline={outline} />
+      {outline ? (
+        // The circuit shows where the cars are; the ring shows the gaps between them at a glance.
+        <div className="track-maps">
+          <figure>{map(outline)}<figcaption>Circuit</figcaption></figure>
+          <figure>{map(null)}<figcaption>Lap ring</figcaption></figure>
+        </div>
+      ) : map(null)}
       {estimate ? <PitLine estimate={estimate} /> : null}
     </Card>
   );

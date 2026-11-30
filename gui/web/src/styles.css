@@ -251,3 +251,6 @@ select option.fastest { color: var(--series-4); font-weight: 600; }
 .table tr.decision.drop td { color: var(--muted); }
 .table tr.decision.speak_fixed td:nth-child(4), .table tr.decision.inject_and_respond td:nth-child(4) { color: var(--good); font-weight: 600; }
 .import-row { margin-bottom: 12px; }
+.track-maps { display: flex; gap: 12px; flex-wrap: wrap; }
+.track-maps figure { flex: 1 1 200px; margin: 0; min-width: 0; }
+.track-maps figcaption { text-align: center; font-size: 12px; color: var(--muted); }
