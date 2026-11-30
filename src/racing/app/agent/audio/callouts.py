@@ -23,7 +23,7 @@ DEFAULT_CALLOUT_PHRASES: dict[str, str] = {
     "telemetry_lost": "Warning, telemetry stream lost.",
     "yellow_flag": "Yellow flag ahead, watch your speed.",
     "green_flag": "Green flag, track is clear.",
-    "safety_car": "Safety car, safety car. Stay above your delta.",
+    "safety_car": "Safety car deployed.",  # matches the existing recordings
     "virtual_safety_car": "Virtual safety car deployed. Stay above your delta.",
     "safety_car_ending": "Safety car in this lap. Get ready for the restart.",
     "virtual_safety_car_ending": "VSC ending. Get ready to go.",
