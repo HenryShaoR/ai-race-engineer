@@ -16,6 +16,7 @@ from racing.app.agent.audio.io import (
     save_wav,
 )
 from racing.app.agent.audio.keyboard import KeyboardBackend
+from racing.app.agent.audio.meter import run_meter
 from racing.app.agent.audio.player import list_output_devices
 from racing.app.agent.audio.ptt import CapturedClip, PushToTalk, bind_push_to_talk_key
 from racing.app.agent.audio.wheel import WheelBackend, Win32WheelBackend
@@ -46,6 +47,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
     dev_p = sub.add_parser("devices", help="List detected racing wheels and audio input devices")
     dev_p.add_argument("--json", action="store_true", help="Output device list as JSON")
+
+    meter_p = sub.add_parser("meter", help="Print the microphone level ten times a second")
+    meter_p.add_argument("--json", action="store_true", help="One JSON object per line")
+    meter_p.add_argument("--duration", type=float, default=0.0, help="Run duration in seconds (0 = until Ctrl+C)")
 
     test_p = sub.add_parser("test", help="Run a live push-to-talk capture loop")
     test_p.add_argument("--save-wav", type=Path, default=None, help="Save last captured clip to WAV")
@@ -97,6 +102,9 @@ def main(  # noqa: C901, PLR0915
         for a in audio_outputs:
             print(f"  [{a['index']}] {a['name']} (channels={a['channels']})")
         return 0
+
+    if args.command == "meter":
+        return _meter(args)
 
     if args.command == "bind":
         try:
@@ -212,6 +220,39 @@ def main(  # noqa: C901, PLR0915
         return 0
 
     return 1
+
+
+def _meter(args: argparse.Namespace) -> int:
+    cfg = load_app_config()
+    audio, ptt = cfg.voice.audio, cfg.voice.push_to_talk
+    stream = Win32WaveInStream(AudioFormat(sample_rate_hz=audio.sample_rate_hz, channels=audio.channels),
+                               device=audio.input_device)
+    out = sys.stdout if args.json else _HumanReadable(sys.stdout)
+    try:
+        run_meter(stream, min_rms_dbfs=ptt.min_rms_dbfs, max_gate_dbfs=ptt.max_gate_dbfs, out=out,
+                  duration_s=args.duration)
+    except KeyboardInterrupt:
+        pass
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+class _HumanReadable:
+    """Shows the meter's JSON lines as one updating text line."""
+
+    def __init__(self, out) -> None:
+        self._out = out
+
+    def write(self, line: str) -> None:
+        r = json.loads(line)
+        level = r["level_dbfs"] if r["level_dbfs"] is not None else -120.0
+        bar = "#" * max(0, int((level + 80) / 2))
+        self._out.write(f"\r{level:7.1f} dBFS  noise {r['ambient_dbfs']} dBFS  {bar:<40}")
+
+    def flush(self) -> None:
+        self._out.flush()
 
 
 if __name__ == "__main__":
