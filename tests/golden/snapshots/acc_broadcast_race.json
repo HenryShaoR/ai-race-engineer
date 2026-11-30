@@ -404,6 +404,67 @@
      "wing_damage_fr_pct": null,
      "world_x": null,
      "world_z": null
+    },
+    "session": {
+     "additional_laps": null,
+     "game_id": "acc",
+     "ruleset": null,
+     "session_time_left_s": null,
+     "session_type": "unknown",
+     "session_uid": "",
+     "total_laps": null,
+     "track_length_m": 3900.0,
+     "track_name": "brands_hatch"
+    },
+    "standings": {
+     "entries": [
+      {
+       "best_lap_ms": null,
+       "car_index": 7,
+       "current_lap": 1,
+       "driver_name": "Ana Silva",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": 0.0,
+       "in_pits": false,
+       "lap_distance_m": 87.8,
+       "last_lap_ms": null,
+       "pit_stops": null,
+       "position": 1,
+       "sector": null,
+       "tyre_compound": null
+      },
+      {
+       "best_lap_ms": null,
+       "car_index": 5,
+       "current_lap": 1,
+       "driver_name": "Max Driver",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": null,
+       "in_pits": false,
+       "lap_distance_m": 9.7,
+       "last_lap_ms": null,
+       "pit_stops": null,
+       "position": 2,
+       "sector": null,
+       "tyre_compound": null
+      },
+      {
+       "best_lap_ms": null,
+       "car_index": 9,
+       "current_lap": 1,
+       "driver_name": "Ben Back",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": null,
+       "in_pits": false,
+       "lap_distance_m": 0.0,
+       "last_lap_ms": null,
+       "pit_stops": null,
+       "position": 3,
+       "sector": null,
+       "tyre_compound": null
+      }
+     ],
+     "player_car_index": 5
     }
    },
    "recorded_at": 0.25,
@@ -478,6 +539,67 @@
      "world_x": null,
      "world_z": null
     },
+    "session": {
+     "additional_laps": null,
+     "game_id": "acc",
+     "ruleset": null,
+     "session_time_left_s": 300.0,
+     "session_type": "race",
+     "session_uid": "42bb95f9c92bbf5b",
+     "total_laps": null,
+     "track_length_m": 3900.0,
+     "track_name": "brands_hatch"
+    },
+    "standings": {
+     "entries": [
+      {
+       "best_lap_ms": 100000,
+       "car_index": 7,
+       "current_lap": 4,
+       "driver_name": "Ana Silva",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": 0.0,
+       "in_pits": false,
+       "lap_distance_m": 273.0,
+       "last_lap_ms": 100000,
+       "pit_stops": null,
+       "position": 1,
+       "sector": null,
+       "tyre_compound": null
+      },
+      {
+       "best_lap_ms": 100000,
+       "car_index": 5,
+       "current_lap": 4,
+       "driver_name": "Max Driver",
+       "gap_to_car_ahead_s": 2.0,
+       "gap_to_leader_s": 2.0,
+       "in_pits": false,
+       "lap_distance_m": 195.0,
+       "last_lap_ms": 100000,
+       "pit_stops": null,
+       "position": 2,
+       "sector": null,
+       "tyre_compound": null
+      },
+      {
+       "best_lap_ms": 100000,
+       "car_index": 9,
+       "current_lap": 4,
+       "driver_name": "Ben Back",
+       "gap_to_car_ahead_s": 5.0,
+       "gap_to_leader_s": 7.0,
+       "in_pits": false,
+       "lap_distance_m": 0.0,
+       "last_lap_ms": 100000,
+       "pit_stops": null,
+       "position": 3,
+       "sector": null,
+       "tyre_compound": null
+      }
+     ],
+     "player_car_index": 5
+    },
     "tyres": {
      "age_laps": null,
      "compound": "dry",
@@ -528,7 +650,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "3b5e7d0b90407e80b2b84791d3eb406370410c5c219d889fbb7ec9ad987342b5"
+  "sha256": "00db053963e0257de25cd17c85d77e51495c2b2680dfc37f7c8a7b711ec5a196"
  },
  "sessions": [
   {

@@ -474,6 +474,52 @@
      "world_x": 0.0,
      "world_z": 0.0
     },
+    "session": {
+     "additional_laps": null,
+     "game_id": "ams2",
+     "ruleset": null,
+     "session_time_left_s": null,
+     "session_type": "race",
+     "session_uid": "d7a76057eed4b452",
+     "total_laps": 3,
+     "track_length_m": 4309.0,
+     "track_name": "Interlagos GP"
+    },
+    "standings": {
+     "entries": [
+      {
+       "best_lap_ms": 90000,
+       "car_index": 1,
+       "current_lap": 1,
+       "driver_name": "Driver 1",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": 0.0,
+       "in_pits": false,
+       "lap_distance_m": 100.0,
+       "last_lap_ms": 91000,
+       "pit_stops": null,
+       "position": 1,
+       "sector": null,
+       "tyre_compound": null
+      },
+      {
+       "best_lap_ms": 89000,
+       "car_index": 0,
+       "current_lap": 1,
+       "driver_name": "Driver 0",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": null,
+       "in_pits": false,
+       "lap_distance_m": 0.0,
+       "last_lap_ms": 90000,
+       "pit_stops": null,
+       "position": 2,
+       "sector": null,
+       "tyre_compound": null
+      }
+     ],
+     "player_car_index": 0
+    },
     "tyres": {
      "age_laps": null,
      "compound": "Slick Medium",
@@ -592,6 +638,52 @@
      "world_x": 0.0,
      "world_z": 0.0
     },
+    "session": {
+     "additional_laps": null,
+     "game_id": "ams2",
+     "ruleset": null,
+     "session_time_left_s": null,
+     "session_type": "race",
+     "session_uid": "d7a76057eed4b452",
+     "total_laps": 3,
+     "track_length_m": 4309.0,
+     "track_name": "Interlagos GP"
+    },
+    "standings": {
+     "entries": [
+      {
+       "best_lap_ms": 90000,
+       "car_index": 1,
+       "current_lap": 3,
+       "driver_name": "Driver 1",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": 0.0,
+       "in_pits": false,
+       "lap_distance_m": 4300.0,
+       "last_lap_ms": 91000,
+       "pit_stops": null,
+       "position": 1,
+       "sector": null,
+       "tyre_compound": null
+      },
+      {
+       "best_lap_ms": 89000,
+       "car_index": 0,
+       "current_lap": 3,
+       "driver_name": "Driver 0",
+       "gap_to_car_ahead_s": 2.326,
+       "gap_to_leader_s": 2.326,
+       "in_pits": false,
+       "lap_distance_m": 4257.0,
+       "last_lap_ms": 90000,
+       "pit_stops": null,
+       "position": 2,
+       "sector": null,
+       "tyre_compound": null
+      }
+     ],
+     "player_car_index": 0
+    },
     "tyres": {
      "age_laps": null,
      "compound": "Slick Medium",
@@ -642,7 +734,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "c881f949fa4072f3e2572857c9f3b75034da9b81512c293d4d8589fb96835b55"
+  "sha256": "8e668b13430882788e5c8b5e297f9c82de7b68e09cfc742e52554c671cd3e879"
  },
  "sessions": [
   {

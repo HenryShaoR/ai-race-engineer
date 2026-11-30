@@ -517,6 +517,17 @@
      "world_x": 0.0,
      "world_z": 0.0
     },
+    "session": {
+     "additional_laps": null,
+     "game_id": "acc",
+     "ruleset": null,
+     "session_time_left_s": 300.0,
+     "session_type": "race",
+     "session_uid": "42bb95f9c92bbf5b",
+     "total_laps": null,
+     "track_length_m": null,
+     "track_name": "brands_hatch"
+    },
     "tyres": {
      "age_laps": null,
      "compound": "dry",
@@ -635,6 +646,17 @@
      "world_x": 0.0,
      "world_z": 0.0
     },
+    "session": {
+     "additional_laps": null,
+     "game_id": "acc",
+     "ruleset": null,
+     "session_time_left_s": 300.0,
+     "session_type": "race",
+     "session_uid": "42bb95f9c92bbf5b",
+     "total_laps": null,
+     "track_length_m": null,
+     "track_name": "brands_hatch"
+    },
     "tyres": {
      "age_laps": null,
      "compound": "dry",
@@ -685,7 +707,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "97345c238019ec51ca24a80f3d900b2b42f394093777b0a4b5ebe9c3273ecd0e"
+  "sha256": "3e05dd327e795c75b30ad833b142d0ab2e25165695c281cb49ef496bd5854290"
  },
  "sessions": [
   {

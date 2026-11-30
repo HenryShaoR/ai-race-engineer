@@ -489,6 +489,67 @@
      "wing_damage_fr_pct": null,
      "world_x": null,
      "world_z": null
+    },
+    "session": {
+     "additional_laps": null,
+     "game_id": "ac",
+     "ruleset": null,
+     "session_time_left_s": null,
+     "session_type": "unknown",
+     "session_uid": "",
+     "total_laps": null,
+     "track_length_m": 4050.354004,
+     "track_name": "aa_ims"
+    },
+    "standings": {
+     "entries": [
+      {
+       "best_lap_ms": null,
+       "car_index": 1,
+       "current_lap": 1,
+       "driver_name": "Leader",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": 0.0,
+       "in_pits": false,
+       "lap_distance_m": 118.1,
+       "last_lap_ms": null,
+       "pit_stops": null,
+       "position": 1,
+       "sector": null,
+       "tyre_compound": null
+      },
+      {
+       "best_lap_ms": null,
+       "car_index": 0,
+       "current_lap": 1,
+       "driver_name": "Me",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": null,
+       "in_pits": false,
+       "lap_distance_m": 16.9,
+       "last_lap_ms": null,
+       "pit_stops": null,
+       "position": 2,
+       "sector": null,
+       "tyre_compound": null
+      },
+      {
+       "best_lap_ms": null,
+       "car_index": 2,
+       "current_lap": 1,
+       "driver_name": "Back",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": null,
+       "in_pits": false,
+       "lap_distance_m": 0.0,
+       "last_lap_ms": null,
+       "pit_stops": null,
+       "position": 3,
+       "sector": null,
+       "tyre_compound": null
+      }
+     ],
+     "player_car_index": 0
     }
    },
    "recorded_at": 0.25,
@@ -563,6 +624,67 @@
      "world_x": 0.0,
      "world_z": 0.0
     },
+    "session": {
+     "additional_laps": null,
+     "game_id": "ac",
+     "ruleset": null,
+     "session_time_left_s": null,
+     "session_type": "race",
+     "session_uid": "1849a1f368bb08c1",
+     "total_laps": 5,
+     "track_length_m": 4050.354004,
+     "track_name": "aa_ims"
+    },
+    "standings": {
+     "entries": [
+      {
+       "best_lap_ms": 60000,
+       "car_index": 1,
+       "current_lap": 6,
+       "driver_name": "Leader",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": 0.0,
+       "in_pits": false,
+       "lap_distance_m": 911.3,
+       "last_lap_ms": 60000,
+       "pit_stops": null,
+       "position": 1,
+       "sector": null,
+       "tyre_compound": null
+      },
+      {
+       "best_lap_ms": 60000,
+       "car_index": 0,
+       "current_lap": 6,
+       "driver_name": "Me",
+       "gap_to_car_ahead_s": 1.5,
+       "gap_to_leader_s": 1.5,
+       "in_pits": false,
+       "lap_distance_m": 810.1,
+       "last_lap_ms": 60000,
+       "pit_stops": null,
+       "position": 2,
+       "sector": null,
+       "tyre_compound": null
+      },
+      {
+       "best_lap_ms": 60000,
+       "car_index": 2,
+       "current_lap": 6,
+       "driver_name": "Back",
+       "gap_to_car_ahead_s": 4.0,
+       "gap_to_leader_s": 5.5,
+       "in_pits": false,
+       "lap_distance_m": 540.0,
+       "last_lap_ms": 60000,
+       "pit_stops": null,
+       "position": 3,
+       "sector": null,
+       "tyre_compound": null
+      }
+     ],
+     "player_car_index": 0
+    },
     "tyres": {
      "age_laps": null,
      "compound": "Dry (D)",
@@ -613,7 +735,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "4e8e8d5cb8ee4f1dcc81ad0dc97a026da60144899b2bb6e1c015c71508e8dbf5"
+  "sha256": "ad36ef700d9c56017fc634854dc255eb365d65c45af7856957887604f802b259"
  },
  "sessions": [
   {

@@ -366,6 +366,17 @@
      "world_x": 0.0,
      "world_z": 0.0
     },
+    "session": {
+     "additional_laps": null,
+     "game_id": "ac",
+     "ruleset": null,
+     "session_time_left_s": null,
+     "session_type": "race",
+     "session_uid": "c336fbbc0977b2a5",
+     "total_laps": 2,
+     "track_length_m": 4050.354004,
+     "track_name": "aa_ims"
+    },
     "tyres": {
      "age_laps": null,
      "compound": "Dry (D)",
@@ -484,6 +495,17 @@
      "world_x": 0.0,
      "world_z": 0.0
     },
+    "session": {
+     "additional_laps": null,
+     "game_id": "ac",
+     "ruleset": null,
+     "session_time_left_s": null,
+     "session_type": "race",
+     "session_uid": "c336fbbc0977b2a5",
+     "total_laps": 2,
+     "track_length_m": 4050.354004,
+     "track_name": "aa_ims"
+    },
     "tyres": {
      "age_laps": null,
      "compound": "Dry (D)",
@@ -534,7 +556,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "02da85faa601a076f5d9b5990a86e88920b71589e1493c7902b98c818a2bc8a7"
+  "sha256": "65d22eea7b50660c2c39c741de2a036288d753917b742fbc11bb8aaf4fddd6d6"
  },
  "sessions": [
   {

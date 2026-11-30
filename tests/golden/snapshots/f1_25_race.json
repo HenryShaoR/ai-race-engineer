@@ -642,6 +642,67 @@
      "world_x": -119.5,
      "world_z": 340.2
     },
+    "session": {
+     "additional_laps": null,
+     "game_id": "f1_25",
+     "ruleset": null,
+     "session_time_left_s": 3600.0,
+     "session_type": "race",
+     "session_uid": "4242",
+     "total_laps": 10,
+     "track_length_m": 5793.0,
+     "track_name": "Monza"
+    },
+    "standings": {
+     "entries": [
+      {
+       "best_lap_ms": null,
+       "car_index": 0,
+       "current_lap": 1,
+       "driver_name": "Leclerc",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": 0.0,
+       "in_pits": false,
+       "lap_distance_m": 2200.0,
+       "last_lap_ms": 82400,
+       "pit_stops": 0,
+       "position": 1,
+       "sector": 1,
+       "tyre_compound": "soft"
+      },
+      {
+       "best_lap_ms": null,
+       "car_index": 1,
+       "current_lap": 1,
+       "driver_name": "Norris",
+       "gap_to_car_ahead_s": 1.6,
+       "gap_to_leader_s": 1.6,
+       "in_pits": false,
+       "lap_distance_m": 2050.0,
+       "last_lap_ms": null,
+       "pit_stops": 0,
+       "position": 2,
+       "sector": 2,
+       "tyre_compound": "soft"
+      },
+      {
+       "best_lap_ms": null,
+       "car_index": 2,
+       "current_lap": 1,
+       "driver_name": "Verstappen",
+       "gap_to_car_ahead_s": 1.5,
+       "gap_to_leader_s": 3.1,
+       "in_pits": false,
+       "lap_distance_m": 1900.0,
+       "last_lap_ms": 83100,
+       "pit_stops": 0,
+       "position": 3,
+       "sector": 1,
+       "tyre_compound": "medium"
+      }
+     ],
+     "player_car_index": 1
+    },
     "tyres": {
      "age_laps": 1,
      "compound": "C5",
@@ -765,6 +826,67 @@
      "world_x": -116.5,
      "world_z": 340.2
     },
+    "session": {
+     "additional_laps": null,
+     "game_id": "f1_25",
+     "ruleset": null,
+     "session_time_left_s": 3600.0,
+     "session_type": "race",
+     "session_uid": "4242",
+     "total_laps": 10,
+     "track_length_m": 5793.0,
+     "track_name": "Monza"
+    },
+    "standings": {
+     "entries": [
+      {
+       "best_lap_ms": null,
+       "car_index": 0,
+       "current_lap": 4,
+       "driver_name": "Leclerc",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": 0.0,
+       "in_pits": false,
+       "lap_distance_m": 2200.0,
+       "last_lap_ms": 82400,
+       "pit_stops": 0,
+       "position": 1,
+       "sector": 1,
+       "tyre_compound": "soft"
+      },
+      {
+       "best_lap_ms": null,
+       "car_index": 1,
+       "current_lap": 4,
+       "driver_name": "Norris",
+       "gap_to_car_ahead_s": 1.6,
+       "gap_to_leader_s": 1.6,
+       "in_pits": false,
+       "lap_distance_m": 2050.0,
+       "last_lap_ms": 88000,
+       "pit_stops": 0,
+       "position": 2,
+       "sector": 2,
+       "tyre_compound": "soft"
+      },
+      {
+       "best_lap_ms": null,
+       "car_index": 2,
+       "current_lap": 4,
+       "driver_name": "Verstappen",
+       "gap_to_car_ahead_s": 1.5,
+       "gap_to_leader_s": 3.1,
+       "in_pits": false,
+       "lap_distance_m": 1900.0,
+       "last_lap_ms": 83100,
+       "pit_stops": 0,
+       "position": 3,
+       "sector": 1,
+       "tyre_compound": "medium"
+      }
+     ],
+     "player_car_index": 1
+    },
     "tyres": {
      "age_laps": 4,
      "compound": "C5",
@@ -815,7 +937,7 @@
    "sector": 2,
    "session_id": 1
   },
-  "sha256": "03ab241c3142078b990d40fd8384ecddc9645cc2c1f9d375c8736021d025e535"
+  "sha256": "d984117861e70d40dfec9cb8778b888b166254d027d68926aa93a57f776011c8"
  },
  "sessions": [
   {

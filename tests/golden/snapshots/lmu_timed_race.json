@@ -505,6 +505,37 @@
      "world_x": 0.0,
      "world_z": 0.0
     },
+    "session": {
+     "additional_laps": null,
+     "game_id": "lmu",
+     "ruleset": null,
+     "session_time_left_s": 600.0,
+     "session_type": "race",
+     "session_uid": "f0979aff6089f634",
+     "total_laps": null,
+     "track_length_m": 3500.0,
+     "track_name": "Bahrain Outer Circuit"
+    },
+    "standings": {
+     "entries": [
+      {
+       "best_lap_ms": null,
+       "car_index": 0,
+       "current_lap": 1,
+       "driver_name": "Driver 0",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": 0.0,
+       "in_pits": false,
+       "lap_distance_m": 0.0,
+       "last_lap_ms": null,
+       "pit_stops": 0,
+       "position": 1,
+       "sector": 1,
+       "tyre_compound": "Medium"
+      }
+     ],
+     "player_car_index": 0
+    },
     "tyres": {
      "age_laps": null,
      "compound": "Medium",
@@ -623,6 +654,37 @@
      "world_x": 0.0,
      "world_z": 0.0
     },
+    "session": {
+     "additional_laps": null,
+     "game_id": "lmu",
+     "ruleset": null,
+     "session_time_left_s": 211.0,
+     "session_type": "race",
+     "session_uid": "f0979aff6089f634",
+     "total_laps": null,
+     "track_length_m": 3500.0,
+     "track_name": "Bahrain Outer Circuit"
+    },
+    "standings": {
+     "entries": [
+      {
+       "best_lap_ms": 100000,
+       "car_index": 0,
+       "current_lap": 4,
+       "driver_name": "Driver 0",
+       "gap_to_car_ahead_s": null,
+       "gap_to_leader_s": 0.0,
+       "in_pits": false,
+       "lap_distance_m": 3115.0,
+       "last_lap_ms": 100000,
+       "pit_stops": 0,
+       "position": 1,
+       "sector": 1,
+       "tyre_compound": "Medium"
+      }
+     ],
+     "player_car_index": 0
+    },
     "tyres": {
      "age_laps": null,
      "compound": "Medium",
@@ -673,7 +735,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "a0641a9c666f47ed79b87174dac4515ea4e27f1540685a2cc617ab795eb54bb2"
+  "sha256": "c3423733879244ab51c43b12a621408bd9f37ff7a1ea51d0299907f41cf72f9e"
  },
  "sessions": [
   {

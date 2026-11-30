@@ -54,7 +54,9 @@ class SampleSink(Sink):
         self._last_sector = sector
 
         snapshot_payload: dict[str, object] = {}
-        for key in ("own_car", "fuel", "tyres", "weather", "flags"):
+        # standings and session too, so a past session can be played back with every car on the map
+        # (standings are about two thirds of a sample's size).
+        for key in ("own_car", "fuel", "tyres", "weather", "flags", "session", "standings"):
             domain_obj = getattr(frame, key)
             if domain_obj is not None:
                 snapshot_payload[key] = domain_obj.to_dict()
