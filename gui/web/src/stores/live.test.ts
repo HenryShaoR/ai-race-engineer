@@ -49,6 +49,17 @@ describe("live reducer", () => {
     expect(state.events[state.events.length - 1].id).toBe(MAX_EVENTS + 9);
   });
 
+  it("learns that the session ended without dropping what it holds", () => {
+    const ended = { ...session(1), ended_at: 99 };
+    const hb = { status: "running", game_id: "f1", updated_at: 100 };
+    const state = apply(initialState, hello, { t: "session_info", session: ended });
+    expect(state.session?.ended_at).toBe(99);
+    expect(state.domains.own_car?.speed_kph).toBe(100); // not a reset
+    // In the menus a key press makes the sampler report "running" again: still not live.
+    expect(isSessionLive(state.session, hb, 101)).toBe(false);
+    expect(apply(state, { t: "session_info", session: session(7) }).session?.id).toBe(1); // another session: ignored
+  });
+
   it("counts a session as live only while the sampler runs and reports in", () => {
     const hb = { status: "running", game_id: "f1", updated_at: 100 };
     expect(isSessionLive(session(1), hb, 102)).toBe(true);

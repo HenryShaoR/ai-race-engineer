@@ -4,6 +4,9 @@
 
 - ``session``: the active session changed, or the sampler restarted (its ``current_state.seq``
   counter went backwards); clients drop what they hold and start over;
+- ``session_info``: the same session's row changed (it ended, or its track or type arrived);
+  clients update it and keep everything else. Without it a client would think a finished
+  session was still open and call it live whenever the sampler hears from the game;
 - ``state``: changed domains, at most at each domain's rate (a change held back by the rate is
   sent once the window has passed, so the latest value always arrives);
 - ``heartbeat`` (on change and every second), ``event`` and ``turn``;
@@ -39,7 +42,7 @@ RECENT_DECISIONS = 200
 
 # Which subscription topic each message type belongs to (None = sent to every client).
 _TOPIC_BY_TYPE: dict[str, str | None] = {
-    "session": None, "heartbeat": None, "profile": None, "state": "state", "event": "events", "turn": "turns", "proc": "proc",
+    "session": None, "session_info": None, "heartbeat": None, "profile": None, "state": "state", "event": "events", "turn": "turns", "proc": "proc",
     "agent_status": "agent", "decision": "agent",
 }
 
@@ -51,6 +54,7 @@ class LivePoller:
         self._clock = clock
         self._wall = wall
         self.session_id: int | None = None
+        self._session_row: dict[str, Any] | None = None
         self._last_seq = -1
         self._event_cursor = 0
         self._turn_cursor = 0
@@ -70,6 +74,9 @@ class LivePoller:
         if sid != self.session_id or (sid is not None and repo.max_seq(sid) < self._last_seq):
             self._reset(repo, agent, session)
             messages.append({"t": "session", "session": session})
+        elif session != self._session_row:
+            messages.append({"t": "session_info", "session": session})
+        self._session_row = session
         messages += self._heartbeat_messages(repo)
         status = agent.status()
         if status is not None and status["updated_at"] != self._agent_updated_at:

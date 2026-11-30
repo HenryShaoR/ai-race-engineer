@@ -37,8 +37,13 @@ function SessionBanner({ live }: { live: boolean }) {
   const info = useLive((s) => s.domains.session);
   const heartbeat = useLive((s) => s.heartbeat);
   const gameName = useGameNames();
-  const tone = live ? "good" : heartbeat?.status === "waiting" ? "warn" : "idle";
+  const samplerUp = heartbeat?.status === "waiting" || heartbeat?.status === "running";
+  // After a session ends the sampler keeps listening, and in the game's menus each input flips
+  // its heartbeat between waiting and running: that must not change what the banner says.
+  const between = samplerUp && session?.ended_at != null;
+  const tone = live ? "good" : between ? "idle" : heartbeat?.status === "waiting" ? "warn" : "idle";
   const text = live ? "Live"
+    : between ? "Waiting for the next session"
     : heartbeat?.status === "waiting" ? "Waiting for the game"
     : heartbeat?.status === "running" ? "Telemetry stale"
     : "No active session";
@@ -55,7 +60,7 @@ function SessionBanner({ live }: { live: boolean }) {
           {info?.total_laps ? <span className="muted">{info.total_laps} laps</span> : null}
         </>
       ) : null}
-      {live ? null : <span className="muted">Start the sampler on the Processes page, then drive.</span>}
+      {live || samplerUp ? null : <span className="muted">Start the sampler on the Processes page, then drive.</span>}
     </div>
   );
 }
@@ -64,15 +69,16 @@ const RECENT = 5;
 
 function RecentSessions() {
   const sessionId = useLive((s) => s.session?.id);
-  const status = useLive((s) => s.heartbeat?.status);
+  const endedAt = useLive((s) => s.session?.ended_at);
   const profile = useLive((s) => s.dbProfile);
   const [items, setItems] = useState<SessionSummary[] | null>(null);
 
+  // Not on every heartbeat: in the game's menus the sampler flips between waiting and running.
   useEffect(() => {
     api.get<{ items: SessionSummary[] }>(`/api/sessions?limit=${RECENT}`)
       .then((r) => setItems(r.items))
       .catch(() => setItems([]));
-  }, [sessionId, status, profile]);
+  }, [sessionId, endedAt, profile]);
 
   return (
     <Card title="Recent sessions" extra={<Link to="/sessions">All sessions</Link>}>

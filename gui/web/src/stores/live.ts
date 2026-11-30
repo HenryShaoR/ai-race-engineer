@@ -83,6 +83,9 @@ export function reduce(state: LiveState, msg: ServerMessage): Partial<LiveState>
     case "session":
       // A new session, or the sampler restarted: everything held so far belongs to the old one.
       return { session: msg.session, domains: {}, updatedAt: {}, events: [], turns: [], decisions: [] };
+    case "session_info":
+      // The same session's row changed (e.g. it ended): update it, keep everything else.
+      return msg.session && state.session?.id === msg.session.id ? { session: msg.session } : {};
     case "profile":
       return { dbProfile: msg.db_profile };
     case "state":

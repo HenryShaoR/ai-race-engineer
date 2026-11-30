@@ -186,6 +186,24 @@ def test_topics_filter_messages_and_hello_goes_first() -> None:
     assert _types(_drain(client)) == ["hello", "log", "heartbeat"]
 
 
+def test_a_session_ending_is_sent_without_a_reset(conn) -> None:
+    sid = _session(conn, "a")
+    _state(conn, sid, "own_car", 1, speed_kph=200)
+    poller = LivePoller(clock=Clock())
+    poller.poll(conn)
+    conn.execute("UPDATE sessions SET ended_at = 50 WHERE id = ?", (sid,))
+    conn.commit()
+    messages = poller.poll(conn)
+    assert _types(messages) == ["session_info"]
+    assert messages[0]["session"]["ended_at"] == 50
+    assert poller.poll(conn) == []  # sent once
+    client = LiveClient()
+    client.topics = {"state"}
+    client.offer({"t": "state", "sid": sid, "domains": {"own_car": {}}})
+    client.offer(messages[0])  # unlike a session reset, held state is kept
+    assert [m["t"] for m in asyncio.run(client.next_batch())] == ["session_info", "state"]
+
+
 def test_agent_status_and_decisions_reach_the_agent_topic(conn) -> None:
     from racing.app.harness.repositories.agent_state import SqliteAgentStateRepository
     from racing.gui.live import snapshot
