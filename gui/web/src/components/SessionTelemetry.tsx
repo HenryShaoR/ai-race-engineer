@@ -40,6 +40,10 @@ interface Preset {
 const corners = (key: string, digits = 1): PresetSeries[] =>
   CORNERS.map(([c, name, color]) => ({ field: `tyres.${c}.${key}`, label: name, color, digits }));
 
+/** One compare chart per corner: averaging the four would hide the differences between them. */
+const cornerCompare = (key: string, unit: string, digits: number): CompareSpec[] =>
+  CORNERS.map(([c, name]) => ({ title: `${name} (${unit})`, fields: [`tyres.${c}.${key}`], digits }));
+
 export const PRESETS = {
   speed: {
     title: "Speed", source: "traces",
@@ -87,9 +91,18 @@ export const PRESETS = {
     title: "Tyre wear", source: "samples", series: corners("wear_pct"),
     compare: [{ title: "Tyre wear added this lap, average of the four (%)", fields: WEAR_FIELDS, digits: 2, fromLapStart: "gained" }],
   },
-  temps: { title: "Tyre temperature", source: "samples", series: corners("surface_temp_c", 0) },
-  pressures: { title: "Tyre pressure", source: "samples", series: corners("pressure_psi", 2) },
-  brakes: { title: "Brake temperature", source: "samples", series: corners("brake_temp_c", 0) },
+  temps: {
+    title: "Tyre temperature", source: "samples", series: corners("surface_temp_c", 0),
+    compare: cornerCompare("surface_temp_c", "°C", 0),
+  },
+  pressures: {
+    title: "Tyre pressure", source: "samples", series: corners("pressure_psi", 2),
+    compare: cornerCompare("pressure_psi", "psi", 2),
+  },
+  brakes: {
+    title: "Brake temperature", source: "samples", series: corners("brake_temp_c", 0),
+    compare: cornerCompare("brake_temp_c", "°C", 0),
+  },
   position: { title: "Position", source: "samples", series: [{ field: "own_car.position", label: "Position", color: "var(--series-1)", digits: 0 }] },
   weather: { title: "Weather", source: "samples", series: [
     { field: "weather.track_temp_c", label: "Track (°C)", color: "var(--series-2)" },
@@ -265,7 +278,7 @@ function LapCompare({ sid, laps, fastest, presetKey }: { sid: number; laps: Lap[
   if (timed.length < 2 || lapA === null || lapB === null) return null;
   const body = () => {
     if (!preset.compare) {
-      return <p className="muted">{preset.title} doesn't repeat lap to lap: pick speed, pedals, gear, ERS, fuel or tyre wear to compare laps.</p>;
+      return <p className="muted">{preset.title} doesn't repeat lap to lap: pick another chart to compare laps.</p>;
     }
     if (!a.data || !b.data) return <p className="muted">{a.error ?? b.error ?? "Loading…"}</p>;
     if (preset.source === "traces" && (!a.data.total || !b.data.total)) {

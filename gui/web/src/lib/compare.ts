@@ -1,5 +1,5 @@
 // Comparing two laps by distance into the lap: one curve per chart for each lap, built from the
-// 10 Hz trace (speed, pedals, gear, ERS) or the 2 Hz samples (fuel, tyre wear).
+// 10 Hz trace (speed, pedals, gear, ERS) or the 2 Hz samples (fuel, tyre wear, temperatures, pressures).
 
 import { overlayByDistance } from "./traces";
 import type { SampleColumns } from "./types";
