@@ -9,7 +9,7 @@ import json
 import sqlite3
 from typing import Any
 
-COMMAND_KINDS = frozenset({"text_message", "test_callout", "cancel_speech"})
+COMMAND_KINDS = frozenset({"text_message", "say", "test_callout", "cancel_speech"})
 COMMAND_MAX_AGE_S = 30.0
 
 

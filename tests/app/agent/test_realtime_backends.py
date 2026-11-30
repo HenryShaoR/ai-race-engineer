@@ -826,6 +826,14 @@ class GeminiLiveBackendTests(unittest.IsolatedAsyncioTestCase):
                     last = [m["clientContent"] for m in transports[0].sent if "clientContent" in m][-1]
                     self.assertEqual(last["turns"][0]["parts"][0]["text"], "Where did we finish?")
 
+                    # "Say this": no separate text-to-speech, so the model is asked to read it out.
+                    said = await backend.say("Radio check.")
+                    self.assertEqual(said.source, TurnSource.SAY)
+                    prompt = [m["clientContent"] for m in transports[0].sent if "clientContent" in m][-1]
+                    text = prompt["turns"][0]["parts"][0]["text"]
+                    self.assertIn("word for word", text)
+                    self.assertTrue(text.endswith("Radio check."))
+
 
 class OpenAIRealtimeBackendTests(unittest.IsolatedAsyncioTestCase):
     async def test_openai_ptt_mode_tools_resampling_cancel_and_resync(self) -> None:

@@ -38,6 +38,7 @@ class TurnSource(StrEnum):
     CALLOUT = "callout"  # a fixed pre-recorded callout
     EVENT = "event"  # a proactive event the model speaks about
     TEXT = "text"  # a message the driver typed (the GUI's text chat)
+    SAY = "say"  # a voice test: the given words read out (the GUI's "Say this")
 
 
 @dataclass
@@ -55,6 +56,14 @@ class Turn:
     cancelled: bool = False
     latency_ms: dict[str, float] = field(default_factory=dict)
     event_id: int | None = None  # the event a callout or proactive turn spoke about
+
+
+# A voice with no separate text-to-speech (realtime, or a model that speaks itself) is asked to read.
+SAY_PROMPT = "Voice test from the GUI. Read the following out exactly, word for word, and say nothing else:\n{text}"
+
+
+async def _one(text: str) -> AsyncIterator[str]:
+    yield text
 
 
 class VoiceBackend(ABC):
@@ -105,6 +114,10 @@ class VoiceBackend(ABC):
     async def text_turn(self, text: str) -> Turn:
         """Answer a typed driver message, out loud like a spoken one."""
         raise NotImplementedError(f"{type(self).__name__} does not take typed messages")
+
+    async def say(self, text: str) -> Turn:
+        """Read ``text`` out in the engineer's voice (a voice test)."""
+        raise NotImplementedError(f"{type(self).__name__} cannot read text out")
 
     @abstractmethod
     async def cancel(self) -> None:

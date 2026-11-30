@@ -207,23 +207,74 @@ function ChatCard({ live }: { live: boolean }) {
   );
 }
 
-function CalloutCard({ status, live }: { status: AgentStatus | null; live: boolean }) {
+interface CalloutInfo { event_type: string; phrase: string | null; recorded: boolean }
+
+/** The callouts racing-ptt can play while the engineer is stopped (it plays them itself otherwise). */
+function useStoppedCallouts(enabled: boolean): CalloutInfo[] {
+  const [items, setItems] = useState<CalloutInfo[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    api.get<{ items?: CalloutInfo[] }>("/api/voice/callouts").then((r) => setItems(r.items ?? [])).catch(() => setItems([]));
+  }, [enabled]);
+  return items;
+}
+
+function SayBox({ live }: { live: boolean }) {
+  const [text, setText] = useState("");
+  const say = useCommand();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (text.trim() && (await say.send("say", { text: text.trim() }))) setText("");
+  };
+  return (
+    <form className="chat-input" onSubmit={submit}>
+      <input type="text" value={text} maxLength={500} disabled={!live} aria-label="Words to say"
+             placeholder={live ? "Say this in the engineer's voice" : "Start the engineer to test its voice"}
+             onChange={(e) => setText(e.target.value)} />
+      <button type="submit" disabled={!live || say.busy || !text.trim()}>{say.busy ? "Saying…" : "Say it"}</button>
+      {say.message ? <p className="error">{say.message}</p> : null}
+    </form>
+  );
+}
+
+function CalloutCard({ status, live, agentKnown }: { status: AgentStatus | null; live: boolean; agentKnown: boolean }) {
   const cmd = useCommand();
   const [last, setLast] = useState<string | null>(null);
-  const types = status?.callout_types ?? [];
+  const [error, setError] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const stopped = useStoppedCallouts(agentKnown && !live);
+  const types = live ? status?.callout_types ?? [] : stopped.map((c) => c.event_type);
+  const phrase = (t: string) => stopped.find((c) => c.event_type === t);
+
+  const play = async (t: string) => {
+    setLast(t);
+    setError(null);
+    if (live) return void cmd.send("test_callout", { event_type: t });
+    setPlaying(true);
+    try {
+      await api.post("/api/voice/play-callout", { event_type: t });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setPlaying(false);
+    }
+  };
+
   return (
-    <Card title="Test callouts">
-      {!types.length ? <Empty>Start the engineer to list its callouts.</Empty> : (
+    <Card title="Voice tests" extra={<span className="muted small">{live ? "through the engineer" : "on this PC's speakers"}</span>}>
+      {!types.length ? <Empty>No callouts to test.</Empty> : (
         <div className="callout-grid">
           {types.map((t) => (
-            <button key={t} type="button" disabled={!live || cmd.busy}
-                    onClick={() => { setLast(t); void cmd.send("test_callout", { event_type: t }); }}>
+            <button key={t} type="button" disabled={cmd.busy || playing}
+                    title={phrase(t) ? `${phrase(t)?.phrase ?? ""}${phrase(t)?.recorded ? "" : " (no WAV recorded: a tone plays)"}` : undefined}
+                    onClick={() => void play(t)}>
               {label(t)}
             </button>
           ))}
         </div>
       )}
-      {cmd.message ? <p className="error">{last ? `${label(last)}: ` : ""}{cmd.message}</p> : null}
+      {cmd.message || error ? <p className="error">{last ? `${label(last)}: ` : ""}{cmd.message ?? error}</p> : null}
+      <SayBox live={live} />
     </Card>
   );
 }
@@ -278,6 +329,7 @@ export function Engineer() {
   const now = useNow(1000);
   const health = agentHealth(status, now);
   const live = health === "running";
+  const agentProc = useLive((s) => s.procs.agent?.state);
   return (
     <div className="page">
       <div className="grid">
@@ -287,7 +339,7 @@ export function Engineer() {
       </div>
       <div className="grid two">
         <ChatCard live={live} />
-        <CalloutCard status={status} live={live} />
+        <CalloutCard status={status} live={live} agentKnown={agentProc !== undefined} />
       </div>
       <DecisionsCard decisions={decisions} />
       <ToolRunner />

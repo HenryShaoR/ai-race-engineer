@@ -26,7 +26,7 @@ def _agent_is_live(status: dict | None) -> bool:
 
 def _payload(kind: str, raw: object) -> dict:
     payload = dict(raw) if isinstance(raw, dict) else {}
-    if kind == "text_message":
+    if kind in ("text_message", "say"):
         text = str(payload.get("text") or "").strip()
         if not text:
             raise json_error(400, "Type a message first")

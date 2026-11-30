@@ -37,6 +37,35 @@ async def meter(request: web.Request) -> web.Response:
     return web.json_response(await gui.meter.read())
 
 
+@routes.get("/api/voice/callouts")
+async def list_callouts(request: web.Request) -> web.Response:
+    """The fixed callouts (racing-ptt callouts), for testing them while the engineer is stopped."""
+    gui = request.app[GUI]
+    try:
+        result = await run_json(_ptt(gui, "callouts", "--json"), cwd=gui.settings.workdir, timeout_s=20)
+    except ToolError as exc:
+        raise json_error(422, f"Could not list the callouts: {exc}") from None
+    return web.json_response(result)
+
+
+@routes.post("/api/voice/play-callout")
+async def play_callout(request: web.Request) -> web.Response:
+    """Play one callout on this PC's speakers. While the engineer runs, it plays them (its queue)."""
+    gui = request.app[GUI]
+    body = await request.json() if request.can_read_body else {}
+    event_type = str(body.get("event_type", ""))
+    if not event_type.replace("_", "").isalnum():
+        raise json_error(400, "event_type must be a callout's event type, e.g. yellow_flag")
+    if gui.supervisor.get("agent").running:
+        raise json_error(409, "The engineer is running: test callouts through it (the Engineer page does)")
+    try:
+        result = await run_json(_ptt(gui, "play-callout", event_type, "--json"), cwd=gui.settings.workdir,
+                                timeout_s=30)
+    except ToolError as exc:
+        raise json_error(422, str(exc)) from None
+    return web.json_response(result)
+
+
 @routes.post("/api/voice/bind")
 async def bind(request: web.Request) -> web.Response:
     gui = request.app[GUI]

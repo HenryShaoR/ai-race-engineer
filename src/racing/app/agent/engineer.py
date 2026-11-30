@@ -100,6 +100,8 @@ class RaceEngineerAgent:
             kind = "proactive_event"
         elif turn.source is TurnSource.TEXT:
             kind = "driver_text"
+        elif turn.source is TurnSource.SAY:
+            kind = "voice_test"
         elif self.ptt is not None and self.ptt.is_always_on:
             kind = "always_on"
         else:

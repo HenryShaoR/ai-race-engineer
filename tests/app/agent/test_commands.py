@@ -9,7 +9,8 @@ from unittest import mock
 import pytest
 
 from racing.app.agent import RaceEngineerAgent
-from racing.app.agent.voice.base import LLMClient, StreamChunk, TextDelta, Turn, TurnSource
+from racing.app.agent.audio.player import AudioFrame
+from racing.app.agent.voice.base import TTS, LLMClient, StreamChunk, TextDelta, Turn, TurnSource
 from racing.app.agent.voice.fake import FakeVoiceBackend
 from racing.app.agent.voice.turn_based.backend import TurnBasedBackend
 from racing.app.agent.voice.turn_based.pipeline import VoicePipeline
@@ -109,3 +110,53 @@ def test_turn_based_typed_messages_skip_speech_to_text() -> None:
     assert (turn.source, turn.text_in, turn.text_out) == (TurnSource.TEXT, "Should I pit?", "Box this lap.")
     assert llm.seen[0][-1]["content"] == "Should I pit?"
     stt.transcribe.assert_not_called()
+
+
+def test_say_reads_the_words_out_as_a_voice_test() -> None:
+    harness = _run([{"kind": "say", "payload": {"text": "Radio check, one two."}}])
+    assert harness.outcomes[1] == (True, {"text_out": "Radio check, one two.", "cancelled": False})
+    assert [(t.turn_kind, t.text_out) for t in harness.turns] == [("voice_test", "Radio check, one two.")]
+
+
+class _FrameTTS(TTS):
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
+    async def synthesize(self, text_stream: AsyncIterator[str]) -> AsyncIterator[AudioFrame]:
+        async for text in text_stream:
+            self.texts.append(text)
+            yield AudioFrame(pcm_bytes=b"\x01\x00" * 160, sample_rate_hz=16000)
+
+
+def _turn_based(tts: TTS | None, llm: LLMClient) -> tuple[TurnBasedBackend, mock.MagicMock]:
+    harness, audio_io = _QueueHarness([]), mock.MagicMock()
+    backend = TurnBasedBackend(VoicePipeline(stt=mock.AsyncMock(), llm=llm, tts=tts, audio_io=audio_io, harness=harness),
+                               harness, audio_io, clock=lambda: 0.0)
+    return backend, audio_io
+
+
+def test_turn_based_say_goes_straight_to_text_to_speech() -> None:
+    tts, llm = _FrameTTS(), _EchoLLM()
+    backend, audio_io = _turn_based(tts, llm)
+
+    async def main() -> Turn:
+        await backend.start([], "prompt")
+        return await backend.say("Box this lap.")
+
+    turn = asyncio.run(main())
+    assert tts.texts == ["Box this lap."] and llm.seen == []  # no model call
+    assert audio_io.play.called and turn.source == TurnSource.SAY and turn.audio_out
+    assert backend.history == []  # not part of the conversation
+
+
+def test_a_model_that_speaks_itself_is_asked_to_read_the_text() -> None:
+    llm = _EchoLLM()
+    backend, _ = _turn_based(None, llm)
+
+    async def main() -> Turn:
+        await backend.start([], "prompt")
+        return await backend.say("Box this lap.")
+
+    asyncio.run(main())
+    prompt = llm.seen[0][-1]["content"]
+    assert "word for word" in prompt and prompt.endswith("Box this lap.")

@@ -262,6 +262,11 @@ class FakeVoiceBackend(VoiceBackend):
         self.history.append(turn)
         return turn
 
+    async def say(self, text: str) -> Turn:
+        turn = Turn(source=TurnSource.SAY, text_in=text, text_out=text)
+        self.history.append(turn)
+        return turn
+
     async def event_turn(self, event: EventRecord, *, respond: bool) -> Turn | None:
         if not respond:
             self.pending_context.append(event)

@@ -1,4 +1,4 @@
-"""Runs the commands the GUI queues for the agent: typed messages, test callouts, stopping speech.
+"""Runs the commands the GUI queues for the agent: typed messages, "say this", test callouts, stopping speech.
 
 The GUI writes ``agent_commands`` rows; the agent's loop takes the new ones a few times a second.
 A command finishes when its turn does, and its outcome is written back for the GUI to show.
@@ -40,6 +40,11 @@ class CommandDispatcher:
             if not text:
                 raise ValueError("The message is empty")
             self._complete_with_turn(command, await scheduler.submit_driver_text(text))
+        elif kind == "say":
+            text = str(payload.get("text") or "").strip()
+            if not text:
+                raise ValueError("Nothing to say")
+            self._complete_with_turn(command, await scheduler.submit_say(text))
         elif kind == "test_callout":
             self._complete_with_turn(command, await scheduler.submit_fixed_callout(self._callout_event(payload)))
         elif kind == "cancel_speech":

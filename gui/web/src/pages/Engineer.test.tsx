@@ -28,16 +28,37 @@ beforeEach(() => {
 });
 
 describe("Engineer", () => {
-  it("says when the engineer is stopped and disables the tools", () => {
-    useLive.setState({ agentStatus: status({ running: false }) });
+  it("says when the engineer is stopped; callouts then play through racing-ptt", async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/voice/callouts") {
+        return new Response(JSON.stringify({ items: [{ event_type: "yellow_flag", phrase: "Yellow flag.", recorded: true }] }));
+      }
+      if (init?.method === "POST") return new Response(JSON.stringify({ event_type: "yellow_flag", duration_ms: 900 }));
+      return new Response(JSON.stringify({ reading: null, error: null }));
+    });
+    useLive.setState({ agentStatus: status({ running: false }), procs: { agent: stoppedAgent } });
     render(<Engineer />);
     expect(screen.getByText("stopped")).toBeTruthy();
-    expect(screen.getByText("Opening the microphone…")).toBeTruthy();
-    expect((screen.getByText("Yellow flag") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Words to say") as HTMLInputElement).disabled).toBe(true); // needs the engineer
+    fireEvent.click(await screen.findByText("Yellow flag"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/voice/play-callout", expect.objectContaining({ method: "POST" })));
+  });
+
+  it("says text in the engineer's voice while it runs", async () => {
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ id: 9 }));
+      return new Response(JSON.stringify({ id: 9, kind: "say", status: "done", result: { text_out: "Radio check." } }));
+    });
+    useLive.setState({ agentStatus: status() });
+    render(<Engineer />);
+    fireEvent.change(screen.getByLabelText("Words to say"), { target: { value: "Radio check." } });
+    fireEvent.click(screen.getByText("Say it"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/agent/commands/9", expect.anything()));
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ kind: "say", payload: { text: "Radio check." } });
   });
 
   it("reads the microphone itself while the engineer is stopped", async () => {
-    fetchMock.mockImplementation(async () => new Response(JSON.stringify({
+    fetchMock.mockImplementation(async (url: string) => new Response(JSON.stringify(url === "/api/voice/callouts" ? { items: [] } : {
       reading: { level_dbfs: -52.5, ambient_dbfs: -70, min_rms_dbfs: -45, max_gate_dbfs: -26 }, error: null,
     })));
     useLive.setState({ agentStatus: status({ running: false }), procs: { agent: stoppedAgent } });

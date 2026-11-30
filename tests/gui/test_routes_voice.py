@@ -77,3 +77,27 @@ def test_run_json_reports_errors_and_timeouts(tmp_path) -> None:
             await tools.run_json([sys.executable, "-c", "import time; time.sleep(10)"], cwd=tmp_path, timeout_s=0.5)
 
     asyncio.run(scenario())
+
+
+def test_callouts_are_listed_and_played_through_racing_ptt(settings) -> None:
+    calls: list[list[str]] = []
+
+    async def fake_run_json(argv, *, cwd, timeout_s):
+        calls.append(argv)
+        if "callouts" in argv:
+            return {"items": [{"event_type": "yellow_flag", "phrase": "Yellow flag.", "recorded": True}]}
+        return {"event_type": argv[-2], "duration_ms": 1200, "recorded": True}
+
+    async def scenario(client: TestClient) -> None:
+        items = (await (await client.get("/api/voice/callouts")).json())["items"]
+        assert items[0]["event_type"] == "yellow_flag"
+        played = await (await client.post("/api/voice/play-callout", json={"event_type": "yellow_flag"})).json()
+        assert played["duration_ms"] == 1200
+        assert (await client.post("/api/voice/play-callout", json={"event_type": "x; rm"})).status == 400
+        client.server.app[GUI].supervisor.get("agent").state = ProcState.RUNNING
+        assert (await client.post("/api/voice/play-callout", json={"event_type": "yellow_flag"})).status == 409
+        client.server.app[GUI].supervisor.get("agent").state = ProcState.STOPPED
+
+    with mock.patch("racing.gui.routes.voice.run_json", fake_run_json):
+        _run(settings, scenario)
+    assert calls[1][-3:] == ["play-callout", "yellow_flag", "--json"]

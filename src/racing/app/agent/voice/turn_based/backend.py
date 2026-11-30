@@ -8,7 +8,7 @@ import time
 from typing import Any, Callable
 
 from racing.app.agent.audio.io import AudioIO
-from racing.app.agent.voice.base import Turn, TurnSource, VoiceBackend
+from racing.app.agent.voice.base import SAY_PROMPT, Turn, TurnSource, VoiceBackend, _one
 from racing.app.agent.voice.events import (
     build_race_context_snapshot,
     event_turn,
@@ -200,6 +200,23 @@ class TurnBasedBackend(VoiceBackend):
     async def text_turn(self, text: str) -> Turn:
         # With text_in already set, the pipeline skips speech-to-text.
         return await self._driver_turn(Turn(source=TurnSource.TEXT, text_in=text))
+
+    async def say(self, text: str) -> Turn:
+        """Straight to text-to-speech: no model call, nothing added to the conversation. A model that
+        speaks for itself (no TTS) is asked to read the text out instead."""
+        tts = self.pipeline.tts
+        if tts is None:
+            return await self._driver_turn(Turn(source=TurnSource.SAY, text_in=SAY_PROMPT.format(text=text)))
+        async with self._turn_lock:
+            start = self._clock()
+            played = bytearray()
+            async for frame in tts.synthesize(_one(text)):
+                if frame.pcm_bytes:
+                    played.extend(frame.pcm_bytes)
+                    self._audio_io.play(frame)
+            total_ms = round((self._clock() - start) * 1000.0, 2)
+            return Turn(source=TurnSource.SAY, text_in=text, text_out=text, audio_out=bytes(played) or None,
+                        latency_ms={"total_ms": total_ms})
 
     async def _driver_turn(self, turn: Turn) -> Turn:
         if not self._started:

@@ -113,6 +113,7 @@ class ScheduledTurn:
 class DriverTurn(ScheduledTurn):
     audio_clip: bytes = b""
     text: str | None = None  # a typed message instead of a clip
+    say: bool = False  # read ``text`` out as given (a voice test) instead of answering it
 
 
 @dataclass(kw_only=True)
@@ -436,6 +437,13 @@ class TurnScheduler:
             DriverTurn(kind=TurnKind.DRIVER, priority=TurnPriority.DRIVER, seq=self._seq, text=text)
         )
 
+    async def submit_say(self, text: str) -> asyncio.Future[Turn | None]:
+        """Schedule reading ``text`` out (a voice test), at driver priority."""
+        self._seq += 1
+        return await self.submit(
+            DriverTurn(kind=TurnKind.DRIVER, priority=TurnPriority.DRIVER, seq=self._seq, text=text, say=True)
+        )
+
     async def submit_fixed_callout(
         self,
         event: EventRecord,
@@ -537,7 +545,7 @@ class TurnScheduler:
     ) -> Turn | None:
         if isinstance(item, DriverTurn):
             if item.text is not None:
-                return await self._backend.text_turn(item.text)
+                return await (self._backend.say(item.text) if item.say else self._backend.text_turn(item.text))
             return await self._backend.driver_turn(item.audio_clip)
         if isinstance(item, CalloutTurn):
             return _about(await self._run_fixed_callout(item, token), item.event)
