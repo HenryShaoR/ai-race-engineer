@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ImportRecording } from "../components/ImportRecording";
 import { SessionTable } from "../components/SessionTable";
-import { Card, Empty } from "../components/ui";
+import { Card, Empty, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import type { SessionSummary, Status } from "../lib/types";
 import { useLive } from "../stores/live";
@@ -38,12 +38,15 @@ export function Sessions() {
 
   return (
     <div className="page">
-      <Card title="Sessions" extra={(
-        <span className="segmented">
-          <button className={profile === "live" ? "on" : ""} onClick={() => switchProfile("live")}>Race history</button>
-          <button className={profile === "replay" ? "on" : ""} onClick={() => switchProfile("replay")}>Replays</button>
-        </span>
-      )}>
+      <PageHeader title="Sessions"
+                  subtitle={profile === "replay" ? "Sessions replayed from recordings, kept apart from your race history." : "Every session the sampler has recorded."}
+                  actions={(
+                    <span className="segmented">
+                      <button className={profile === "live" ? "on" : ""} onClick={() => switchProfile("live")}>Race history</button>
+                      <button className={profile === "replay" ? "on" : ""} onClick={() => switchProfile("replay")}>Replays</button>
+                    </span>
+                  )} />
+      <Card title={total ? `${total} session${total === 1 ? "" : "s"}` : "Sessions"}>
         {profile === "replay" ? <ImportRecording onImported={load} /> : null}
         {error ? <p className="bad-text">{error}</p> : null}
         {items.length === 0 ? <Empty>No sessions in this database yet.</Empty> : (

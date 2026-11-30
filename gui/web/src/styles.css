@@ -300,7 +300,16 @@ details > summary { cursor: pointer; user-select: none; }
 .table td.invalid { text-decoration: line-through; color: var(--muted); }
 .table tr.stint-start td { border-top: 2px solid var(--border-strong); }
 .table tr.decision.drop td { color: var(--faint); }
-.row-go { color: var(--faint); text-align: right; width: 24px; }
+.row-go { color: var(--faint); text-align: right; width: 24px; padding-left: 0 !important; }
+.row-go .icon { vertical-align: middle; }
+.session-cell { display: flex; flex-direction: column; gap: 1px; }
+.session-track { font-weight: 600; display: inline-flex; gap: 8px; align-items: center; }
+.show-sm { display: none; }
+@media (max-width: 720px) {
+  .hide-sm { display: none; }
+  .show-sm { display: inline; }
+  .session-table td:first-child { white-space: normal; }
+}
 .table tr.clickable:hover .row-go { color: var(--text); }
 
 /* ---------------------------------------------------------------- feeds */
