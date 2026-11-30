@@ -12,7 +12,7 @@ export interface GameInfo {
 let cache: Promise<GameInfo[]> | null = null;
 
 export function loadGames(): Promise<GameInfo[]> {
-  cache ??= api.get<{ items: GameInfo[] }>("/api/games").then((r) => r.items).catch(() => {
+  cache ??= api.get<{ items: GameInfo[] }>("/api/games").then((r) => r.items ?? []).catch(() => {
     cache = null;
     return [];
   });
