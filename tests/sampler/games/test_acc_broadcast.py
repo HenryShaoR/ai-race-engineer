@@ -677,7 +677,7 @@ class RaceStartClipTests(unittest.TestCase):
             lib = CalloutLibrary(callouts_dir=tmp)
             start = lib.clip_for_event(self.event(race_start=True))
             self.assertNotEqual(start.pcm_bytes, green.pcm_bytes)
-            self.assertIn("go, go, go", lib.describe_event(self.event(race_start=True)))
+            self.assertIn("We're racing", lib.describe_event(self.event(race_start=True)))
 
 
 if __name__ == "__main__":

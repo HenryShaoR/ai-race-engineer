@@ -33,7 +33,7 @@ DEFAULT_CALLOUT_PHRASES: dict[str, str] = {
     "last_lap": "White flag, last lap. Bring it home.",
     "black_flag": "Black flag, black flag. Box this lap.",
     "orange_flag": "Meatball flag, mechanical problem. Box to repair.",
-    "race_start": "Green flag, green flag. Race is on, go, go, go!",
+    "race_start": "Green flag, green flag. We're racing.",  # the start and every restart
 }
 
 # Every callout clip: the event it announces, as (event type, the payload that picks this clip).
