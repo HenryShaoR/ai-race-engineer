@@ -232,7 +232,8 @@ export interface AgentStatus {
   } | null;
   policy: { decisions: number; dropped_expired: number; dropped_duplicate: number; dropped_throttled: number };
   turns: number;
-  callout_types: string[];
+  /** The callout clips it can play (voice tests). */
+  callout_clips: string[];
 }
 
 /** What the engineer did with one event (EventPolicy's action and reason). */

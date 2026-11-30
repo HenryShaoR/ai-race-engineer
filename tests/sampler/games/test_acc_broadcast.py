@@ -659,7 +659,7 @@ class RaceStartClipTests(unittest.TestCase):
         from racing.app.agent.audio.callouts import CalloutLibrary, clip_key
 
         self.assertEqual(clip_key(self.event(race_start=True)), "race_start")
-        self.assertEqual(clip_key(self.event(restart=True)), "green_flag")
+        self.assertEqual(clip_key(self.event(restart=True)), "race_start")  # a restart is "race is on" too
 
         def write_wav(path: Path, value: int) -> None:
             with wave.open(str(path), "wb") as wf:

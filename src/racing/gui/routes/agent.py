@@ -34,7 +34,7 @@ def _payload(kind: str, raw: object) -> dict:
             raise json_error(400, f"Keep the message under {MAX_TEXT_CHARS} characters")
         return {"text": text}
     if kind == "test_callout":
-        return {"event_type": str(payload.get("event_type") or "")}
+        return {"clip": str(payload.get("clip") or "")}
     return {}
 
 

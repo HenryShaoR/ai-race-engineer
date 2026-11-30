@@ -10,7 +10,7 @@ const status = (over: Partial<AgentStatus> = {}): AgentStatus => ({
   game_id: "f1_25", session_id: 1, speaking: null, queued: 0,
   ptt: { source: "keyboard", held: false, recording: false, level_dbfs: -50, ambient_dbfs: -60, min_rms_dbfs: -45, max_gate_dbfs: -26 },
   policy: { decisions: 3, dropped_expired: 0, dropped_duplicate: 1, dropped_throttled: 0 }, turns: 2,
-  callout_types: ["yellow_flag", "green_flag"], ...over,
+  callout_clips: ["yellow_flag", "green_flag"], ...over,
 });
 
 const decision = (id: number, action: AgentDecision["action"], event_type: string): AgentDecision => ({
@@ -31,9 +31,9 @@ describe("Engineer", () => {
   it("says when the engineer is stopped; callouts then play through racing-ptt", async () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === "/api/voice/callouts") {
-        return new Response(JSON.stringify({ items: [{ event_type: "yellow_flag", phrase: "Yellow flag.", recorded: true }] }));
+        return new Response(JSON.stringify({ items: [{ clip: "yellow_flag", event_type: "yellow_flag", phrase: "Yellow flag.", recorded: true }] }));
       }
-      if (init?.method === "POST") return new Response(JSON.stringify({ event_type: "yellow_flag", duration_ms: 900 }));
+      if (init?.method === "POST") return new Response(JSON.stringify({ clip: "yellow_flag", duration_ms: 900 }));
       return new Response(JSON.stringify({ reading: null, error: null }));
     });
     useLive.setState({ agentStatus: status({ running: false }), procs: { agent: stoppedAgent } });

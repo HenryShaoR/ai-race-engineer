@@ -85,17 +85,17 @@ def test_callouts_are_listed_and_played_through_racing_ptt(settings) -> None:
     async def fake_run_json(argv, *, cwd, timeout_s):
         calls.append(argv)
         if "callouts" in argv:
-            return {"items": [{"event_type": "yellow_flag", "phrase": "Yellow flag.", "recorded": True}]}
-        return {"event_type": argv[-2], "duration_ms": 1200, "recorded": True}
+            return {"items": [{"clip": "yellow_flag", "event_type": "yellow_flag", "phrase": "Yellow flag.", "recorded": True}]}
+        return {"clip": argv[-2], "duration_ms": 1200, "recorded": True}
 
     async def scenario(client: TestClient) -> None:
         items = (await (await client.get("/api/voice/callouts")).json())["items"]
-        assert items[0]["event_type"] == "yellow_flag"
-        played = await (await client.post("/api/voice/play-callout", json={"event_type": "yellow_flag"})).json()
+        assert items[0]["clip"] == "yellow_flag"
+        played = await (await client.post("/api/voice/play-callout", json={"clip": "yellow_flag"})).json()
         assert played["duration_ms"] == 1200
-        assert (await client.post("/api/voice/play-callout", json={"event_type": "x; rm"})).status == 400
+        assert (await client.post("/api/voice/play-callout", json={"clip": "x; rm"})).status == 400
         client.server.app[GUI].supervisor.get("agent").state = ProcState.RUNNING
-        assert (await client.post("/api/voice/play-callout", json={"event_type": "yellow_flag"})).status == 409
+        assert (await client.post("/api/voice/play-callout", json={"clip": "yellow_flag"})).status == 409
         client.server.app[GUI].supervisor.get("agent").state = ProcState.STOPPED
 
     with mock.patch("racing.gui.routes.voice.run_json", fake_run_json):

@@ -18,7 +18,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable
 
-from racing.app.agent.audio.callouts import DEFAULT_CALLOUT_PHRASES, FIXED_CALLOUT_EVENT_TYPES, CalloutLibrary
+from racing.app.agent.audio.callouts import CALLOUT_CLIPS, DEFAULT_CALLOUT_PHRASES, CalloutLibrary, callout_event
 from racing.app.agent.audio.io import (
     AudioFormat,
     Win32WaveInStream,
@@ -68,7 +68,7 @@ def _build_parser() -> argparse.ArgumentParser:
     callouts_p.add_argument("--json", action="store_true", help="Output the list as JSON")
 
     play_p = sub.add_parser("play-callout", help="Play one fixed callout through the output device")
-    play_p.add_argument("event_type", help="The callout's event type, e.g. yellow_flag (see 'callouts')")
+    play_p.add_argument("clip", help="The callout's clip name, e.g. yellow_flag (see 'callouts')")
     play_p.add_argument("--json", action="store_true", help="Output the result as JSON")
 
     test_p = sub.add_parser("test", help="Run a live push-to-talk capture loop")
@@ -193,11 +193,13 @@ class _HumanReadable:
 
 
 def callout_list(library: CalloutLibrary) -> list[dict[str, Any]]:
-    """Every fixed callout: its event type, the phrase it says, and whether its WAV is recorded."""
+    """Every callout clip: its name, the event it announces, the phrase it says, and whether its WAV is
+    recorded."""
     missing = set(library.missing_wav_files())
     return [
-        {"event_type": t, "phrase": DEFAULT_CALLOUT_PHRASES.get(t), "recorded": f"{t}.wav" not in missing}
-        for t in sorted(FIXED_CALLOUT_EVENT_TYPES)
+        {"clip": c, "event_type": CALLOUT_CLIPS[c][0], "phrase": DEFAULT_CALLOUT_PHRASES.get(c),
+         "recorded": f"{c}.wav" not in missing}
+        for c in sorted(CALLOUT_CLIPS)
     ]
 
 
@@ -207,17 +209,17 @@ def _callouts(args: argparse.Namespace) -> int:
         print(json.dumps({"items": items}, indent=2))
         return 0
     for item in items:
-        print(f"  {item['event_type']:<24} {'WAV' if item['recorded'] else 'tone'}  {item['phrase'] or ''}")
+        print(f"  {item['clip']:<28} {'WAV' if item['recorded'] else 'tone'}  {item['phrase'] or ''}")
     return 0
 
 
 def _play_callout(args: argparse.Namespace, output_stream: AudioOutputStream | None) -> int:
-    if args.event_type not in FIXED_CALLOUT_EVENT_TYPES:
-        print(f"Error: No fixed callout for '{args.event_type}' (see 'racing-ptt callouts')", file=sys.stderr)
+    if args.clip not in CALLOUT_CLIPS:
+        print(f"Error: No callout clip '{args.clip}' (see 'racing-ptt callouts')", file=sys.stderr)
         return 1
     cfg = load_app_config()
     library = CalloutLibrary(cfg.voice.audio.callouts_dir)
-    clip = library.get_clip(args.event_type)
+    clip = library.clip_for_event(callout_event(args.clip, created_at=time.time()))
     stream = output_stream or Win32WaveOutStream(AudioFormat(sample_rate_hz=clip.sample_rate_hz, channels=clip.channels),
                                                  device=cfg.voice.audio.output_device)
     try:
@@ -232,9 +234,9 @@ def _play_callout(args: argparse.Namespace, output_stream: AudioOutputStream | N
         return 1
     finally:
         stream.stop()  # always release the device (an open waveOut handle crashes the interpreter at exit)
-    result = {"event_type": args.event_type, "duration_ms": round(clip.duration_ms),
-              "recorded": f"{args.event_type}.wav" not in library.missing_wav_files()}
-    print(json.dumps(result) if args.json else f"Played {args.event_type} ({result['duration_ms']} ms)")
+    result = {"clip": args.clip, "duration_ms": round(clip.duration_ms),
+              "recorded": f"{args.clip}.wav" not in library.missing_wav_files()}
+    print(json.dumps(result) if args.json else f"Played {args.clip} ({result['duration_ms']} ms)")
     return 0
 
 

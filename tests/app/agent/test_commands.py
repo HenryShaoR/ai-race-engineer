@@ -65,14 +65,14 @@ def test_a_typed_message_is_answered_and_recorded_as_a_text_turn() -> None:
 
 
 def test_a_test_callout_plays_through_the_scheduler() -> None:
-    harness = _run([{"kind": "test_callout", "payload": {"event_type": "yellow_flag"}}])
+    harness = _run([{"kind": "test_callout", "payload": {"clip": "yellow_flag"}}])
     ok, result = harness.outcomes[1]
     assert ok and "Yellow" in result["text_out"]
 
 
 @pytest.mark.parametrize("command", [
     {"kind": "text_message", "payload": {"text": "  "}},
-    {"kind": "test_callout", "payload": {"event_type": "lap_completed"}},  # not a fixed callout
+    {"kind": "test_callout", "payload": {"clip": "lap_completed"}},  # not a fixed callout
     {"kind": "reboot"},
 ])
 def test_a_bad_command_fails_without_stopping_the_engineer(command: dict[str, Any]) -> None:

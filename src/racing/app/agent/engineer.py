@@ -7,7 +7,7 @@ import logging
 import os
 from typing import Any, Callable
 
-from racing.app.agent.audio.callouts import CalloutLibrary
+from racing.app.agent.audio.callouts import CalloutLibrary, callout_clips
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.audio.ptt import PushToTalk
@@ -280,7 +280,7 @@ class RaceEngineerAgent:
                 "dropped_throttled": self.policy.dropped_throttled,
             },
             "turns": len(self.completed_turns),
-            "callout_types": sorted(self.policy.fixed_callout_types),
+            "callout_clips": callout_clips(self.policy.fixed_callout_types),
         }
 
     def _publish_status(self) -> None:

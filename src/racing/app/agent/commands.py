@@ -10,6 +10,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any
 
+from racing.app.agent.audio.callouts import callout_clips, callout_event
 from racing.app.agent.voice.base import Turn
 from racing.app.harness import EventRecord
 
@@ -54,13 +55,10 @@ class CommandDispatcher:
             raise ValueError(f"Unknown command: {kind}")
 
     def _callout_event(self, payload: dict[str, Any]) -> EventRecord:
-        event_type = str(payload.get("event_type") or "")
-        if event_type not in self.agent.policy.fixed_callout_types:
-            raise ValueError(f"No fixed callout for '{event_type}'")
-        return EventRecord(
-            id=None, session_id=0, type=event_type, priority=1, lap=None,
-            created_at=float(self.agent.harness.now()), payload=dict(payload.get("payload") or {}),
-        )
+        clip = str(payload.get("clip") or "")
+        if clip not in callout_clips(self.agent.policy.fixed_callout_types):
+            raise ValueError(f"No callout clip '{clip}'")
+        return callout_event(clip, created_at=float(self.agent.harness.now()))
 
     def _complete_with_turn(self, command: dict[str, Any], fut: asyncio.Future[Turn | None]) -> None:
         def done(f: asyncio.Future[Turn | None]) -> None:

@@ -72,7 +72,7 @@ def test_status_is_published_a_few_times_a_second_and_on_stop() -> None:
     assert 2 <= len(harness.statuses) <= 5  # every 0.25 s, plus once when it stops
     last = harness.statuses[-1]
     assert last["running"] is False and last["backend"] == "FakeVoiceBackend"
-    assert "yellow_flag" in last["callout_types"]
+    assert "yellow_flag" in last["callout_clips"]
     json.dumps(last)  # stored as JSON
 
 

@@ -207,7 +207,7 @@ function ChatCard({ live }: { live: boolean }) {
   );
 }
 
-interface CalloutInfo { event_type: string; phrase: string | null; recorded: boolean }
+interface CalloutInfo { clip: string; event_type: string; phrase: string | null; recorded: boolean }
 
 /** The callouts racing-ptt can play while the engineer is stopped (it plays them itself otherwise). */
 function useStoppedCallouts(enabled: boolean): CalloutInfo[] {
@@ -243,16 +243,16 @@ function CalloutCard({ status, live, agentKnown }: { status: AgentStatus | null;
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const stopped = useStoppedCallouts(agentKnown && !live);
-  const types = live ? status?.callout_types ?? [] : stopped.map((c) => c.event_type);
-  const phrase = (t: string) => stopped.find((c) => c.event_type === t);
+  const clips = live ? status?.callout_clips ?? [] : stopped.map((c) => c.clip);
+  const phrase = (t: string) => stopped.find((c) => c.clip === t);
 
   const play = async (t: string) => {
     setLast(t);
     setError(null);
-    if (live) return void cmd.send("test_callout", { event_type: t });
+    if (live) return void cmd.send("test_callout", { clip: t });
     setPlaying(true);
     try {
-      await api.post("/api/voice/play-callout", { event_type: t });
+      await api.post("/api/voice/play-callout", { clip: t });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
     } finally {
@@ -262,9 +262,9 @@ function CalloutCard({ status, live, agentKnown }: { status: AgentStatus | null;
 
   return (
     <Card title="Voice tests" extra={<span className="muted small">{live ? "through the engineer" : "on this PC's speakers"}</span>}>
-      {!types.length ? <Empty>No callouts to test.</Empty> : (
+      {!clips.length ? <Empty>No callouts to test.</Empty> : (
         <div className="callout-grid">
-          {types.map((t) => (
+          {clips.map((t) => (
             <button key={t} type="button" disabled={cmd.busy || playing}
                     title={phrase(t) ? `${phrase(t)?.phrase ?? ""}${phrase(t)?.recorded ? "" : " (no WAV recorded: a tone plays)"}` : undefined}
                     onClick={() => void play(t)}>
