@@ -44,6 +44,7 @@ export interface OwnCarDomain {
   sector1_time_ms: number | null;
   sector2_time_ms: number | null;
   current_lap_invalid: boolean | null;
+  lap_distance_m?: number | null;
   speed_kph: number | null;
   gear: number | null;
   rpm: number | null;

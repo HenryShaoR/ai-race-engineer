@@ -52,6 +52,7 @@ function Header({ detail, isHost }: { detail: Detail; isHost: boolean }) {
       <span className="muted">{gameName(detail.game_id)} · {label(detail.session_type)} · {dateTime(detail.started_at)}</span>
       {live ? <Badge tone="good">recording</Badge> : null}
       <span className="spacer" />
+      <Link className="button primary" to={`/sessions/${detail.id}/playback`}>▶ Play back</Link>
       {isHost ? <DeleteButton sid={detail.id} /> : null}
     </div>
   );

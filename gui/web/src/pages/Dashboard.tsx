@@ -271,8 +271,19 @@ function TrackMapCard() {
   const showing = useIsLive();
   const live = useDashSource().mode === "live" && showing;
   const outline = useOutline();
-  const standings = useDash((s) => s.domains.standings);
+  const recorded = useDash((s) => s.domains.standings);
+  const car = useDash((s) => s.domains.own_car);
   const trackLength = useDash((s) => s.domains.session?.track_length_m);
+  // Without standings (a session recorded before samples kept them, or a game that sends none),
+  // still show the player's own car.
+  const standings = recorded?.entries.length || car?.lap_distance_m == null ? recorded : {
+    player_car_index: 0,
+    entries: [{
+      car_index: 0, driver_name: "You", position: car.position ?? 0, current_lap: car.current_lap ?? 0,
+      lap_distance_m: car.lap_distance_m, last_lap_ms: car.last_lap_time_ms, best_lap_ms: car.best_lap_time_ms,
+      gap_to_leader_s: null, gap_to_car_ahead_s: null, in_pits: Boolean(car.in_pits), tyre_compound: null, pit_stops: null,
+    }],
+  };
   const zones = useDash((s) => s.domains.flags?.marshal_zones);
   const estimate = usePitEstimate(live);
   const ghost = estimate?.rejoin_lap_distance_m != null
