@@ -105,18 +105,50 @@ export function MicMeter({ ptt }: { ptt: NonNullable<AgentStatus["ptt"]> }) {
   );
 }
 
+type Ptt = NonNullable<AgentStatus["ptt"]>;
+type MeterReading = Pick<Ptt, "level_dbfs" | "ambient_dbfs" | "min_rms_dbfs" | "max_gate_dbfs">;
+const METER_POLL_MS = 200;
+
+/** The microphone level from racing-ptt meter, read while the engineer is stopped (it has the mic otherwise). */
+function useStandaloneMeter(enabled: boolean): { reading: MeterReading | null; error: string | null } {
+  const [state, setState] = useState<{ reading: MeterReading | null; error: string | null }>({ reading: null, error: null });
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        const r = await api.get<{ reading: MeterReading | null; error: string | null }>("/api/voice/meter");
+        if (alive) setState(r);
+      } catch (err) {
+        if (alive) setState({ reading: null, error: err instanceof ApiError ? err.message : String(err) });
+      }
+      if (alive) timer = setTimeout(poll, METER_POLL_MS);
+    };
+    void poll();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [enabled]);
+  return enabled ? state : { reading: null, error: null };
+}
+
 function MicCard({ status, health }: { status: AgentStatus | null; health: AgentHealth }) {
   const ptt = status?.ptt;
-  const badge = ptt && health === "running"
+  const live = health === "running";
+  const standalone = useStandaloneMeter(!live);
+  const badge = ptt && live
     ? <Badge tone={ptt.recording ? "good" : "idle"}>{ptt.source === "none" ? "always on" : ptt.recording ? "listening" : "push to talk"}</Badge>
-    : undefined;
-  return (
-    <Card title="Microphone" extra={badge}>
-      {health !== "running" ? <Empty>Start the engineer to see the microphone level.</Empty>
-        : !ptt ? <Empty>The engineer runs without a microphone.</Empty>
-        : <MicMeter ptt={ptt} />}
-    </Card>
-  );
+    : <Badge tone="idle">test</Badge>;
+  let body;
+  if (live) {
+    body = ptt ? <MicMeter ptt={ptt} /> : <Empty>The engineer runs without a microphone.</Empty>;
+  } else if (standalone.error) {
+    body = <p className="error">{standalone.error}</p>;
+  } else if (standalone.reading) {
+    body = <MicMeter ptt={{ source: null, held: false, recording: false, ...standalone.reading }} />;
+  } else {
+    body = <Empty>Opening the microphone…</Empty>;
+  }
+  return <Card title="Microphone" extra={badge}>{body}</Card>;
 }
 
 function PolicyCard({ status }: { status: AgentStatus | null }) {

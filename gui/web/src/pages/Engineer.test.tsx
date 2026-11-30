@@ -28,8 +28,25 @@ describe("Engineer", () => {
     useLive.setState({ agentStatus: status({ running: false }) });
     render(<Engineer />);
     expect(screen.getByText("stopped")).toBeTruthy();
-    expect(screen.getByText("Start the engineer to see the microphone level.")).toBeTruthy();
+    expect(screen.getByText("Opening the microphone…")).toBeTruthy();
     expect((screen.getByText("Yellow flag") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("reads the microphone itself while the engineer is stopped", async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({
+      reading: { level_dbfs: -52.5, ambient_dbfs: -70, min_rms_dbfs: -45, max_gate_dbfs: -26 }, error: null,
+    })));
+    useLive.setState({ agentStatus: status({ running: false }) });
+    render(<Engineer />);
+    await waitFor(() => expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("-52.5"));
+    expect(fetchMock).toHaveBeenCalledWith("/api/voice/meter", expect.anything());
+  });
+
+  it("does not open the microphone while the engineer has it", () => {
+    useLive.setState({ agentStatus: status() });
+    render(<Engineer />);
+    expect(fetchMock).not.toHaveBeenCalledWith("/api/voice/meter", expect.anything());
+    expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("-50");
   });
 
   it("flags an engineer that stopped reporting as not responding", () => {
