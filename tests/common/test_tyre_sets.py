@@ -17,9 +17,13 @@ def test_most_worn_corner() -> None:
     assert _tyres(fl=None, rr=None).most_worn() is None
 
 
+def _summary(ts: TyreSet | None) -> tuple | None:
+    return (ts.compound, ts.age_laps, ts.max_wear_pct) if ts is not None else None
+
+
 def test_of_prefers_the_visual_compound() -> None:
-    assert TyreSet.of(_tyres(compound="C3", visual_compound="soft", age_laps=4)) == TyreSet("soft", 4, 30.0)
-    assert TyreSet.of(_tyres(compound="C3")) == TyreSet("C3", None, 30.0)
+    assert _summary(TyreSet.of(_tyres(compound="C3", visual_compound="soft", age_laps=4))) == ("soft", 4, 30.0)
+    assert _summary(TyreSet.of(_tyres(compound="C3"))) == ("C3", None, 30.0)
     assert TyreSet.of(_tyres(fl=None, rr=None)) is None
     assert TyreSet.of(None) is None
 
@@ -44,3 +48,22 @@ def test_known_from_fills_what_a_sample_does_not_report() -> None:
     assert TyreSet(None, None, 31.0).known_from(earlier) == TyreSet("soft", 5, 31.0)
     assert TyreSet("hard", 0, 1.0).known_from(earlier) == TyreSet("hard", 0, 1.0)
     assert TyreSet(None, None, 1.0).known_from(None) == TyreSet(None, None, 1.0)
+
+
+def _four(*corners: tuple[str | None, float]) -> TyreSet:
+    tyres = TyresState(**{c: TyreCorner(compound=k, wear_pct=w) for c, (k, w) in zip(("fl", "fr", "rl", "rr"), corners)})
+    return TyreSet.of(tyres)
+
+
+def test_one_fresh_tyre_that_was_not_the_most_worn_is_a_new_set() -> None:
+    worn = _four(("Soft", 12.0), ("Soft", 9.0), ("Soft", 30.0), ("Soft", 8.0))
+    fl_changed = _four(("Soft", 0.0), ("Soft", 9.2), ("Soft", 30.1), ("Soft", 8.1))
+    assert fl_changed.max_wear_pct > worn.max_wear_pct  # the most worn tyre stayed on
+    assert fl_changed.replaces(worn) and fl_changed.changed_corners(worn) == ["fl"]
+    assert not _four(("Soft", 12.5), ("Soft", 9.1), ("Soft", 30.2), ("Soft", 8.1)).replaces(worn)
+
+
+def test_a_corner_fitted_with_another_compound_is_a_changed_corner() -> None:
+    worn = _four(("Soft", 3.0), ("Soft", 3.0), ("Hard", 2.0), ("Hard", 2.0))
+    swapped = _four(("Soft", 3.0), ("Soft", 3.0), ("Hard", 2.0), ("Soft", 2.0))
+    assert swapped.changed_corners(worn) == ["rr"]

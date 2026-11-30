@@ -90,3 +90,14 @@ def test_a_new_session_starts_over() -> None:
 def test_games_without_tyre_wear_emit_nothing() -> None:
     drive = RuleDriver(TyreWearRule())
     assert drive.run([frame(t, "acc", tyres=TyresState()) for t in range(5)]) == []
+
+
+def test_a_fresh_tyre_elsewhere_does_not_repeat_the_warnings_for_the_worn_one() -> None:
+    def f(ts: float, fl: float, rr: float):
+        tyres = TyresState(visual_compound="soft", fl=TyreCorner(wear_pct=fl), rr=TyreCorner(wear_pct=rr))
+        return frame(ts, "f1_25", tyres=tyres, own_car=OwnCarState(current_lap=12))
+
+    drive = RuleDriver(TyreWearRule())
+    assert _stages(drive.run([f(0, 40.0, 61.0), f(1, 40.0, 61.5)])) == ["approaching"]
+    assert drive.run([f(2, 0.0, 62.0), f(3, 0.0, 62.5)]) == []  # only the front left was changed
+    assert _stages(drive.run([f(t, 1.0, 75.0 + t) for t in range(4, 7)])) == ["at_cliff"]
