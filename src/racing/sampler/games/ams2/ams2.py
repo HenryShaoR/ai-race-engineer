@@ -33,6 +33,7 @@ from racing.common.canonical import (
     SessionState,
     SessionType,
     StandingsState,
+    combine_compounds,
 )
 from racing.common.units import (
     CORNERS,
@@ -510,7 +511,8 @@ class Ams2Spec(ShmGameSpec):
                 min_val=0.0, max_val=300.0),
             "fuel.fuel_capacity_kg": FieldSpec(
                 CHANNEL, sm_x(lambda s: litres_to_kg(s.mFuelCapacity) or None), min_val=1.0, max_val=300.0),
-            "tyres.compound": FieldSpec(CHANNEL, sm_x(lambda s: cstr(s.mTyreCompound[0]) or None)),
+            "tyres.compound": FieldSpec(
+                CHANNEL, sm_x(lambda s: combine_compounds(*(cstr(s.mTyreCompound[i]) or None for i in range(4))))),
             "weather.air_temp_c": FieldSpec(CHANNEL, sm_x(lambda s: round(float(s.mAmbientTemperature), 1)),
                                             min_val=-40.0, max_val=80.0),
             "weather.track_temp_c": FieldSpec(CHANNEL, sm_x(lambda s: round(float(s.mTrackTemperature), 1)),
@@ -519,6 +521,7 @@ class Ams2Spec(ShmGameSpec):
                                           min_val=0.0, max_val=100.0),
         }
         for i, c in enumerate(CORNERS):
+            m[f"tyres.{c}.compound"] = FieldSpec(CHANNEL, sm_x(lambda s, i=i: cstr(s.mTyreCompound[i]) or None))
             m[f"tyres.{c}.wear_pct"] = FieldSpec(  # 0 = new, rises (~0.5 %/lap live)
                 CHANNEL, sm_x(lambda s, i=i: round(float(s.mTyreWear[i]) * 100.0, 2)), min_val=0.0, max_val=100.0)
             m[f"tyres.{c}.surface_temp_c"] = FieldSpec(

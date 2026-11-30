@@ -289,3 +289,29 @@ def test_lmu_damage_from_either_source(spec: LmuSpec) -> None:
         raw = rf2_snapshot(*rf2_blocks(info(), vehicles, telems), 1.0, 1)
     own = spec.build_decoder().decode(raw).own_car
     assert (own.aero_damage_pct, own.part_detached) == (100.0, True)
+
+
+def _wheels(t, *index_type: tuple[int, int]):
+    for w, (idx, kind) in zip(t.mWheels, index_type):
+        w.mCompoundIndex, w.mCompoundType = idx, kind
+    return t
+
+
+def test_lmu_per_wheel_compounds_from_a_recorded_mixed_set() -> None:
+    from racing.sampler.games.rf2.rf2 import tyre_compounds
+
+    # Recorded in LMU: FL Soft, FR Medium, RL Hard, RR Wet; the name fields name the front and
+    # rear index fields' compounds (the rear pair moved from RL to RR during the lap).
+    t = _wheels(tel(0, mFrontTireCompoundName="Soft", mFrontTireCompoundIndex=0,
+                    mRearTireCompoundName="Hard", mRearTireCompoundIndex=2), (0, 0), (1, 1), (2, 2), (3, 3))
+    assert tyre_compounds(t, per_wheel=True) == ("Soft", "Medium", "Hard", "Wet")
+    t.mRearTireCompoundName, t.mRearTireCompoundIndex = b"Wet", 3
+    assert tyre_compounds(t, per_wheel=True) == ("Soft", "Medium", "Hard", "Wet")
+    # The rF2 plugin does not fill the wheel fields: per axle from the names.
+    assert tyre_compounds(t, per_wheel=False) == ("Soft", "Soft", "Wet", "Wet")
+
+
+def test_rf2_compound_per_axle() -> None:
+    f = decode_rf2(info(), [car(0, 1, mIsPlayer=True)],
+                   [tel(0, mFrontTireCompoundName="Soft", mRearTireCompoundName="Medium")])
+    assert (f.tyres.compound, f.tyres.fl.compound, f.tyres.rr.compound) == ("Soft/Medium", "Soft", "Medium")

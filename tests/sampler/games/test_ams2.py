@@ -293,3 +293,13 @@ def test_an_undamaged_car_reads_zero() -> None:
     assert (own.aero_damage_pct, own.engine_damage_pct, own.suspension_damage_pct) == (0.0, 0.0, 0.0)
     caps = AMS2_SPEC.build_decoder().capabilities()
     assert caps["own_car.part_detached"] == caps["own_car.engine_overheating"] == Provenance.UNAVAILABLE
+
+
+def test_each_corner_has_its_own_compound() -> None:
+    raw = bytearray(block())
+    for i, name in enumerate((b"Soft", b"Soft", b"Soft", b"Wet")):
+        at = Ams2SharedMemory.mTyreCompound.offset + 40 * i
+        raw[at:at + 40] = name.ljust(40, bytes(1))
+    f = decode(bytes(raw))
+    assert [getattr(f.tyres, c).compound for c in ("fl", "fr", "rl", "rr")] == ["Soft", "Soft", "Soft", "Wet"]
+    assert f.tyres.compound == "FL Soft, FR Soft, RL Soft, RR Wet"

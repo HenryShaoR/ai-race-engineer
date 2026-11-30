@@ -93,6 +93,7 @@
     "fl": {
      "brake_pad_mm": null,
      "brake_temp_c": 52.0,
+     "compound": null,
      "inner_temp_c": 70.0,
      "pressure_psi": 24.6,
      "surface_temp_c": 58.0,
@@ -101,6 +102,7 @@
     "fr": {
      "brake_pad_mm": null,
      "brake_temp_c": 52.0,
+     "compound": null,
      "inner_temp_c": 70.0,
      "pressure_psi": 24.6,
      "surface_temp_c": 59.0,
@@ -109,6 +111,7 @@
     "rl": {
      "brake_pad_mm": null,
      "brake_temp_c": 46.0,
+     "compound": null,
      "inner_temp_c": 70.0,
      "pressure_psi": 23.5,
      "surface_temp_c": 61.0,
@@ -117,6 +120,7 @@
     "rr": {
      "brake_pad_mm": null,
      "brake_temp_c": 46.0,
+     "compound": null,
      "inner_temp_c": 71.0,
      "pressure_psi": 23.5,
      "surface_temp_c": 64.0,
@@ -387,6 +391,7 @@
      "fl": {
       "brake_pad_mm": null,
       "brake_temp_c": 52.0,
+      "compound": null,
       "inner_temp_c": 70.0,
       "pressure_psi": 24.6,
       "surface_temp_c": 58.0,
@@ -395,6 +400,7 @@
      "fr": {
       "brake_pad_mm": null,
       "brake_temp_c": 52.0,
+      "compound": null,
       "inner_temp_c": 70.0,
       "pressure_psi": 24.6,
       "surface_temp_c": 59.0,
@@ -403,6 +409,7 @@
      "rl": {
       "brake_pad_mm": null,
       "brake_temp_c": 46.0,
+      "compound": null,
       "inner_temp_c": 70.0,
       "pressure_psi": 23.5,
       "surface_temp_c": 61.0,
@@ -411,6 +418,7 @@
      "rr": {
       "brake_pad_mm": null,
       "brake_temp_c": 46.0,
+      "compound": null,
       "inner_temp_c": 71.0,
       "pressure_psi": 23.5,
       "surface_temp_c": 64.0,
@@ -518,6 +526,7 @@
      "fl": {
       "brake_pad_mm": null,
       "brake_temp_c": 52.0,
+      "compound": null,
       "inner_temp_c": 70.0,
       "pressure_psi": 24.6,
       "surface_temp_c": 58.0,
@@ -526,6 +535,7 @@
      "fr": {
       "brake_pad_mm": null,
       "brake_temp_c": 52.0,
+      "compound": null,
       "inner_temp_c": 70.0,
       "pressure_psi": 24.6,
       "surface_temp_c": 59.0,
@@ -534,6 +544,7 @@
      "rl": {
       "brake_pad_mm": null,
       "brake_temp_c": 46.0,
+      "compound": null,
       "inner_temp_c": 70.0,
       "pressure_psi": 23.5,
       "surface_temp_c": 61.0,
@@ -542,6 +553,7 @@
      "rr": {
       "brake_pad_mm": null,
       "brake_temp_c": 46.0,
+      "compound": null,
       "inner_temp_c": 71.0,
       "pressure_psi": 23.5,
       "surface_temp_c": 64.0,
@@ -562,7 +574,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "7c343206a31f00c54767151953adc4664d5a66b773cec7c284125195c5d1e4d8"
+  "sha256": "4e66a70f5f62d8b2cd2f5dca4625a801835dfd503176f6eed8cee4e5bb602aa9"
  },
  "sessions": [
   {
@@ -638,24 +650,28 @@
     "tyres.compound": "native",
     "tyres.fl.brake_pad_mm": "unavailable",
     "tyres.fl.brake_temp_c": "native",
+    "tyres.fl.compound": "unavailable",
     "tyres.fl.inner_temp_c": "native",
     "tyres.fl.pressure_psi": "native",
     "tyres.fl.surface_temp_c": "native",
     "tyres.fl.wear_pct": "native",
     "tyres.fr.brake_pad_mm": "unavailable",
     "tyres.fr.brake_temp_c": "native",
+    "tyres.fr.compound": "unavailable",
     "tyres.fr.inner_temp_c": "native",
     "tyres.fr.pressure_psi": "native",
     "tyres.fr.surface_temp_c": "native",
     "tyres.fr.wear_pct": "native",
     "tyres.rl.brake_pad_mm": "unavailable",
     "tyres.rl.brake_temp_c": "native",
+    "tyres.rl.compound": "unavailable",
     "tyres.rl.inner_temp_c": "native",
     "tyres.rl.pressure_psi": "native",
     "tyres.rl.surface_temp_c": "native",
     "tyres.rl.wear_pct": "native",
     "tyres.rr.brake_pad_mm": "unavailable",
     "tyres.rr.brake_temp_c": "native",
+    "tyres.rr.compound": "unavailable",
     "tyres.rr.inner_temp_c": "native",
     "tyres.rr.pressure_psi": "native",
     "tyres.rr.surface_temp_c": "native",
@@ -695,7 +711,7 @@
     "counts": {
      "derived": 1,
      "native": 55,
-     "unavailable": 44
+     "unavailable": 48
     },
     "fields": {
      "derived": {
@@ -820,9 +836,13 @@
       "tyres": [
        "tyres.age_laps",
        "tyres.fl.brake_pad_mm",
+       "tyres.fl.compound",
        "tyres.fr.brake_pad_mm",
+       "tyres.fr.compound",
        "tyres.rl.brake_pad_mm",
+       "tyres.rl.compound",
        "tyres.rr.brake_pad_mm",
+       "tyres.rr.compound",
        "tyres.visual_compound"
       ],
       "weather": [

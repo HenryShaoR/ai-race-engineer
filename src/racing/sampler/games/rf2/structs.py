@@ -189,6 +189,8 @@ class Rf2Layout:
     # LMU only: telemetry index of the player's car, and whether it is valid.
     player_index_offset: int | None = None
     player_valid_offset: int | None = None
+    # LMU's own buffer fills each wheel's compound (mCompoundIndex/mCompoundType); the rF2 plugin does not.
+    per_wheel_compounds: bool = False
 
 
 RF2_VERSION_BLOCK_SIZE = 8  # mVersionUpdateBegin, mVersionUpdateEnd
@@ -224,6 +226,7 @@ LMU_BUILTIN_LAYOUT = Rf2Layout(
     telemetry_size=324824,
     player_index_offset=_LMU_TELEMETRY + 1,  # playerVehicleIdx
     player_valid_offset=_LMU_TELEMETRY + 2,  # playerHasVehicle
+    per_wheel_compounds=True,
 )
 # The telemetry array ends at 324,820; the layout struct is padded to 324,824.
 assert LMU_BUILTIN_LAYOUT.telemetry_vehicles_offset + LMU_MAX_VEHICLES * ctypes.sizeof(Rf2VehicleTelemetry) == 324820
@@ -246,6 +249,7 @@ class Rf2View:
     telemetry: dict[int, Any]
     player: Any | None
     player_telemetry: Any | None
+    per_wheel_compounds: bool = False
 
 
 def parse_view(layout: Rf2Layout, scoring: bytes | None, telemetry: bytes | None) -> Rf2View | None:
@@ -276,4 +280,4 @@ def parse_view(layout: Rf2Layout, scoring: bytes | None, telemetry: bytes | None
         if player_telemetry is None and player is not None:
             player_telemetry = by_id.get(int(player.mID))
     return Rf2View(info=info, vehicles=vehicles, telemetry=by_id, player=player,
-                   player_telemetry=player_telemetry)
+                   player_telemetry=player_telemetry, per_wheel_compounds=layout.per_wheel_compounds)

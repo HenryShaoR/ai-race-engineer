@@ -37,6 +37,7 @@ from racing.common.canonical import (
     SessionState,
     SessionType,
     StandingsState,
+    combine_compounds,
 )
 from racing.common.units import (
     CORNERS,
@@ -204,6 +205,27 @@ def telem_x(fn: Callable[[Any], Any]) -> ExtractorFn:
     return view_field(lambda v: fn(v.player_telemetry) if v.player_telemetry is not None else None)
 
 
+# LMU wheel mCompoundType: the compound's kind. mCompoundIndex is its place in the car's own list,
+# which the front and rear name fields name (seen in a recorded race on Soft/Medium/Hard/Wet corners).
+LMU_COMPOUND_TYPES: Mapping[int, str] = {0: "Soft", 1: "Medium", 2: "Hard", 3: "Wet"}
+
+
+def tyre_compounds(tel: Any, per_wheel: bool) -> tuple[str | None, str | None, str | None, str | None]:
+    """Each corner's compound (FL, FR, RL, RR): per axle from the name fields, or per wheel in LMU,
+    where one tyre can be changed on its own."""
+    front, rear = cstr(tel.mFrontTireCompoundName) or None, cstr(tel.mRearTireCompoundName) or None
+    if not per_wheel:
+        return front, front, rear or front, rear or front
+    names = {int(tel.mRearTireCompoundIndex): rear, int(tel.mFrontTireCompoundIndex): front}
+    out = [names.get(int(w.mCompoundIndex)) or LMU_COMPOUND_TYPES.get(int(w.mCompoundType)) for w in tel.mWheels]
+    return out[0], out[1], out[2], out[3]
+
+
+def _view_compounds(view: Rf2View) -> tuple[str | None, ...] | None:
+    tel = view.player_telemetry
+    return tyre_compounds(tel, view.per_wheel_compounds) if tel is not None else None
+
+
 def _count_flag_invalid(player: Any) -> bool | None:
     flag = int(player.mCountLapFlag)
     if flag == COUNT_LAP_NOT_TIME:
@@ -309,7 +331,7 @@ def standings(view: Rf2View) -> StandingsState:
             gap_to_leader_s=0.0 if leader else (round(gap_leader, 3) if gap_leader >= 0.0 else None),
             gap_to_car_ahead_s=None if leader else (round(gap_next, 3) if gap_next >= 0.0 else None),
             in_pits=bool(v.mInPits),
-            tyre_compound=(cstr(tel.mFrontTireCompoundName) or None) if tel is not None else None,
+            tyre_compound=combine_compounds(*tyre_compounds(tel, view.per_wheel_compounds)) if tel is not None else None,
             pit_stops=int(v.mNumPitstops),
             sector=canonical_sector(v.mSector),
         ))
@@ -506,7 +528,8 @@ class Rf2FamilySpec(ShmGameSpec):
                 min_val=1.0, max_val=300.0,
             ),
             # tyres
-            "tyres.compound": FieldSpec(TELEMETRY, telem_x(lambda t: cstr(t.mFrontTireCompoundName) or None)),
+            "tyres.compound": FieldSpec(
+                TELEMETRY, view_x(lambda v: combine_compounds(*cs) if (cs := _view_compounds(v)) else None)),
             # weather
             "weather.air_temp_c": FieldSpec(
                 SCORING, info_x(lambda i: round(float(i.mAmbientTemp), 1)), min_val=-40.0, max_val=80.0
@@ -522,6 +545,8 @@ class Rf2FamilySpec(ShmGameSpec):
             def wheel(fn: Callable[[Any], Any], idx: int = i) -> ExtractorFn:
                 return telem_x(lambda t: fn(t.mWheels[idx]))
 
+            m[f"tyres.{c}.compound"] = FieldSpec(
+                TELEMETRY, view_x(lambda v, idx=i: cs[idx] if (cs := _view_compounds(v)) else None))
             m[f"tyres.{c}.wear_pct"] = FieldSpec(TELEMETRY, wheel(_wear_pct), min_val=0.0, max_val=100.0)
             m[f"tyres.{c}.surface_temp_c"] = FieldSpec(TELEMETRY, wheel(_surface_temp), min_val=-20.0, max_val=250.0)
             m[f"tyres.{c}.inner_temp_c"] = FieldSpec(

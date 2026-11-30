@@ -119,6 +119,21 @@ class TyreCorner(Serde):
     pressure_psi: float | None = None
     brake_temp_c: float | None = None
     brake_pad_mm: float | None = None
+    # Games where one tyre can be changed on its own report each corner's compound (AMS2, rF2, LMU).
+    compound: str | None = None
+
+
+def combine_compounds(fl: str | None, fr: str | None, rl: str | None, rr: str | None) -> str | None:
+    """The car's compound from its four corners: the shared name, "Front/Rear" when each axle has
+    one, otherwise every corner ("FL Soft, FR Medium, RL Hard, RR Wet"). Unknown corners are ignored
+    while the known ones agree."""
+    corners = (fl, fr, rl, rr)
+    known = {c for c in corners if c}
+    if len(known) <= 1:
+        return next(iter(known), None)
+    if fl and fl == fr and rl and rl == rr:
+        return f"{fl}/{rl}"
+    return ", ".join(f"{name.upper()} {c or '?'}" for name, c in zip(("fl", "fr", "rl", "rr"), corners))
 
 
 @dataclass
