@@ -43,6 +43,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "(default: on when --speed > 0)",
     )
     parser.add_argument(
+        "--new-sessions",
+        action="store_true",
+        help="Always start new sessions, never continue a stored one with the same uid (importing a recording)",
+    )
+    parser.add_argument(
         "--recorded-time",
         action="store_true",
         help="Shift replay timestamps to when the recording was made (importing a recording into the history)",
@@ -105,6 +110,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915
             decoder=registry.get(game_id).decoder(composite=composite),
             conn=conn,
             clock=lambda: buf.last_timestamp_s,
+            resume_sessions=not args.new_sessions,
         )
         try:
             ticks = _run_replay(sampler, period)

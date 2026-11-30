@@ -104,6 +104,20 @@ def test_harness_cli_uses_the_given_db(tmp_path: Path, isolated_config, capsys) 
         harness_cli(["--db", str(db), "--replay", str(tmp_path / "x.rec"), "tools"])
 
 
+def test_new_sessions_never_continue_an_earlier_replay_of_the_same_recording(tmp_path: Path, isolated_config) -> None:
+    rec = tmp_path / "f1.rec"
+    _build_f1_replay_fixture(rec)
+    db = tmp_path / "replay.db"
+    assert sampler_main(["--replay", str(rec), "--db", str(db), "--wall-clock"]) == 0
+    assert sampler_main(["--replay", str(rec), "--db", str(db), "--recorded-time", "--new-sessions"]) == 0
+    conn = sqlite3.connect(db)
+    sessions = conn.execute("SELECT id, session_uid FROM sessions ORDER BY id").fetchall()
+    per_session = conn.execute("SELECT session_id, COUNT(*) FROM samples GROUP BY session_id ORDER BY session_id").fetchall()
+    conn.close()
+    assert len(sessions) == 2 and sessions[0][1] == sessions[1][1]  # same uid, kept apart
+    assert per_session[0][1] == per_session[1][1]  # the first replay's samples were not added to
+
+
 def test_sampler_cli_imports_a_recording_at_its_recorded_time(tmp_path: Path, isolated_config) -> None:
     rec = tmp_path / "f1.rec"
     _build_f1_replay_fixture(rec)

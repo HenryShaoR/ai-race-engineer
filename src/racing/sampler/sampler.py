@@ -54,6 +54,7 @@ class Sampler:
         sinks: Iterable[Sink] | None = None,
         context: ContextTracker | None = None,
         clock: Callable[[], float] = time.time,
+        resume_sessions: bool = True,
     ) -> None:
         self.buffer = buffer
         self.decoder = decoder
@@ -62,7 +63,7 @@ class Sampler:
         self.context = context or ContextTracker()
         self._clock = clock
 
-        self.sessions = SessionStore(conn, decoder)
+        self.sessions = SessionStore(conn, decoder, resume=resume_sessions)
         self._waiting_logged: bool = False
         self._tick_count: int = 0
 

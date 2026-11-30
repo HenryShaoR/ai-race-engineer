@@ -39,7 +39,7 @@ class RecordingImport:
 
     def argv(self, recording: Path, db: Path) -> list[str]:
         return [self.python_exe, "-m", "racing.sampler.main", "--db", str(db), "--replay", str(recording),
-                "--speed", "0", "--recorded-time"]
+                "--speed", "0", "--recorded-time", "--new-sessions"]
 
     def start(self, recording: Path, db: Path) -> None:
         if self.running:
