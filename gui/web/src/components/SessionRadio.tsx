@@ -3,17 +3,13 @@
 import { useState } from "react";
 import { clock, label } from "../lib/format";
 import type { ConversationTurn, RaceEvent, TimelineItem } from "../lib/types";
+import { LatencyBar } from "./LatencyBar";
 import { Empty } from "./ui";
 
 function toolName(call: Record<string, unknown>): string {
   return String(call.name ?? call.tool ?? "tool");
 }
 
-function Latency({ latency }: { latency: Record<string, number> }) {
-  const entries = Object.entries(latency).filter(([, ms]) => typeof ms === "number");
-  if (!entries.length) return null;
-  return <>{entries.map(([k, ms]) => <span key={k} className="chip" title="Latency">{label(k)} {Math.round(ms)} ms</span>)}</>;
-}
 
 export function TurnView({ turn }: { turn: ConversationTurn }) {
   return (
@@ -29,8 +25,8 @@ export function TurnView({ turn }: { turn: ConversationTurn }) {
         {turn.tool_calls.map((call, i) => (
           <span key={i} className="chip" title={JSON.stringify(call.arguments ?? call.args ?? {})}>{toolName(call)}()</span>
         ))}
-        <Latency latency={turn.latency_ms} />
       </div>
+      <LatencyBar latency={turn.latency_ms} />
     </div>
   );
 }

@@ -259,3 +259,6 @@ select option.fastest { color: var(--series-4); font-weight: 600; }
 .playback-time { font-variant-numeric: tabular-nums; }
 a.button { display: inline-block; padding: 6px 12px; border-radius: 6px; text-decoration: none; border: 1px solid var(--border); }
 a.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.latency { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.latency-bar { position: relative; flex: 0 1 240px; height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
+.latency-bar span { position: absolute; top: 0; bottom: 0; }
