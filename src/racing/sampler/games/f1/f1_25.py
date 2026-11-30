@@ -144,6 +144,12 @@ _ZONE_FLAGS: dict[int, FlagType] = {
     3: FlagType.YELLOW,
 }
 
+# Safety car event (SCAR): type 1 full, 2 virtual, 3 formation; event 0 deployed, 1 returning
+# (in this lap), 2 returned, 3 resume race.
+_SC_TYPES_ON_TRACK = (1, 2)
+_SC_DEPLOYED = 0
+_SC_RETURNING = 1
+
 _SAFETY_CAR_MAP: dict[int, SafetyCarStatus] = {
     0: SafetyCarStatus.NONE,
     1: SafetyCarStatus.FULL,
@@ -198,6 +204,22 @@ class F1Packets:
     def __init__(self, spec: F125Spec) -> None:
         self.spec = spec
         self._cache: dict[str, tuple[bytes, Any]] = {}
+        # Latched from the safety car event's "returning" until the status goes back to none.
+        self.safety_car_ending = False
+
+    def observe_events(self, raw: RawSnapshot) -> None:
+        """Track the safety car event: "returning" (in this lap) latches, a new deployment clears."""
+        for raw_event in raw.events:
+            native = self.spec.decode_event(raw_event)
+            if native is None or native.code != NativeCode.SAFETY_CAR:
+                continue
+            if int(native.payload.get("safety_car_type", 0)) not in _SC_TYPES_ON_TRACK:
+                continue  # the formation lap's car
+            phase = int(native.payload.get("event_type", -1))
+            if phase == _SC_RETURNING:
+                self.safety_car_ending = True
+            elif phase == _SC_DEPLOYED:
+                self.safety_car_ending = False
 
     def parse(self, channel: str, payload: bytes) -> Any:
         entry = self._cache.get(channel)
@@ -675,6 +697,7 @@ class F1Decoder(FieldMapDecoder):
         self._packets = packets
 
     def prepare(self, raw: RawSnapshot) -> tuple[RawSnapshot, F1Packets]:
+        self._packets.observe_events(raw)
         return raw, self._packets
 
 
@@ -694,7 +717,7 @@ class FlagsOverride(FrameOverride[F1Packets]):
     """Track flag from the player's FIA flag and the marshal zones; sector and zone flags."""
 
     channels = frozenset({"f1.session", "f1.car_status"})
-    provides = ("flags.flag", "flags.sector_flags", "flags.marshal_zones")
+    provides = ("flags.flag", "flags.sector_flags", "flags.marshal_zones", "flags.safety_car_ending")
 
     def apply(self, view: F1Packets, raw: RawSnapshot, frame: CanonicalFrame) -> None:
         flags = frame.flags or FlagsState()
@@ -702,6 +725,8 @@ class FlagsOverride(FrameOverride[F1Packets]):
         formation_lap = False
         sess = view.get(raw, "f1.session")
         if sess is not None:
+            if sess.get("safety_car") not in (SafetyCarStatus.FULL, SafetyCarStatus.VIRTUAL):
+                view.safety_car_ending = False
             zones = sess["marshal_zones"]
             # Formation lap, or the session's first packets before marshal zones exist (the
             # formation status arrives ~1 s after the player's formation yellow).
@@ -726,6 +751,7 @@ class FlagsOverride(FrameOverride[F1Packets]):
             flags.flag = FlagType.GREEN
         else:
             flags.flag = FlagType.NONE
+        flags.safety_car_ending = view.safety_car_ending
         frame.flags = flags
 
 

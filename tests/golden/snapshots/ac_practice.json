@@ -148,6 +148,7 @@
     "flag": "none",
     "marshal_zones": [],
     "safety_car": "none",
+    "safety_car_ending": false,
     "sector_flags": [
      "none",
      "none",
@@ -299,6 +300,7 @@
      "flag": "none",
      "marshal_zones": [],
      "safety_car": "none",
+     "safety_car_ending": false,
      "sector_flags": [
       "none",
       "none",
@@ -429,6 +431,7 @@
      "flag": "none",
      "marshal_zones": [],
      "safety_car": "none",
+     "safety_car_ending": false,
      "sector_flags": [
       "none",
       "none",
@@ -551,7 +554,7 @@
    "sector": 2,
    "session_id": 1
   },
-  "sha256": "7d29d78c0d9a411bb1778419917fb1ff687b41f36a005e3ab64f066a694c9173"
+  "sha256": "5179e8af6491b4caf401472fbcfd35962ad35332815ffc251b50fa6c3ddc72de"
  },
  "sessions": [
   {
@@ -559,6 +562,7 @@
     "flags.flag": "native",
     "flags.marshal_zones": "unavailable",
     "flags.safety_car": "unavailable",
+    "flags.safety_car_ending": "unavailable",
     "flags.sector_flags": "unavailable",
     "fuel.fuel_capacity_kg": "native",
     "fuel.fuel_in_tank_kg": "native",
@@ -683,7 +687,7 @@
     "counts": {
      "derived": 1,
      "native": 55,
-     "unavailable": 43
+     "unavailable": 44
     },
     "fields": {
      "derived": {
@@ -764,6 +768,7 @@
       "flags": [
        "flags.marshal_zones",
        "flags.safety_car",
+       "flags.safety_car_ending",
        "flags.sector_flags"
       ],
       "fuel": [

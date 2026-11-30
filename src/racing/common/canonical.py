@@ -239,6 +239,8 @@ class FlagsState(Serde):
 
     flag: FlagType = FlagType.NONE
     safety_car: SafetyCarStatus = SafetyCarStatus.NONE
+    # The safety car (or VSC) comes in at the end of this lap ("safety car in this lap").
+    safety_car_ending: bool = False
     sector_flags: tuple[FlagType, FlagType, FlagType] = (
         FlagType.NONE,
         FlagType.NONE,
