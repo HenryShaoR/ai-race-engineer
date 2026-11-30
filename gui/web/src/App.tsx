@@ -57,8 +57,8 @@ function SideBar({ isHost }: { isHost: boolean }) {
         <ProcStatus name="agent" />
         {profile === "replay" || !connected ? (
           <div className="sidebar-badges">
-            {profile === "replay" ? <Badge tone="info">replay database</Badge> : null}
-            {connected ? null : <Badge tone="bad">disconnected</Badge>}
+            {profile === "replay" ? <span title="Showing the replay database"><Badge tone="info">replay database</Badge></span> : null}
+            {connected ? null : <span title="Lost the connection to racing-gui"><Badge tone="bad">disconnected</Badge></span>}
           </div>
         ) : null}
       </div>

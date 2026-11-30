@@ -77,6 +77,24 @@ export function unsetValue(draft: Draft, path: string): Draft {
   return { edits, unsets: draft.unsets.includes(path) ? draft.unsets : [...draft.unsets, path] };
 }
 
+/** Forget the pending change to exactly this key (an edit or an unset), keeping the others. */
+export function revertPath(draft: Draft, path: string): Draft {
+  const edits = Object.fromEntries(Object.entries(draft.edits).filter(([p]) => p !== path));
+  return { edits, unsets: draft.unsets.filter((p) => p !== path) };
+}
+
+/** The schema node at a dotted path, if there is one. */
+export function nodeAt(root: SectionNode, path: string): SchemaNode | undefined {
+  let node: SchemaNode | undefined = root;
+  for (const key of path.split(".")) node = node && isSection(node) ? node.fields[key] : undefined;
+  return node;
+}
+
+/** The config page tab a key is edited on: its top-level section, or "general" for top-level keys. */
+export function tabOf(path: string): string {
+  return path.includes(".") ? path.split(".")[0] : "general";
+}
+
 export function isDirty(draft: Draft): boolean {
   return Object.keys(draft.edits).length > 0 || draft.unsets.length > 0;
 }

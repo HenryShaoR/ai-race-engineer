@@ -120,7 +120,7 @@ main { padding: 24px 28px 40px; width: 100%; max-width: 1720px; margin: 0 auto; 
   .nav a span, .proc-status-name, .proc-status-state { display: none; }
   .proc-status { grid-template-columns: auto; justify-content: center; }
   .sidebar-badges { padding: 8px 0 0; justify-content: center; }
-  .sidebar-badges .badge { font-size: 10px; padding: 2px 6px; }
+  .sidebar-badges .badge { font-size: 0; padding: 0; width: 10px; height: 10px; background: currentColor; }
 }
 
 /* Phone: a slim top bar with the status, the links in a bottom tab bar. */
@@ -465,14 +465,47 @@ select option.fastest { color: var(--series-4); font-weight: 600; }
 .import-row { margin-bottom: 4px; }
 
 /* ---------------------------------------------------------------- config */
-.savebar {
-  display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 16px; background: var(--panel);
-  border: 1px solid var(--border); border-radius: var(--radius); position: sticky; top: 12px; z-index: 2; box-shadow: var(--shadow);
-}
-.savebar-right { margin-left: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .notice { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 16px; border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--good) 45%, var(--border)); background: color-mix(in srgb, var(--good) 7%, var(--panel)); }
 .notice.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); background: color-mix(in srgb, var(--bad) 7%, var(--panel)); flex-direction: column; align-items: flex-start; }
-.config-page .tab-body { max-width: 1040px; }
+.config-layout { display: flex; flex-direction: column; gap: 16px; }
+.config-main { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+
+/* Narrow: the panel is the sticky save bar above the form; the list of changes is left out. */
+.changes-panel {
+  position: sticky; top: 12px; z-index: 2; display: flex; flex-direction: column; gap: 10px; padding: 10px 16px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.changes-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.changes-actions { margin-left: auto; display: flex; gap: 8px; }
+.changes-list, .changes-empty { display: none; }
+.changes-problems { display: flex; flex-direction: column; gap: 4px; }
+
+/* Wide: the form beside a column with the save buttons and every pending change. */
+@media (min-width: 1280px) {
+  .config-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 26vw, 400px); align-items: start; }
+  .config-main { grid-column: 1; grid-row: 1; }
+  .changes-panel { grid-column: 2; grid-row: 1; top: 24px; padding: 16px; max-height: calc(100vh - 48px); }
+  .changes-head { flex-direction: column; align-items: stretch; gap: 10px; }
+  .changes-head .badge { align-self: flex-start; }
+  .changes-actions { margin-left: 0; }
+  .changes-actions button { flex: 1; }
+  .changes-empty { display: block; margin: 0; }
+  .changes-list {
+    display: flex; flex-direction: column; gap: 6px; list-style: none; margin: 0; padding: 0;
+    overflow: auto; min-height: 0; border-top: 1px solid var(--border); padding-top: 10px;
+  }
+}
+.changes-list li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--panel-2); border-left: 3px solid var(--accent); }
+.changes-list li.bad { border-left-color: var(--bad); }
+.changes-list .link { margin-top: 2px; }
+.change-go {
+  flex: 1; min-width: 0; height: auto; padding: 0; border: none; background: none; display: flex; flex-direction: column;
+  align-items: flex-start; gap: 2px; text-align: left; white-space: normal; font-weight: 400;
+}
+.change-go:hover:not(:disabled) { background: none; }
+.change-go:hover .change-label { text-decoration: underline; text-underline-offset: 3px; }
+.change-label { font-weight: 600; }
+.change-value { font-family: var(--mono); font-size: 12px; color: var(--accent-text); overflow-wrap: anywhere; }
 
 /* Sections sit inside a box with their title on top (not on the border, as a fieldset draws it). */
 .section { border: 1px solid var(--border); border-radius: 10px; margin: 12px 0; padding: 12px 16px; min-width: 0; background: var(--panel); }
@@ -516,7 +549,7 @@ input.invalid { border-color: var(--bad) !important; }
   .field-label { padding-top: 0; }
   .field .help, .field .bad-text { grid-column: 1; }
   .sidebar { position: sticky; }
-  .savebar { top: 60px; }
+  .changes-panel { top: 60px; }
   .tab-body { padding: 14px; }
   h1 { font-size: 20px; }
   .stat.big .stat-value { font-size: 28px; }
