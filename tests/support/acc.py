@@ -109,7 +109,7 @@ def acc_physics(
     return bytes(p)
 
 
-def _write_acc_race(path: Path) -> None:
+def write_acc_race(path: Path) -> None:
     """Start under red, green at 43.5 s, pit lane on lap 1, yellow in sector 2, white, chequered."""
     with RecordingWriter(path, game_id="acc", transport="shm") as w:
         seq = 0

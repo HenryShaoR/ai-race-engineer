@@ -7,7 +7,7 @@ import time
 from aiohttp.test_utils import TestClient
 
 from racing.common.db import connect_db
-from tests.gui.test_routes import _run
+from tests.support.gui import run_gui
 
 
 def test_session_detail_routes(settings) -> None:
@@ -30,7 +30,7 @@ def test_session_detail_routes(settings) -> None:
         assert (await client.get("/api/sessions/999/laps")).status == 404
         assert (await client.get("/api/sessions/abc")).status == 400
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_delete_refuses_a_session_still_being_recorded(settings) -> None:
@@ -51,7 +51,7 @@ def test_delete_refuses_a_session_still_being_recorded(settings) -> None:
         assert (await client.get(f"/api/sessions/{sid}")).status == 404
         assert (await client.delete(f"/api/sessions/{sid}")).status == 404
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_live_pit_estimate(settings) -> None:
@@ -64,7 +64,7 @@ def test_live_pit_estimate(settings) -> None:
         assert (await client.get("/api/live/pit-estimate?stationary_s=abc")).status == 400
         assert (await client.get("/api/live/pit-estimate?stationary_s=-1")).status == 400
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_playback_frames_come_in_time_windows(settings) -> None:
@@ -80,7 +80,7 @@ def test_playback_frames_come_in_time_windows(settings) -> None:
         assert [f["t"] for f in part["frames"]] == [t for t in times if mid <= t < times[-1]][:2]
         assert (await client.get(f"/api/sessions/{sid}/frames?from=x")).status == 400
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_a_finished_session_has_the_engineers_summary(settings) -> None:
@@ -93,4 +93,4 @@ def test_a_finished_session_has_the_engineers_summary(settings) -> None:
         assert data["position_and_gaps"]["position"] is not None
         assert (await client.get("/api/sessions/999/summary")).status == 404
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)

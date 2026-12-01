@@ -22,7 +22,7 @@ APP_DIR = REPO_ROOT / "integrations" / "assettocorsa" / "apps" / "python" / "AiR
 RACE = 2  # AC graphics.session
 
 
-def _load(path: Path, name: str) -> types.ModuleType:
+def load_app_module(path: Path, name: str) -> types.ModuleType:
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
@@ -59,7 +59,7 @@ def race_graphics(i: int, *, laps: int = 1, cur_ms: int = 30000, flag: int = 0, 
     return bytes(g)
 
 
-def _write_app_race(path: Path) -> None:
+def write_app_race(path: Path) -> None:
     """5-lap race, 60 s laps: car 1 leads by 1.5 s, player (car 0) is 2nd, car 2 4 s behind.
     The player's lap 2 is invalid. Positions from the 0-based real-time board."""
     with RecordingWriter(path, game_id="ac", transport="composite") as w:

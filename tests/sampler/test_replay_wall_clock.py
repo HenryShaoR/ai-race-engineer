@@ -16,14 +16,14 @@ from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.main import main as sampler_main
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
-from tests.support.f1 import _build_f1_replay_fixture
+from tests.support.f1 import build_f1_replay_fixture
 
 WALL = 1_700_000_000.0
 
 
 def test_wall_clock_shifts_the_first_record_to_now_and_keeps_durations(tmp_path: Path) -> None:
     rec = tmp_path / "f1.rec"
-    last_ts = _build_f1_replay_fixture(rec)  # records from t=1.0 to t=10.0
+    last_ts = build_f1_replay_fixture(rec)  # records from t=1.0 to t=10.0
     buf = ReplayBuffer(rec, speed=0.0, wall_clock=True, wall_time=lambda: WALL)
     with buf:
         buf.step_burst()
@@ -35,7 +35,7 @@ def test_wall_clock_shifts_the_first_record_to_now_and_keeps_durations(tmp_path:
 
 def test_without_wall_clock_timestamps_stay_recording_relative(tmp_path: Path) -> None:
     rec = tmp_path / "f1.rec"
-    _build_f1_replay_fixture(rec)
+    build_f1_replay_fixture(rec)
     with ReplayBuffer(rec, speed=0.0) as buf:
         buf.step_burst()
         assert buf.last_timestamp_s == 1.0
@@ -43,7 +43,7 @@ def test_without_wall_clock_timestamps_stay_recording_relative(tmp_path: Path) -
 
 def test_recorded_time_puts_records_at_when_they_were_recorded(tmp_path: Path) -> None:
     rec = tmp_path / "f1.rec"
-    _build_f1_replay_fixture(rec)
+    build_f1_replay_fixture(rec)
     with ReplayBuffer(rec, speed=0.0, recorded_time=True) as buf:
         buf.step_burst()
         assert buf.header is not None
@@ -54,7 +54,7 @@ def test_recorded_time_puts_records_at_when_they_were_recorded(tmp_path: Path) -
 
 def test_paced_replay_sleeps_between_ticks_instead_of_spinning(tmp_path: Path) -> None:
     rec = tmp_path / "f1.rec"
-    _build_f1_replay_fixture(rec)  # 9 s of recording: 0.18 s at speed 50
+    build_f1_replay_fixture(rec)  # 9 s of recording: 0.18 s at speed 50
     conn = connect_db(":memory:")
     apply_migrations(conn)
     buf = ReplayBuffer(rec, speed=50.0)
@@ -77,7 +77,7 @@ def isolated_config(tmp_path: Path):
 
 def test_sampler_cli_replays_into_the_given_db_with_wall_clock_timestamps(tmp_path: Path, isolated_config) -> None:
     rec = tmp_path / "f1.rec"
-    _build_f1_replay_fixture(rec)
+    build_f1_replay_fixture(rec)
     db = tmp_path / "replay.db"
     before = time.time()
     assert sampler_main(["--replay", str(rec), "--db", str(db), "--wall-clock"]) == 0
@@ -106,7 +106,7 @@ def test_harness_cli_uses_the_given_db(tmp_path: Path, isolated_config, capsys) 
 
 def test_new_sessions_never_continue_an_earlier_replay_of_the_same_recording(tmp_path: Path, isolated_config) -> None:
     rec = tmp_path / "f1.rec"
-    _build_f1_replay_fixture(rec)
+    build_f1_replay_fixture(rec)
     db = tmp_path / "replay.db"
     assert sampler_main(["--replay", str(rec), "--db", str(db), "--wall-clock"]) == 0
     assert sampler_main(["--replay", str(rec), "--db", str(db), "--recorded-time", "--new-sessions"]) == 0
@@ -120,7 +120,7 @@ def test_new_sessions_never_continue_an_earlier_replay_of_the_same_recording(tmp
 
 def test_sampler_cli_imports_a_recording_at_its_recorded_time(tmp_path: Path, isolated_config) -> None:
     rec = tmp_path / "f1.rec"
-    _build_f1_replay_fixture(rec)
+    build_f1_replay_fixture(rec)
     db = tmp_path / "replay.db"
     assert sampler_main(["--replay", str(rec), "--db", str(db), "--recorded-time"]) == 0
     with ReplayBuffer(rec) as buf:

@@ -23,7 +23,7 @@ from racing.sampler.games.ams2.structs import (
 )
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
-from tests.support.ams2 import _events, _write_race, block, decode
+from tests.support.ams2 import ams2_native_events, block, decode, write_ams2_race
 from tests.support.paths import REPO_ROOT
 
 LAYOUT = REPO_ROOT / "data" / "layouts" / "ams2_headers.json"
@@ -184,23 +184,23 @@ def test_restart_and_formation_lap_session_ids() -> None:
 
 
 def test_drive_through_issued_and_served_in_the_pit_lane() -> None:
-    events = _events([dict(mPitSchedule=0), dict(mPitSchedule=5), dict(mPitSchedule=5, mPitMode=1),
+    events = ams2_native_events([dict(mPitSchedule=0), dict(mPitSchedule=5), dict(mPitSchedule=5, mPitMode=1),
                       dict(mPitSchedule=0, mPitMode=3)])
     assert [e.code for e in events] == ["penalty_issued", "drive_through_served"]
     assert (events[0].payload["penalty"], events[0].payload["summary"]) == ("drive_through", "Drive-through penalty")
 
 
 def test_stop_go_served_and_cleared_elsewhere_is_silent() -> None:
-    served = _events([dict(), dict(mPitSchedule=6), dict(mPitSchedule=6, mPitMode=2), dict(mPitSchedule=0, mPitMode=2)])
+    served = ams2_native_events([dict(), dict(mPitSchedule=6), dict(mPitSchedule=6, mPitMode=2), dict(mPitSchedule=0, mPitMode=2)])
     assert [e.code for e in served] == ["penalty_issued", "stop_go_served"]
-    cleared = _events([dict(), dict(mPitSchedule=6), dict(mPitSchedule=0)])  # not in the pit lane
+    cleared = ams2_native_events([dict(), dict(mPitSchedule=6), dict(mPitSchedule=0)])  # not in the pit lane
     assert [e.code for e in cleared] == ["penalty_issued"]
 
 
 def test_warnings_drive_through_and_disqualification() -> None:
     # The sequence seen live with track-limit tolerance 1: warning, warning + drive-through,
     # warning, then a disqualification that clears the drive-through on track (not served).
-    events = _events([
+    events = ams2_native_events([
         dict(),
         dict(mHighestFlagColour=8),
         dict(mHighestFlagColour=0),
@@ -237,7 +237,7 @@ def test_capabilities() -> None:
 
 def test_ams2_replay_through_sampler_and_tools(tmp_path: Path) -> None:
     rec = tmp_path / "ams2.rec"
-    _write_race(rec)
+    write_ams2_race(rec)
     conn = connect_db(tmp_path / "t.db")
     apply_migrations(conn)
     try:
@@ -263,7 +263,7 @@ def test_ams2_replay_through_sampler_and_tools(tmp_path: Path) -> None:
 
 def test_ams2_timed_race_counts_the_additional_lap(tmp_path: Path) -> None:
     rec = tmp_path / "ams2_timed.rec"
-    _write_race(rec, timed=True)
+    write_ams2_race(rec, timed=True)
     conn = connect_db(tmp_path / "t.db")
     apply_migrations(conn)
     try:

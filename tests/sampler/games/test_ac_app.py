@@ -33,11 +33,11 @@ from racing.sampler.sampler import Sampler
 from tests.support.ac import ac_graphics, ac_physics, ac_static
 from tests.support.ac_app import (
     APP_DIR,
-    _load,
-    _write_app_race,
     app_block,
     decode_ac_app,
+    load_app_module,
     race_graphics,
+    write_app_race,
 )
 from tests.support.fakes import FakeShm
 
@@ -46,7 +46,7 @@ from tests.support.fakes import FakeShm
 
 class AppSourceTests(unittest.TestCase):
     def test_layout_matches_sampler(self) -> None:
-        mod = _load(APP_DIR / "airaceengineer_block.py", "airaceengineer_block_test")
+        mod = load_app_module(APP_DIR / "airaceengineer_block.py", "airaceengineer_block_test")
         app_fields, offset = [], 0
         for name, fmt in mod.CAR_FIELDS:
             size = struct.calcsize("<" + fmt)
@@ -113,7 +113,7 @@ class AppSourceTests(unittest.TestCase):
         saved = {k: sys.modules.get(k) for k in ("ac", "acsys")}
         sys.modules["ac"], sys.modules["acsys"] = ac, types.SimpleNamespace(CS=cs)
         try:
-            app = _load(APP_DIR / "AiRaceEngineer.py", "airaceengineer_app_test")
+            app = load_app_module(APP_DIR / "AiRaceEngineer.py", "airaceengineer_app_test")
             size = ctypes.sizeof(AcAppBlock)
             mappings: list[mmap.mmap] = []
 
@@ -321,7 +321,7 @@ class EndToEndTests(unittest.TestCase):
     def test_app_replay_feeds_leaderboard_gaps_and_validity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             rec = Path(tmp) / "ac_app.rec"
-            _write_app_race(rec)
+            write_app_race(rec)
             conn = connect_db(Path(tmp) / "t.db")
             apply_migrations(conn)
             try:

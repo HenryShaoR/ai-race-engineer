@@ -19,16 +19,16 @@ from racing.sampler.games.rf2.rf2 import RF2_SPEC
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
 from tests.support.rf2 import (
-    _lmu_events,
-    _penalty_event,
-    _rf2_events,
-    _sample,
-    _write_lmu_timed_race,
     car,
+    energy_sample,
     info,
+    lmu_events,
+    penalty_event,
     rf2_blocks,
+    rf2_events,
     rf2_snapshot,
     tel,
+    write_lmu_timed_race,
 )
 
 # ------------------------------------------------------------------------------ penalties
@@ -36,7 +36,7 @@ from tests.support.rf2 import (
 
 def test_rf2_stop_go_issued_at_pit_exit_and_served_when_stopped() -> None:
     """rF2 probe: count 0 -> 1 at the pit exit, 1 -> 0 the moment the car stopped in its box."""
-    events = _rf2_events([
+    events = rf2_events([
         dict(mPitState=4, mNumPenalties=0),
         dict(mPitState=0, mNumPenalties=1),
         dict(mPitState=2, mNumPenalties=1),
@@ -51,7 +51,7 @@ def test_rf2_stop_go_issued_at_pit_exit_and_served_when_stopped() -> None:
 
 def test_lmu_time_penalty_served_during_the_stop() -> None:
     """LMU probe: a 10 s time penalty (count 0 -> 1 after the line) cleared while stopped (4)."""
-    events = _lmu_events([
+    events = lmu_events([
         (dict(mPitState=0, mNumPenalties=0), {}),
         (dict(mPitState=0, mNumPenalties=1), {}),
         (dict(mPitState=2, mNumPenalties=1), {}),
@@ -73,7 +73,7 @@ def test_served_while_stopped_prompt_does_not_name_the_type() -> None:
 
 def test_lmu_drive_through_served_at_pit_exit() -> None:
     """LMU probe: a drive-through stays in state 2 and clears as the car leaves the pit lane."""
-    events = _lmu_events([
+    events = lmu_events([
         (dict(mPitState=0, mNumPenalties=1), {}),
         (dict(mPitState=2, mNumPenalties=1), {}),
         (dict(mPitState=0, mNumPenalties=0), {}),
@@ -82,7 +82,7 @@ def test_lmu_drive_through_served_at_pit_exit() -> None:
 
 
 def test_lmu_track_limit_points_warn_on_every_step() -> None:
-    events = _lmu_events([
+    events = lmu_events([
         ({}, dict(mTrackLimitsSteps=0)),
         ({}, dict(mTrackLimitsSteps=1)),  # 0.25 points: the first cut kept
         ({}, dict(mTrackLimitsSteps=1)),  # cuts given back: no change
@@ -134,14 +134,14 @@ def testtimed_laps_remaining(time_left: float, lap_s: float, fraction: float, ex
 
 def test_energy_per_lap_skips_refills_pit_laps_and_the_current_lap() -> None:
     boundary = [
-        _sample(1, 1, 100.0), _sample(2, 1, 98.0),  # standing start: ignored when other laps exist
-        _sample(3, 2, 98.0), _sample(4, 2, 96.5),  # 1.5
-        _sample(5, 3, 96.5, in_pits=True), _sample(6, 3, 100.0),  # pit lap with refill
-        _sample(7, 4, 100.0), _sample(8, 4, 98.6),  # 1.4
-        _sample(9, 5, 98.6), _sample(10, 5, 98.0),  # in progress
+        energy_sample(1, 1, 100.0), energy_sample(2, 1, 98.0),  # standing start: ignored when other laps exist
+        energy_sample(3, 2, 98.0), energy_sample(4, 2, 96.5),  # 1.5
+        energy_sample(5, 3, 96.5, in_pits=True), energy_sample(6, 3, 100.0),  # pit lap with refill
+        energy_sample(7, 4, 100.0), energy_sample(8, 4, 98.6),  # 1.4
+        energy_sample(9, 5, 98.6), energy_sample(10, 5, 98.0),  # in progress
     ]
     assert derive_energy_per_lap(boundary) == (1.45, 2)
-    assert derive_energy_per_lap([_sample(1, 1, 100.0)]) == (None, 0)
+    assert derive_energy_per_lap([energy_sample(1, 1, 100.0)]) == (None, 0)
 
 
 # ------------------------------------------------------------------------------ end to end (LMU)
@@ -151,7 +151,7 @@ def test_energy_per_lap_skips_refills_pit_laps_and_the_current_lap() -> None:
 
 def test_lmu_timed_race_energy_penalties_through_sampler_and_tools(tmp_path: Path) -> None:
     rec = tmp_path / "lmu.rec"
-    _write_lmu_timed_race(rec)
+    write_lmu_timed_race(rec)
     conn = connect_db(tmp_path / "t.db")
     apply_migrations(conn)
     try:
@@ -181,10 +181,10 @@ def test_lmu_timed_race_energy_penalties_through_sampler_and_tools(tmp_path: Pat
 
 
 def test_fuel_status_has_no_energy_section_for_rf2(tmp_path: Path) -> None:
-    from tests.support.rf2 import _write_rf2_race
+    from tests.support.rf2 import write_rf2_race
 
     rec = tmp_path / "rf2.rec"
-    _write_rf2_race(rec)
+    write_rf2_race(rec)
     conn = connect_db(tmp_path / "t.db")
     apply_migrations(conn)
     try:
@@ -208,12 +208,12 @@ def test_track_limits_warning_is_an_optional_gentle_reminder() -> None:
         is_silent_optional_turn,
     )
 
-    lmu = _penalty_event(penalty="track_limits_warning", infringement="track_limits", category="warning",
+    lmu = penalty_event(penalty="track_limits_warning", infringement="track_limits", category="warning",
                          summary="Track limits: 0.25 penalty points; a penalty follows at 5 points",
                          track_limits_points=0.25)
-    ams2 = _penalty_event(penalty="warning", infringement="track_limits_or_driving_standards",
+    ams2 = penalty_event(penalty="warning", infringement="track_limits_or_driving_standards",
                           category="warning", summary="Black-and-white flag: warning")
-    drive_through = _penalty_event(penalty="drive_through", infringement="unknown", category="penalty",
+    drive_through = penalty_event(penalty="drive_through", infringement="unknown", category="penalty",
                                    summary="Drive-through penalty")
     for ev in (lmu, ams2):
         assert event_turn_tag(ev) == "[event:track_limits_warning]"

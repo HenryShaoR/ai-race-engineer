@@ -101,11 +101,11 @@ def ac_physics(
     return bytes(p)
 
 
-def _counter_block(counter: int, size: int = 16) -> bytes:
+def counter_block(counter: int, size: int = 16) -> bytes:
     return struct.pack("<i", counter) + bytes(size - 4)
 
 
-def _write_ac_session(path: Path) -> None:
+def write_ac_session(path: Path) -> None:
     """Two laps at Indianapolis with a pit-lane pass on lap 1, sampled every 0.5 s."""
     with RecordingWriter(path, game_id="ac", transport="shm") as w:
         seq = 0
@@ -139,7 +139,7 @@ def _write_ac_session(path: Path) -> None:
             )
 
 
-def _write_ac_race(path: Path) -> None:
+def write_ac_race(path: Path) -> None:
     """2-lap race, 20 cars: iLastTime updates a frame before completedLaps, the chequered flag
     arrives with the final lap change, then AC teleports the car to the pit box."""
     with RecordingWriter(path, game_id="ac", transport="shm") as w:

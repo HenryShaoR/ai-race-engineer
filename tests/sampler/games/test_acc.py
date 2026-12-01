@@ -30,11 +30,11 @@ from racing.sampler.registry import default_registry
 from racing.sampler.rules.flags import FlagRule
 from racing.sampler.sampler import Sampler
 from tests.support.acc import (
-    _write_acc_race,
     acc_graphics,
     acc_physics,
     acc_static,
     decode_acc,
+    write_acc_race,
 )
 from tests.support.structs import set_wstr
 
@@ -281,7 +281,7 @@ class AccEndToEndTests(unittest.TestCase):
         self.assertEqual(default_registry().get("acc").transport, "shm")
         with tempfile.TemporaryDirectory() as tmp:
             rec = Path(tmp) / "acc.rec"
-            _write_acc_race(rec)
+            write_acc_race(rec)
             conn = connect_db(Path(tmp) / "t.db")
             apply_migrations(conn)
             try:

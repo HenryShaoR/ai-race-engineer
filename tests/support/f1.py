@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from racing.sampler.buffers.replay import RecordingWriter
+from racing.common.db import apply_migrations, connect_db
+from racing.sampler.buffers.replay import RecordingWriter, ReplayBuffer
+from racing.sampler.registry import default_registry
+from racing.sampler.sampler import Sampler
 from tests.support.f1_packets import F1_25_PACKETS
 
 
-def _build_f1_replay_fixture(rec_path: Path) -> float:
+def build_f1_replay_fixture(rec_path: Path) -> float:
     """Write a multi-lap F1 25 .rec fixture with fuel burn, pit refuel, tyre wear, flags, and CHQF."""
     seq = 0
 
@@ -159,3 +162,15 @@ def _build_f1_replay_fixture(rec_path: Path) -> float:
         emit_tick(writer, 10.0, lap=4, last_lap_ms=88000, fuel_kg=8.0, fuel_rem_laps=-2.55, in_pits=False, fl_wear=19.0, tyre_age=4)
 
     return 10.0
+
+
+def replay_f1_into(db_path: Path, rec_path: Path) -> None:
+    """Replay an F1 recording into ``db_path`` the way the sampler process would."""
+    conn = connect_db(db_path)
+    apply_migrations(conn)
+    buf = ReplayBuffer(rec_path, speed=0.0)
+    sampler = Sampler(buffer=buf, decoder=default_registry().get("f1").decoder(), conn=conn,
+                      clock=lambda: buf.last_timestamp_s)
+    sampler.run_replay()
+    sampler.close()
+    conn.close()

@@ -55,7 +55,7 @@ def decode(data: bytes, decoder: Any = None, ts: float = 1.0, seq: int = 1) -> A
     return decoder.decode(RawSnapshot(timestamp_s=ts, slots={"data": RawSlot("data", data, ts, seq)}))
 
 
-def _events(frames: list[dict]) -> list:
+def ams2_native_events(frames: list[dict]) -> list:
     decoder = AMS2_SPEC.build_decoder()
     out = []
     for i, kw in enumerate(frames):
@@ -63,7 +63,7 @@ def _events(frames: list[dict]) -> list:
     return out
 
 
-def _write_race(path: Path, timed: bool = False) -> None:
+def write_ams2_race(path: Path, timed: bool = False) -> None:
     """3-lap race, 2 cars, 100 s laps; a drive-through issued on lap 1 and served on lap 2.
     ``timed``: a 10-minute race plus one lap instead (times in seconds, as seen live)."""
     session = dict(mSessionDuration=600.0, mSessionAdditionalLaps=1, mLapsInEvent=0) if timed else dict(mLapsInEvent=3)

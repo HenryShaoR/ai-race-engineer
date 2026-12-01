@@ -41,8 +41,6 @@ from tests.support.acc_broadcast import (
     Clock,
     FakeSocket,
     StaticBuffer,
-    _udp,
-    _write_composite_race,
     car_update,
     decode_acc_broadcast,
     entry_car,
@@ -50,6 +48,8 @@ from tests.support.acc_broadcast import (
     graphics_with_player,
     realtime,
     track,
+    udp_car_slots,
+    write_composite_race,
 )
 
 # ---------------------------------------------------------------------------- builders
@@ -432,7 +432,7 @@ class DecoderTests(unittest.TestCase):
         f = dec(
             0.5,
             graphics=graphics_with_player(packet_id=2, completed_laps=2, position=2),
-            **_udp(**{
+            **udp_car_slots(**{
                 str(PLAYER): car_update(PLAYER, position=2, laps=2, spline=0.5, best=91000, last=92000),
                 str(RIVAL): car_update(RIVAL, position=1, laps=2, spline=0.52, best=90500,
                                        location=bc.CarLocation.PITLANE),
@@ -457,10 +457,10 @@ class DecoderTests(unittest.TestCase):
         dec = decode_acc_broadcast()
         dec(0.0, static=acc_static(), graphics=graphics_with_player(packet_id=1), udp__realtime=realtime(),
             udp__entry_list=entry_list(PLAYER, RIVAL),
-            **_udp(**{str(RIVAL): car_update(RIVAL, position=1, laps=0, spline=0.1),
+            **udp_car_slots(**{str(RIVAL): car_update(RIVAL, position=1, laps=0, spline=0.1),
                       str(BACKMARKER): car_update(BACKMARKER, position=3, laps=0, spline=0.1)}))
         f = dec(10.0, graphics=graphics_with_player(packet_id=2),
-                **_udp(**{str(PLAYER): car_update(PLAYER, position=2, laps=0, spline=0.2)}))
+                **udp_car_slots(**{str(PLAYER): car_update(PLAYER, position=2, laps=0, spline=0.2)}))
         # BACKMARKER is not in the entry list, RIVAL has not updated for 10 s
         self.assertEqual([e.car_index for e in f.standings.entries], [PLAYER])
 
@@ -468,20 +468,20 @@ class DecoderTests(unittest.TestCase):
         dec = decode_acc_broadcast()
         f = dec(0.0, static=acc_static(), graphics=graphics_with_player(99, packet_id=1),
                 udp__realtime=realtime(focused=RIVAL),
-                **_udp(**{str(RIVAL): car_update(RIVAL, position=1, laps=0, spline=0.1)}))
+                **udp_car_slots(**{str(RIVAL): car_update(RIVAL, position=1, laps=0, spline=0.1)}))
         self.assertEqual(f.standings.player_car_index, RIVAL)
 
     def test_lap_validity_follows_shm_lap(self) -> None:
         dec = decode_acc_broadcast()
         base = dict(static=acc_static(), physics=acc_physics(packet_id=1), udp__realtime=realtime())
         f = dec(0.0, graphics=graphics_with_player(packet_id=1, completed_laps=0), **base,
-                **_udp(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.3)}))
+                **udp_car_slots(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.3)}))
         self.assertFalse(f.own_car.current_lap_invalid)
         f = dec(0.5, graphics=graphics_with_player(packet_id=2, completed_laps=0),
-                **_udp(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.6, current_invalid=True)}))
+                **udp_car_slots(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.6, current_invalid=True)}))
         self.assertTrue(f.own_car.current_lap_invalid)
         # UDP crosses the line first; shared memory is still on lap 1 -> still invalid
-        f = dec(1.0, **_udp(**{str(PLAYER): car_update(PLAYER, position=1, laps=1, spline=0.01,
+        f = dec(1.0, **udp_car_slots(**{str(PLAYER): car_update(PLAYER, position=1, laps=1, spline=0.01,
                                                         last=90000, last_invalid=True)}))
         self.assertEqual(f.own_car.current_lap, 1)
         self.assertTrue(f.own_car.current_lap_invalid)
@@ -495,11 +495,11 @@ class DecoderTests(unittest.TestCase):
         dec = decode_acc_broadcast()
         base = dict(static=acc_static(), physics=acc_physics(packet_id=1), udp__realtime=realtime(session_index=0))
         f = dec(0.0, graphics=graphics_with_player(packet_id=1, distance=2000.0), **base,
-                **_udp(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.6, current_invalid=True)}))
+                **udp_car_slots(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.6, current_invalid=True)}))
         self.assertTrue(f.own_car.current_lap_invalid)
         first_uid = f.session.session_uid
         f = dec(1.0, graphics=graphics_with_player(packet_id=2, distance=10.0), udp__realtime=realtime(session_index=0),
-                **_udp(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.01)}))
+                **udp_car_slots(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.01)}))
         self.assertNotEqual(f.session.session_uid, first_uid)
         self.assertFalse(f.own_car.current_lap_invalid)
 
@@ -507,7 +507,7 @@ class DecoderTests(unittest.TestCase):
         dec = decode_acc_broadcast()
         f = dec(0.0, static=acc_static(), graphics=graphics_with_player(packet_id=1, session=1),
                 udp__realtime=realtime(session_type=4),
-                **_udp(**{str(RIVAL): car_update(RIVAL, position=1, laps=3, spline=0.1, best=90000),
+                **udp_car_slots(**{str(RIVAL): car_update(RIVAL, position=1, laps=3, spline=0.1, best=90000),
                           str(PLAYER): car_update(PLAYER, position=2, laps=2, spline=0.7, best=90750)}))
         self.assertEqual(f.standings.entries[1].gap_to_leader_s, 0.75)
         self.assertEqual(f.standings.entries[1].gap_to_car_ahead_s, 0.75)
@@ -548,7 +548,7 @@ class DecoderTests(unittest.TestCase):
         dec = decode_acc_broadcast()
         f = dec(0.0, static=acc_static(), graphics=graphics_with_player(packet_id=1, status=0),
                 udp__realtime=realtime(),
-                **_udp(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.1)}))
+                **udp_car_slots(**{str(PLAYER): car_update(PLAYER, position=1, laps=0, spline=0.1)}))
         self.assertEqual(len(f.standings.entries), 1)
 
 
@@ -561,7 +561,7 @@ class EndToEndTests(unittest.TestCase):
     def test_composite_replay_feeds_leaderboard_gaps_and_validity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             rec = Path(tmp) / "acc_bc.rec"
-            _write_composite_race(rec)
+            write_composite_race(rec)
             self.assertEqual(RecordingReader(rec).read_header().transport, "composite")
             conn = connect_db(Path(tmp) / "t.db")
             apply_migrations(conn)

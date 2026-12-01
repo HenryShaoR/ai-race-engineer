@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from aiohttp.test_utils import TestClient
 
-from tests.gui.test_routes import _run
+from tests.support.gui import run_gui
 
 
 def test_read_only_tools_run_and_the_rest_are_refused(settings) -> None:
@@ -20,4 +20,4 @@ def test_read_only_tools_run_and_the_rest_are_refused(settings) -> None:
         unknown = await (await client.get("/api/live/tool/get_nothing")).json()
         assert unknown["available"] is False and "Unknown tool" in unknown["reason"]
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
