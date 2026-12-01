@@ -6,6 +6,7 @@ import argparse
 import logging
 import sqlite3
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -63,74 +64,101 @@ def _run_replay(sampler: Sampler, period_s: float) -> int | None:
         return None
 
 
-def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915
+@dataclass(frozen=True)
+class _Run:
+    """What one sampler run was asked to do."""
+
+    args: argparse.Namespace
+    cfg: AppConfig
+    registry: GameRegistry
+    db_path: Path
+    period_s: float
+
+
+def main(argv: list[str] | None = None) -> int:
     install_graceful_shutdown()
     start_s = time.monotonic()
     args = _build_parser().parse_args(argv)
     cfg = load_app_config()
     configure_logging(cfg.log_level, process_name="sampler")
-
-    game_id = cfg.sampler.game_id
-    db_path = args.db if args.db is not None else cfg.db.path
-    period = 1.0 / cfg.sampler.tick_hz if cfg.sampler.tick_hz > 0 else 0.05
-
-    registry = default_registry()
-    composite = False
+    run = _Run(
+        args=args,
+        cfg=cfg,
+        registry=default_registry(),
+        db_path=args.db if args.db is not None else cfg.db.path,
+        period_s=1.0 / cfg.sampler.tick_hz if cfg.sampler.tick_hz > 0 else 0.05,
+    )
+    game_id, composite = _resolve_game(run)
+    conn = connect_db(run.db_path, busy_timeout_ms=cfg.db.busy_timeout_ms)
+    apply_migrations(conn)
     if args.replay is not None:
-        header = RecordingReader(args.replay).read_header()
-        recorded_game = header.game_id
+        return _main_replay(run, conn, game_id, composite)
+    return _main_live(run, conn, game_id, start_s)
+
+
+def _resolve_game(run: _Run) -> tuple[str, bool]:
+    """The game to decode, and whether a replay was recorded from a composite transport.
+
+    A replay uses the game it was recorded with; an unknown game fails before the database is touched.
+    """
+    game_id = run.cfg.sampler.game_id
+    composite = False
+    if run.args.replay is not None:
+        header = RecordingReader(run.args.replay).read_header()
         composite = header.transport == "composite"
-        if recorded_game != game_id and recorded_game in registry.list_games():
+        if header.game_id != game_id and header.game_id in run.registry.list_games():
             logger.info(
                 "Replay was recorded with game_id=%s; using it instead of config game_id=%s",
-                recorded_game,
+                header.game_id,
                 game_id,
             )
-            game_id = recorded_game
-    if game_id != AUTO_GAME_ID or args.replay is not None:
-        registry.get(game_id)  # an unknown game fails before the database is touched
+            game_id = header.game_id
+    if game_id != AUTO_GAME_ID or run.args.replay is not None:
+        run.registry.get(game_id)
+    return game_id, composite
 
-    conn = connect_db(db_path, busy_timeout_ms=cfg.db.busy_timeout_ms)
-    apply_migrations(conn)
 
-    if args.replay is not None:
-        wall_clock = not args.recorded_time and (args.wall_clock if args.wall_clock is not None else args.speed > 0)
-        logger.info(
-            "Starting sampler replay (game_id=%s, db=%s, replay=%s, speed=%.2f, wall_clock=%s, log_level=%s)",
-            game_id,
-            db_path,
-            args.replay,
-            args.speed,
-            wall_clock,
-            cfg.log_level,
-        )
-        buf = ReplayBuffer(args.replay, speed=args.speed, wall_clock=wall_clock, recorded_time=args.recorded_time)
-        sampler = Sampler(
-            buffer=buf,
-            decoder=registry.get(game_id).decoder(composite=composite),
-            conn=conn,
-            clock=lambda: buf.last_timestamp_s,
-            resume_sessions=not args.new_sessions,
-        )
-        try:
-            ticks = _run_replay(sampler, period)
-            if ticks is None:
-                logger.info("Sampler replay interrupted; shutting down cleanly.")
-            else:
-                logger.info("Replayed %d ticks into %s (session_id=%s)", ticks, db_path, sampler.session_id)
-        finally:
-            sampler.close()
-            conn.close()
-        return 0
+def _main_replay(run: _Run, conn: sqlite3.Connection, game_id: str, composite: bool) -> int:
+    args = run.args
+    wall_clock = not args.recorded_time and (args.wall_clock if args.wall_clock is not None else args.speed > 0)
+    logger.info(
+        "Starting sampler replay (game_id=%s, db=%s, replay=%s, speed=%.2f, wall_clock=%s, log_level=%s)",
+        game_id,
+        run.db_path,
+        args.replay,
+        args.speed,
+        wall_clock,
+        run.cfg.log_level,
+    )
+    buf = ReplayBuffer(args.replay, speed=args.speed, wall_clock=wall_clock, recorded_time=args.recorded_time)
+    sampler = Sampler(
+        buffer=buf,
+        decoder=run.registry.get(game_id).decoder(composite=composite),
+        conn=conn,
+        clock=lambda: buf.last_timestamp_s,
+        resume_sessions=not args.new_sessions,
+    )
+    try:
+        ticks = _run_replay(sampler, run.period_s)
+        if ticks is None:
+            logger.info("Sampler replay interrupted; shutting down cleanly.")
+        else:
+            logger.info("Replayed %d ticks into %s (session_id=%s)", ticks, run.db_path, sampler.session_id)
+    finally:
+        sampler.close()
+        conn.close()
+    return 0
 
-    deadline = start_s + args.duration if args.duration > 0 else None
+
+def _main_live(run: _Run, conn: sqlite3.Connection, game_id: str, start_s: float) -> int:
+    deadline = start_s + run.args.duration if run.args.duration > 0 else None
     try:
         if game_id == AUTO_GAME_ID:
-            _run_auto(registry, cfg, conn, db_path, period, deadline)
+            _run_auto(run.registry, run.cfg, conn, run.db_path, run.period_s, deadline)
         else:
-            spec = registry.get(game_id)
-            _log_live_start(spec, cfg, db_path, args.duration)
-            _run_live(spec, cfg, conn, period, deadline)
+            spec = run.registry.get(game_id)
+            _log_live_start(spec, run.cfg, run.db_path, run.args.duration)
+            _run_live(spec, run.cfg, conn, run.period_s, deadline)
     except KeyboardInterrupt:
         logger.info("Sampler interrupted; shutting down cleanly.")
     finally:
