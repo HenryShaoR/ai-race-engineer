@@ -154,11 +154,11 @@ def _main_live(run: _Run, conn: sqlite3.Connection, game_id: str, start_s: float
     deadline = start_s + run.args.duration if run.args.duration > 0 else None
     try:
         if game_id == AUTO_GAME_ID:
-            _run_auto(run.registry, run.cfg, conn, run.db_path, run.period_s, deadline)
+            run_auto(run.registry, run.cfg, conn, run.db_path, run.period_s, deadline)
         else:
             spec = run.registry.get(game_id)
             _log_live_start(spec, run.cfg, run.db_path, run.args.duration)
-            _run_live(spec, run.cfg, conn, run.period_s, deadline)
+            run_live(spec, run.cfg, conn, run.period_s, deadline)
     except KeyboardInterrupt:
         logger.info("Sampler interrupted; shutting down cleanly.")
     finally:
@@ -178,7 +178,7 @@ def _log_live_start(spec: GameSpec, cfg: AppConfig, db_path: Path, duration_s: f
     )
 
 
-def _run_live(
+def run_live(
     spec: GameSpec,
     cfg: AppConfig,
     conn: sqlite3.Connection,
@@ -212,15 +212,20 @@ def _run_live(
         logger.info("Sampler finished (%d ticks, session_id=%s)", ticks, sampler.session_id)
 
 
-def _run_auto(
+def run_auto(
     registry: GameRegistry,
     cfg: AppConfig,
     conn: sqlite3.Connection,
     db_path: Path,
     period: float,
     deadline: float | None,
+    *,
+    sample: Callable[..., None] = run_live,
 ) -> None:
-    """``game_id: auto``: sample whichever game runs; detect again only once it has exited."""
+    """``game_id: auto``: sample whichever game runs; detect again only once it has exited.
+
+    ``sample`` runs one game's live sampler (``run_live``) until it exits.
+    """
     detector = GameDetector(registry.specs())
     logger.info("Waiting for a supported game to start (game_id=auto)...")
     while deadline is None or time.monotonic() < deadline:
@@ -231,7 +236,7 @@ def _run_auto(
         pid, spec = found
         logger.info("Detected %s (pid %d)", spec.game_id, pid)
         _log_live_start(spec, cfg, db_path, 0.0)
-        _run_live(spec, cfg, conn, period, deadline, lambda: detector.running(pid, spec))
+        sample(spec, cfg, conn, period, deadline, lambda: detector.running(pid, spec))
         logger.info("%s has exited; waiting for a supported game to start...", spec.game_id)
 
 if __name__ == "__main__":

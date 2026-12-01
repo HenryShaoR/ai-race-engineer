@@ -294,8 +294,7 @@ class ClientTests(unittest.TestCase):
             import time as _t
 
             _t.sleep(0.4)
-            self.assertIsNotNone(buf._thread)
-            self.assertTrue(buf._thread.is_alive())
+            self.assertTrue(buf.is_running)
         finally:
             buf.close()
 

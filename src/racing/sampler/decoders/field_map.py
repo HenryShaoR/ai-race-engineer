@@ -137,6 +137,11 @@ class FieldMapDecoder(GameDecoder):
         self._last_session_uid: str | None = None
 
     @property
+    def overrides(self) -> tuple[FrameOverride[Any], ...]:
+        """The overrides that fill fields the field map cannot."""
+        return tuple(self._overrides)
+
+    @property
     def last_seq(self) -> dict[str, int]:
         """Return the last decoded sequence number per slot channel."""
         return dict(self._last_seq)

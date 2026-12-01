@@ -115,10 +115,16 @@ class AppSourceTests(unittest.TestCase):
         try:
             app = _load(APP_DIR / "AiRaceEngineer.py", "airaceengineer_app_test")
             size = ctypes.sizeof(AcAppBlock)
-            app.mmap = types.SimpleNamespace(mmap=lambda _f, n, _tag: mmap.mmap(-1, n))  # no named mapping
+            mappings: list[mmap.mmap] = []
+
+            def _anonymous_mapping(_fileno: int, size: int, _tag: str) -> mmap.mmap:
+                mappings.append(mmap.mmap(-1, size))  # no named mapping: keep it to read back
+                return mappings[-1]
+
+            app.mmap = types.SimpleNamespace(mmap=_anonymous_mapping)
             app.acMain("1.16")
             app.acUpdate(0.01)  # below the write interval
-            mm = app._state["mm"]
+            (mm,) = mappings
             self.assertEqual(struct.unpack_from("<i", mm, 4)[0], 0)
             app.acUpdate(0.06)
             raw = bytes(mm[:size])

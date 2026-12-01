@@ -256,7 +256,7 @@ class F1Packets:
     def player(self, raw: RawSnapshot, channel: str) -> Any | None:
         """The player's car entry of a per-car packet."""
         parsed = self.get(raw, channel)
-        return self.spec._player_car(parsed) if parsed is not None else None
+        return self.spec.player_car(parsed) if parsed is not None else None
 
 
 SESSION = "f1.session"
@@ -455,7 +455,8 @@ class F125Spec(GameSpec):
                         (sector(1), sector(2), sector(3)))
 
     @staticmethod
-    def _player_car(parsed: dict[str, Any]) -> Any | None:
+    def player_car(parsed: dict[str, Any]) -> Any | None:
+        """The player's car record in a parsed per-car packet, or None for an out-of-range index."""
         idx = parsed["header"].player_car_index
         cars = parsed["cars"]
         if 0 <= idx < len(cars):
@@ -539,7 +540,7 @@ class F125Spec(GameSpec):
 
         def player(channel: str, read: Callable[[Any], Any]) -> Callable[[bytes, Mapping[str, Any]], Any]:
             def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                car = self._player_car(_cached_parse(channel, payload, cache))
+                car = self.player_car(_cached_parse(channel, payload, cache))
                 return read(car) if car is not None else None
 
             return extract

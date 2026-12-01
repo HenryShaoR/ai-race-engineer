@@ -34,7 +34,7 @@ def test_native_capabilities_are_the_field_map_plus_the_overrides(game_id: str) 
         if not isinstance(decoder, FieldMapDecoder):
             continue  # F1 auto-detect delegates to the F1 25/26 decoders
         native = {f for f, p in decoder.capabilities().items() if p == Provenance.NATIVE}
-        provided = set(decoder.field_map) | {f for o in decoder._overrides for f in o.provides}
+        provided = set(decoder.field_map) | {f for o in decoder.overrides for f in o.provides}
         assert native == provided
         assert provided <= set(CANONICAL_FIELDS), provided - set(CANONICAL_FIELDS)
 
