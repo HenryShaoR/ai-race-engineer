@@ -483,6 +483,15 @@ class TurnScheduler:
             )
         )
 
+    def _callout_turn(self, item: CalloutTurn, played: bytearray, *, cancelled: bool) -> Turn:
+        return Turn(
+            text_in=f"[callout:{item.event.type}]",
+            source=TurnSource.CALLOUT,
+            text_out=self._callouts.describe_event(item.event),
+            audio_out=bytes(played) or None,
+            cancelled=cancelled,
+        )
+
     async def _run_fixed_callout(
         self,
         item: CalloutTurn,
@@ -496,13 +505,7 @@ class TurnScheduler:
         for offset in range(0, len(pcm), chunk_bytes):
             if token.is_cancelled:
                 self._audio_io.flush_output()
-                return Turn(
-                    text_in=f"[callout:{item.event.type}]",
-                    source=TurnSource.CALLOUT,
-                    text_out=self._callouts.describe_event(item.event),
-                    audio_out=bytes(played) or None,
-                    cancelled=True,
-                )
+                return self._callout_turn(item, played, cancelled=True)
             piece = pcm[offset : offset + chunk_bytes]
             self._audio_io.play(
                 AudioFrame(
@@ -520,23 +523,11 @@ class TurnScheduler:
                     pass
                 if token.is_cancelled:
                     self._audio_io.flush_output()
-                    return Turn(
-                        text_in=f"[callout:{item.event.type}]",
-                    source=TurnSource.CALLOUT,
-                        text_out=self._callouts.describe_event(item.event),
-                        audio_out=bytes(played) or None,
-                        cancelled=True,
-                    )
+                    return self._callout_turn(item, played, cancelled=True)
             else:
                 await asyncio.sleep(0)
 
-        return Turn(
-            text_in=f"[callout:{item.event.type}]",
-                    source=TurnSource.CALLOUT,
-            text_out=self._callouts.describe_event(item.event),
-            audio_out=bytes(played) or None,
-            cancelled=token.is_cancelled,
-        )
+        return self._callout_turn(item, played, cancelled=token.is_cancelled)
 
     async def _execute_item(
         self,
@@ -553,93 +544,97 @@ class TurnScheduler:
             return _about(await self._backend.event_turn(item.event, respond=True), item.event)
         raise TypeError(f"Unknown scheduled item {type(item).__name__}")
 
-    async def _worker_loop(self) -> None:  # noqa: C901, PLR0915
-        assert self._wakeup is not None
+    async def _worker_loop(self) -> None:
         while not self._stopped:
-            item = self._next_ready_index()
+            item = await self._wait_for_next_item()
             if item is None:
-                self._wakeup.clear()
-                if self._stopped:
-                    break
-                # Re-check after clearing event to avoid missed wakeups
-                item = self._next_ready_index()
-                if item is None:
-                    await self._wakeup.wait()
-                    continue
-
-            if item.kind == TurnKind.FIXED_CALLOUT and item.event is not None:
-                logger.info(
-                    "Speaking fixed callout [%s] (critical=%s)",
-                    item.event.type,
-                    item.critical,
-                )
-            elif item.kind == TurnKind.PROACTIVE_LLM and item.event is not None:
-                logger.info(
-                    "Starting proactive LLM turn for [%s] (critical=%s)",
-                    item.event.type,
-                    item.critical,
-                )
-            else:
-                logger.debug("Executing scheduled turn (kind=%s, seq=%d)", item.kind.value, item.seq)
-
-            token = CancellationToken()
-            self._active_item = item
-            self._active_token = token
-            self._requeue_active = False
-            task = asyncio.create_task(self._execute_item(item, token))
-            self._active_task = task
-
-            result: Turn | None = None
-            exc_caught: BaseException | None = None
-            try:
-                result = await task
-            except asyncio.CancelledError:
-                if self._stopped:
-                    self._resolve_future(item.future, None)
-                    raise
-                result = Turn(cancelled=True)
-            except Exception as exc:
-                exc_caught = exc
-                logger.exception("Scheduled turn %s raised an error", item.kind.value)
-            finally:
-                should_requeue = self._requeue_active
-                self._requeue_active = False
-                self._active_item = None
-                self._active_token = None
-                self._active_task = None
-
-            if should_requeue and item.kind == TurnKind.FIXED_CALLOUT:
-                if item.is_expired(self._clock()):
-                    self.dropped_expired_count += 1
-                    logger.info(
-                        "Interrupted callout [%s] expired; not requeuing",
-                        item.event.type if item.event is not None else None,
-                    )
-                    self._resolve_future(item.future, None)
-                else:
-                    self.requeued_callout_count += 1
-                    logger.info(
-                        "Requeued interrupted callout [%s] (requeue_count=%d)",
-                        item.event.type if item.event is not None else None,
-                        self.requeued_callout_count,
-                    )
-                    heapq.heappush(self._queue, item)
                 continue
-
-            if exc_caught is not None:
+            self._log_item_start(item)
+            result, exc, requeue = await self._run_active(item)
+            if requeue and item.kind == TurnKind.FIXED_CALLOUT:
+                self._requeue_or_expire_callout(item)
+            elif exc is not None:
                 if item.future is not None and not item.future.done():
-                    item.future.set_exception(exc_caught)
-                continue
+                    item.future.set_exception(exc)
+            else:
+                self._finish_item(item, result)
 
-            logger.debug(
-                "Scheduled turn finished (kind=%s, seq=%d, cancelled=%s)",
-                item.kind.value,
-                item.seq,
-                result.cancelled if result is not None else None,
-            )
-            if result is not None and self.on_turn_complete is not None:
-                self.on_turn_complete(result)
-            self._resolve_future(item.future, result)
+    async def _wait_for_next_item(self) -> ScheduledTurn | None:
+        """The next ready item, or None after waiting for a wakeup (or when stopped)."""
+        assert self._wakeup is not None
+        item = self._next_ready_index()
+        if item is not None:
+            return item
+        self._wakeup.clear()
+        if self._stopped:
+            return None
+        # Re-check after clearing the event so a wakeup between the two checks is not missed.
+        item = self._next_ready_index()
+        if item is None:
+            await self._wakeup.wait()
+        return item
+
+    @staticmethod
+    def _log_item_start(item: ScheduledTurn) -> None:
+        if item.kind == TurnKind.FIXED_CALLOUT and item.event is not None:
+            logger.info("Speaking fixed callout [%s] (critical=%s)", item.event.type, item.critical)
+        elif item.kind == TurnKind.PROACTIVE_LLM and item.event is not None:
+            logger.info("Starting proactive LLM turn for [%s] (critical=%s)", item.event.type, item.critical)
+        else:
+            logger.debug("Executing scheduled turn (kind=%s, seq=%d)", item.kind.value, item.seq)
+
+    async def _run_active(self, item: ScheduledTurn) -> tuple[Turn | None, Exception | None, bool]:
+        """Run ``item`` as the active, cancellable turn: (result, error, whether to requeue it)."""
+        token = CancellationToken()
+        self._active_item = item
+        self._active_token = token
+        self._requeue_active = False
+        task = asyncio.create_task(self._execute_item(item, token))
+        self._active_task = task
+        result: Turn | None = None
+        exc_caught: Exception | None = None
+        try:
+            result = await task
+        except asyncio.CancelledError:
+            if self._stopped:
+                self._resolve_future(item.future, None)
+                raise
+            result = Turn(cancelled=True)
+        except Exception as exc:
+            exc_caught = exc
+            logger.exception("Scheduled turn %s raised an error", item.kind.value)
+        finally:
+            should_requeue = self._requeue_active
+            self._requeue_active = False
+            self._active_item = None
+            self._active_token = None
+            self._active_task = None
+        return result, exc_caught, should_requeue
+
+    def _requeue_or_expire_callout(self, item: ScheduledTurn) -> None:
+        """An interrupted callout plays again later, unless it has expired meanwhile."""
+        event_type = item.event.type if item.event is not None else None
+        if item.is_expired(self._clock()):
+            self.dropped_expired_count += 1
+            logger.info("Interrupted callout [%s] expired; not requeuing", event_type)
+            self._resolve_future(item.future, None)
+            return
+        self.requeued_callout_count += 1
+        logger.info(
+            "Requeued interrupted callout [%s] (requeue_count=%d)", event_type, self.requeued_callout_count
+        )
+        heapq.heappush(self._queue, item)
+
+    def _finish_item(self, item: ScheduledTurn, result: Turn | None) -> None:
+        logger.debug(
+            "Scheduled turn finished (kind=%s, seq=%d, cancelled=%s)",
+            item.kind.value,
+            item.seq,
+            result.cancelled if result is not None else None,
+        )
+        if result is not None and self.on_turn_complete is not None:
+            self.on_turn_complete(result)
+        self._resolve_future(item.future, result)
 
     async def stop(self) -> None:
         """Stop the scheduler, cancel any active speech, and drop queued futures."""
