@@ -70,6 +70,8 @@ export interface TyreCorner {
   inner_temp_c: number | null;
   pressure_psi: number | null;
   brake_temp_c: number | null;
+  /** Each corner's compound, from games where one tyre can be changed on its own (AMS2, rF2, LMU). */
+  compound?: string | null;
 }
 
 export interface TyresDomain {

@@ -10,6 +10,7 @@ import { api, useApi } from "../lib/api";
 import { clock, DASH, dateTime, label, lapTime, num } from "../lib/format";
 import { useGameNames } from "../lib/games";
 import { lapSectors, liveSectors } from "../lib/sectors";
+import { mixedCompounds } from "../lib/tyres";
 import { useNow } from "../lib/useNow";
 import type { FlagType, Lap, PitEstimate, SessionSummary, TrackOutline, TyreCorner } from "../lib/types";
 import { useDash, useDashSource } from "../lib/dash";
@@ -188,12 +189,15 @@ function FuelCard() {
   );
 }
 
-function Corner({ name, corner }: { name: string; corner: TyreCorner | undefined }) {
+function Corner({ name, corner, compound }: { name: string; corner: TyreCorner | undefined; compound?: string | null }) {
   const wear = corner?.wear_pct;
   const tone = wear === null || wear === undefined ? "" : wear > 70 ? "bad" : wear > 40 ? "warn" : "good";
   return (
     <div className={`tyre ${tone}`}>
-      <span className="tyre-name">{name}</span>
+      <span className="tyre-head">
+        <span className="tyre-name">{name}</span>
+        {compound !== undefined ? <span className="tyre-compound">{compound ?? "?"}</span> : null}
+      </span>
       <span className="tyre-wear">{num(wear, 0, "%")}</span>
       <div className="bar" role="meter" aria-label={`${name} wear`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={wear ?? undefined}>
         <span style={{ width: `${Math.max(0, Math.min(100, wear ?? 0))}%` }} />
@@ -203,15 +207,19 @@ function Corner({ name, corner }: { name: string; corner: TyreCorner | undefined
   );
 }
 
-function TyresCard() {
+export function TyresCard() {
   const tyres = useDash((s) => s.domains.tyres);
+  // A mixed set names its compound on each corner; the card's corner only says it is mixed.
+  const mixed = mixedCompounds(tyres);
+  const compound = mixed ? "mixed" : tyres?.visual_compound ?? tyres?.compound ?? "";
+  const age = tyres?.age_laps ? `${tyres.age_laps} laps` : "";
   return (
-    <Card title="Tyres" className="area-tyres" extra={<span className="muted">{tyres?.visual_compound ?? tyres?.compound ?? ""} {tyres?.age_laps ? `· ${tyres.age_laps} laps` : ""}</span>}>
+    <Card title="Tyres" className="area-tyres" extra={<span className="muted">{[compound, age].filter(Boolean).join(" · ")}</span>}>
       <div className="tyre-grid">
-        <Corner name="FL" corner={tyres?.fl} />
-        <Corner name="FR" corner={tyres?.fr} />
-        <Corner name="RL" corner={tyres?.rl} />
-        <Corner name="RR" corner={tyres?.rr} />
+        <Corner name="FL" corner={tyres?.fl} compound={mixed?.fl} />
+        <Corner name="FR" corner={tyres?.fr} compound={mixed?.fr} />
+        <Corner name="RL" corner={tyres?.rl} compound={mixed?.rl} />
+        <Corner name="RR" corner={tyres?.rr} compound={mixed?.rr} />
       </div>
     </Card>
   );
