@@ -361,10 +361,14 @@ function TrackMapCard() {
 
 function StandingsCard() {
   const standings = useDash((s) => s.domains.standings);
+  const playback = useDashSource().mode === "playback";
   const entries = [...(standings?.entries ?? [])].sort((a, b) => a.position - b.position);
   return (
     <Card title="Standings" className="area-standings">
-      {entries.length === 0 ? <Empty>No standings from this game yet.</Empty> : (
+      {entries.length === 0 ? (
+        <Empty>{playback ? "This session was recorded without standings: older samplers did not keep them."
+          : "No standings from this game yet."}</Empty>
+      ) : (
         // The wrapper scrolls, not the card: the sticky header then sits at its top edge with
         // nothing scrolling past above it.
         <div className="table-wrap">

@@ -3,7 +3,7 @@
 
 import type { LiveState } from "../stores/live";
 import { MAX_EVENTS, MAX_TURNS } from "../stores/live";
-import type { ConversationTurn, DomainName, Domains, RaceEvent, SessionRow } from "./types";
+import type { ConversationTurn, DomainName, Domains, RaceEvent, SessionDomain, SessionRow } from "./types";
 
 export interface Frame {
   t: number;
@@ -32,11 +32,14 @@ function upTo<T extends { created_at: number }>(items: T[], t: number, max: numb
   return shown.length > max ? shown.slice(shown.length - max) : shown;
 }
 
-/** The dashboard's state at ``t``: the frame then, and the events and radio so far. */
-export function stateAt(session: SessionRow, frames: Frame[], events: RaceEvent[], turns: ConversationTurn[],
-                        t: number): Partial<LiveState> {
+/** The dashboard's state at ``t``: the frame then, and the events and radio so far.
+ *  Samples recorded before they kept the session domain fall back to the session's stored one
+ *  (track, its length, the laps: what the map and the banner need, and they do not change). */
+export function stateAt(session: SessionRow & { state?: SessionDomain | null }, frames: Frame[], events: RaceEvent[],
+                        turns: ConversationTurn[], t: number): Partial<LiveState> {
   const frame = frames[frameIndexAt(frames, t)];
-  const domains: Domains = frame ? frame.domains : {};
+  const recorded: Domains = frame ? frame.domains : {};
+  const domains: Domains = !frame || recorded.session || !session.state ? recorded : { ...recorded, session: session.state };
   const updatedAt: Partial<Record<DomainName, number>> = {};
   for (const name of Object.keys(domains) as DomainName[]) updatedAt[name] = frame.t;
   return {
