@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from racing.common.canonical import NativeCode, NativeEvent
+from racing.common.events.penalties import PenaltyCategory
 from racing.sampler.decoders.components.penalties import (
-    PenaltyCategory,
     PenaltyTracker,
     penalty_issued,
     penalty_served,

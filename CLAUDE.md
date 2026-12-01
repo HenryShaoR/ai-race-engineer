@@ -63,7 +63,7 @@ UPDATE_GOLDEN=1 python -m pytest tests/golden    # regenerate golden snapshots (
 - **Small units.** ruff limits functions to complexity 12 and 50 statements (devtools are exempt). Split long functions into named helpers, one per step or per section of a result. Don't add `# noqa: C901` / `PLR0915` to new code. The few existing ones mark functions that predate the limit: if you split one, remove its noqa.
 - **Typed data:**
   - frozen dataclasses for values;
-  - `StrEnum`s (`EventType`, `NativeCode`, `PenaltyCategory`, `Response`) instead of string literals;
+  - `StrEnum`s (`EventType`, `NativeCode`, `PenaltyCategory`, `PenaltyKind`, `Response`) instead of string literals;
   - named records instead of tuple indexes (see `games/f1/records.py`).
 - **Per-session state resets itself.** A rule's `reset()` runs on every new session and `on_rewind()` on an F1 flashback. A tracker baselines the first state of a session instead of announcing it.
 - **No backward compatibility.** There is one user, always on the latest version. Rename freely: config keys, module paths, DB columns, payload keys. Leave no aliases, shims, deprecated keys or re-exports. Update `config.example.yaml`, the README and the docs in the same change.

@@ -16,6 +16,8 @@ from racing.app.harness.records import EventRecord, ToolResult
 from racing.app.harness.services.base import TelemetryService
 from racing.app.harness.services.gap import GapService
 from racing.common.canonical import DomainName
+from racing.common.events.catalog import EventType
+from racing.common.events.penalties import PenaltyCategory, PenaltyKind
 from racing.common.games import rules_for
 
 STOP_GO_DEFAULT_S = 10.0
@@ -34,20 +36,20 @@ def pending_penalties(events: list[EventRecord]) -> Penalties:
 
     Time penalties count from the player's last pit exit (they are served at a stop).
     """
-    last_exit = max((e.created_at for e in events if e.type == "pit_exit"), default=None)
-    issued = [e for e in events if e.type == "penalty_issued" and e.payload.get("is_player", True) is not False
-              and e.payload.get("category") == "penalty"]
-    served = [str(e.payload.get("penalty")) for e in events if e.type == "penalty_served"]
+    last_exit = max((e.created_at for e in events if e.type == EventType.PIT_EXIT), default=None)
+    issued = [e for e in events if e.type == EventType.PENALTY_ISSUED and e.payload.get("is_player", True) is not False
+              and e.payload.get("category") == PenaltyCategory.PENALTY]
+    served = [str(e.payload.get("penalty")) for e in events if e.type == EventType.PENALTY_SERVED]
     kinds = [str(e.payload.get("penalty")) for e in issued]
     stop_gos = [float(e.payload.get("stop_go_seconds") or STOP_GO_DEFAULT_S)
-                for e in issued if e.payload.get("penalty") == "stop_go"]
+                for e in issued if e.payload.get("penalty") == PenaltyKind.STOP_GO]
     time_s = sum(float(e.payload.get("penalty_seconds") or 0.0) for e in issued
-                 if e.payload.get("penalty") == "time_penalty" and (last_exit is None or e.created_at > last_exit))
+                 if e.payload.get("penalty") == PenaltyKind.TIME_PENALTY and (last_exit is None or e.created_at > last_exit))
     return Penalties(
         time_penalty_s=time_s,
-        drive_throughs=max(0, kinds.count("drive_through") - served.count("drive_through")),
-        stop_go_s=tuple(stop_gos[served.count("stop_go"):]),
-        unknown_pending=max(0, kinds.count("pending_penalty") - served.count("served_while_stopped")),
+        drive_throughs=max(0, kinds.count(PenaltyKind.DRIVE_THROUGH) - served.count(PenaltyKind.DRIVE_THROUGH)),
+        stop_go_s=tuple(stop_gos[served.count(PenaltyKind.STOP_GO):]),
+        unknown_pending=max(0, kinds.count(PenaltyKind.PENDING_PENALTY) - served.count(PenaltyKind.SERVED_WHILE_STOPPED)),
     )
 
 

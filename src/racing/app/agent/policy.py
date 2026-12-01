@@ -13,6 +13,7 @@ from typing import Callable, Collection
 from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES
 from racing.app.harness import EventRecord
 from racing.common.events.catalog import EventType, Response, is_mandatory, types_with
+from racing.common.events.penalties import penalty_category
 from racing.common.laps import lap_completed_highlights
 
 logger = logging.getLogger("racing.app.agent.policy")
@@ -218,10 +219,8 @@ class EventPolicy:
         """Per-type cooldown and burst limit, except for events that must always be heard."""
         # A penalty that must be served or changes the result is never throttled (F1 can send a
         # warning and a time penalty 10 ms apart); warnings and lap invalidations still are.
-        binding_penalty = event.type == EventType.PENALTY_ISSUED and event.payload.get("category") in (
-            "penalty",
-            "disqualification",
-        )
+        category = penalty_category(event.payload.get("category"))
+        binding_penalty = event.type == EventType.PENALTY_ISSUED and category is not None and category.is_binding
         if is_mandatory(event.type) or event.critical or self._is_paired_clear(event.type) or binding_penalty:
             return None
         last = self._last_spoken_by_type.get(event.type)

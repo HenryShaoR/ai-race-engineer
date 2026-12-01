@@ -39,6 +39,7 @@ from racing.common.canonical import (
     StandingsState,
     combine_compounds,
 )
+from racing.common.events.penalties import PenaltyCategory, PenaltyKind
 from racing.common.units import (
     CORNERS,
     cstr,
@@ -50,7 +51,7 @@ from racing.common.units import (
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.buffers.shm_consistency import VersionBlock
-from racing.sampler.decoders.components.penalties import PenaltyCategory, PenaltyTracker, penalty_issued, penalty_served
+from racing.sampler.decoders.components.penalties import PenaltyTracker, penalty_issued, penalty_served
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
 from racing.sampler.decoders.overrides import FrameOverride
@@ -151,7 +152,7 @@ class Rf2PenaltyTracker(PenaltyTracker[_PenaltyState]):
         if curr.count > prev.count:
             out.append(penalty_issued(
                 ts,
-                penalty="pending_penalty",
+                penalty=PenaltyKind.PENDING_PENALTY,
                 infringement="unknown",
                 category=PenaltyCategory.PENALTY,
                 summary=(
@@ -165,7 +166,7 @@ class Rf2PenaltyTracker(PenaltyTracker[_PenaltyState]):
             # Cleared while stopped: a stop-and-go, or (LMU) a time penalty served during the
             # stop; the game does not say which. Cleared on the move: a drive-through.
             if curr.stopped or prev.stopped:
-                out.append(penalty_served(ts, drive_through=False, penalty="served_while_stopped",
+                out.append(penalty_served(ts, drive_through=False, penalty=PenaltyKind.SERVED_WHILE_STOPPED,
                                           pending_penalties=curr.count, inferred_from="pit_state"))
             else:
                 out.append(penalty_served(ts, drive_through=True, pending_penalties=curr.count,
@@ -178,7 +179,7 @@ class Rf2PenaltyTracker(PenaltyTracker[_PenaltyState]):
                 limit = f"; a penalty follows at {per_penalty:g} points" if per_penalty else ""
                 out.append(penalty_issued(
                     ts,
-                    penalty="track_limits_warning",
+                    penalty=PenaltyKind.TRACK_LIMITS_WARNING,
                     infringement="track_limits",
                     category=PenaltyCategory.WARNING,
                     summary=f"Track limits: {total:g} penalty points{limit}",

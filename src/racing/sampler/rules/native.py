@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from racing.common.canonical import CanonicalFrame, NativeCode, NativeEvent
 from racing.common.events.catalog import EventType
+from racing.common.events.penalties import PenaltyKind
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 
@@ -16,7 +17,7 @@ _AERO_ENABLED = {
     NativeCode.PARTIAL_STRAIGHT_MODE_STARTED: False,
     NativeCode.PARTIAL_STRAIGHT_MODE_ENDED: False,
 }
-_SERVED = {NativeCode.DRIVE_THROUGH_SERVED: "drive_through", NativeCode.STOP_GO_SERVED: "stop_go"}
+_SERVED = {NativeCode.DRIVE_THROUGH_SERVED: PenaltyKind.DRIVE_THROUGH, NativeCode.STOP_GO_SERVED: PenaltyKind.STOP_GO}
 
 
 def _catalog_event(

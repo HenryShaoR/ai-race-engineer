@@ -35,6 +35,7 @@ from racing.common.canonical import (
     StandingsState,
     combine_compounds,
 )
+from racing.common.events.penalties import PenaltyCategory, PenaltyKind
 from racing.common.units import (
     CORNERS,
     cstr,
@@ -47,7 +48,7 @@ from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.buffers.shm_consistency import Seqlock
 from racing.sampler.decoders.components.lap_validity import LapValidityLatch
-from racing.sampler.decoders.components.penalties import PenaltyCategory, PenaltyTracker, penalty_issued, penalty_served
+from racing.sampler.decoders.components.penalties import PenaltyTracker, penalty_issued, penalty_served
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
 from racing.sampler.decoders.overrides import FrameOverride
@@ -227,7 +228,7 @@ class Ams2PenaltyTracker(PenaltyTracker[_PenaltyState]):
             self._warnings += 1
         common = {"lap": curr.lap, "warnings_this_session": self._warnings}
         if curr.race_state == RACE_STATE_DISQUALIFIED and prev.race_state != RACE_STATE_DISQUALIFIED:
-            out.append(penalty_issued(ts, penalty="disqualified", infringement="unknown",
+            out.append(penalty_issued(ts, penalty=PenaltyKind.DISQUALIFIED, infringement="unknown",
                                       category=PenaltyCategory.DISQUALIFICATION,
                                       summary="Disqualified from the race", **common))
         elif curr.schedule in _PENALTY_SCHEDULES and curr.schedule != prev.schedule:
@@ -235,7 +236,7 @@ class Ams2PenaltyTracker(PenaltyTracker[_PenaltyState]):
             kind = "Drive-through penalty" if drive_through else "Stop-and-go penalty"
             out.append(penalty_issued(
                 ts,
-                penalty="drive_through" if drive_through else "stop_go",
+                penalty=PenaltyKind.DRIVE_THROUGH if drive_through else PenaltyKind.STOP_GO,
                 infringement="repeated_warnings" if new_warning else "unknown",
                 category=PenaltyCategory.PENALTY,
                 summary=f"{kind} after repeated warnings" if new_warning else kind,
@@ -244,7 +245,7 @@ class Ams2PenaltyTracker(PenaltyTracker[_PenaltyState]):
         elif new_warning:
             out.append(penalty_issued(
                 ts,
-                penalty="warning",
+                penalty=PenaltyKind.WARNING,
                 infringement="track_limits_or_driving_standards",
                 category=PenaltyCategory.WARNING,
                 summary="Black-and-white flag: warning for cutting the track or driving standards",
