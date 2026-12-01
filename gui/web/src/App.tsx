@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { NavLink, Route, Routes } from "react-router-dom";
-import { ConfigIcon, EngineerIcon, LiveIcon, ProcessesIcon, SessionsIcon } from "./components/icons";
+import { NavLink, Route, Routes, useLocation } from "react-router-dom";
+import {
+  ConfigIcon, DebugIcon, EngineerIcon, ExpandIcon, LiveIcon, ProcessesIcon, SessionsIcon,
+} from "./components/icons";
 import { Badge } from "./components/ui";
 import { api } from "./lib/api";
 import type { Status } from "./lib/types";
@@ -38,6 +40,44 @@ function useIsHost(): boolean | null {
   return local;
 }
 
+const DEBUG_KEY = "nav-debug-open";
+const DEBUG_PATHS = ["/engineer", "/processes"];
+
+function rememberedOpen(): boolean {
+  try {
+    return localStorage.getItem(DEBUG_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** The engineer and process pages, for debugging: folded away unless opened (or one is showing). */
+export function DebugGroup() {
+  const { pathname } = useLocation();
+  const here = DEBUG_PATHS.some((p) => pathname.startsWith(p));
+  const [open, setOpen] = useState(() => here || rememberedOpen());
+  // Going to one of its pages opens the group; it can still be folded while there.
+  useEffect(() => { if (here) setOpen(true); }, [here]);
+  const toggle = () => {
+    setOpen(!open);
+    try { localStorage.setItem(DEBUG_KEY, open ? "0" : "1"); } catch { /* remembering it is optional */ }
+  };
+  return (
+    <>
+      <button type="button" className={`nav-group${open ? " open" : ""}${here ? " here" : ""}`} aria-expanded={open}
+              aria-controls="nav-debug" onClick={toggle}>
+        <DebugIcon /><span>Debug</span><span className="nav-group-chevron"><ExpandIcon /></span>
+      </button>
+      {open ? (
+        <div className="nav-sub" id="nav-debug">
+          <NavLink to="/engineer"><EngineerIcon /><span>Engineer</span></NavLink>
+          <NavLink to="/processes"><ProcessesIcon /><span>Processes</span></NavLink>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 /** The sidebar on wide screens; on a phone the links become a bottom tab bar. */
 function SideBar({ isHost }: { isHost: boolean }) {
   const connected = useLive((s) => s.connected);
@@ -47,10 +87,9 @@ function SideBar({ isHost }: { isHost: boolean }) {
       <span className="brand"><span className="brand-mark" aria-hidden="true" />AI Race Engineer</span>
       <nav className="nav" aria-label="Main">
         <NavLink to="/" end><LiveIcon /><span>Live</span></NavLink>
-        <NavLink to="/engineer"><EngineerIcon /><span>Engineer</span></NavLink>
         <NavLink to="/sessions"><SessionsIcon /><span>Sessions</span></NavLink>
-        <NavLink to="/processes"><ProcessesIcon /><span>Processes</span></NavLink>
         {isHost ? <NavLink to="/config"><ConfigIcon /><span>Config</span></NavLink> : null}
+        <DebugGroup />
       </nav>
       <div className="sidebar-status">
         <ProcStatus name="sampler" />

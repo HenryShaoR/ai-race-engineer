@@ -36,6 +36,31 @@ function useIsLive(): boolean {
   return useDashSource().mode === "playback" || isSessionLive(session, heartbeat, now);
 }
 
+/** Start the sampler on the live game from the banner (the Processes page is under Debug). */
+function StartSampler() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const start = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post("/api/processes/sampler/start", { mode: "live" });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="banner-cta">
+      {error ? <span className="bad-text small">{error}</span> : <span className="muted">The sampler is not running.</span>}
+      <button type="button" className="primary" disabled={busy} onClick={() => void start()}>
+        {busy ? "Starting…" : "Start the sampler"}
+      </button>
+    </div>
+  );
+}
+
 function SessionBanner({ live }: { live: boolean }) {
   const session = useDash((s) => s.session);
   const info = useDash((s) => s.domains.session);
@@ -68,12 +93,7 @@ function SessionBanner({ live }: { live: boolean }) {
           </div>
         ) : null}
       </div>
-      {live || samplerUp ? null : (
-        <div className="banner-cta">
-          <span className="muted">Start the sampler, then drive.</span>
-          <Link className="button primary" to="/processes">Start the sampler</Link>
-        </div>
-      )}
+      {live || samplerUp ? null : <StartSampler />}
     </div>
   );
 }
@@ -96,7 +116,7 @@ function RecentSessions() {
   return (
     <Card title="Recent sessions" extra={<Link to="/sessions">All sessions</Link>}>
       {items === null ? null : items.length === 0
-        ? <Empty>No sessions yet. Start the sampler on the Processes page, then drive.</Empty>
+        ? <Empty>No sessions yet. Start the sampler, then drive.</Empty>
         : <SessionTable items={items} />}
     </Card>
   );

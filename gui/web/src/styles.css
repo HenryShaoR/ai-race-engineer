@@ -102,6 +102,16 @@ main { padding: 24px 28px 40px; width: 100%; max-width: 1720px; margin: 0 auto; 
 .nav a.active { color: var(--text); background: var(--panel-3); }
 .nav a.active .icon { color: var(--accent); }
 .icon { flex: none; }
+.nav-group {
+  display: flex; align-items: center; justify-content: flex-start; gap: 12px; height: auto; padding: 9px 10px; margin-top: 10px;
+  border: none; border-top: 1px solid var(--border); border-radius: 0; background: none; color: var(--faint); font-weight: 500;
+}
+.nav-group:hover:not(:disabled) { background: none; color: var(--text); }
+.nav-group.here { color: var(--muted); }
+.nav-group-chevron { margin-left: auto; display: inline-flex; transition: transform 0.15s; transform: rotate(-90deg); }
+.nav-group.open .nav-group-chevron { transform: none; }
+.nav-sub { display: flex; flex-direction: column; gap: 2px; }
+.nav-sub a { padding-left: 20px; }
 
 .sidebar-status { margin-top: auto; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: 12px; }
 .proc-status {
@@ -117,7 +127,9 @@ main { padding: 24px 28px 40px; width: 100%; max-width: 1720px; margin: 0 auto; 
   :root { --sidebar-w: 68px; }
   .brand { font-size: 0; justify-content: center; padding: 2px 0; }
   .nav a { justify-content: center; padding: 10px 0; }
-  .nav a span, .proc-status-name, .proc-status-state { display: none; }
+  .nav a span, .proc-status-name, .proc-status-state, .nav-group > span { display: none; }
+  .nav-group { justify-content: center; padding: 10px 0; }
+  .nav-sub a { padding-left: 0; }
   .proc-status { grid-template-columns: auto; justify-content: center; }
   .sidebar-badges { padding: 8px 0 0; justify-content: center; }
   .sidebar-badges .badge { font-size: 0; padding: 0; width: 10px; height: 10px; background: currentColor; }
@@ -142,7 +154,11 @@ main { padding: 24px 28px 40px; width: 100%; max-width: 1720px; margin: 0 auto; 
     position: fixed; left: 0; right: 0; bottom: 0; flex-direction: row; justify-content: space-around; gap: 0;
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: var(--sidebar); border-top: 1px solid var(--border);
   }
-  .nav a { flex: 1; flex-direction: column; gap: 3px; padding: 6px 0; font-size: 11px; }
+  .nav a, .nav-group { flex: 1; flex-direction: column; gap: 3px; padding: 6px 0; font-size: 11px; justify-content: center; }
+  .nav-group { margin: 0; border: none; }
+  .nav-group-chevron { display: none !important; }
+  .nav-sub { display: contents; }
+  .nav-sub a { padding-left: 0; }
   .nav a.active { background: none; }
 }
 
