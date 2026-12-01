@@ -10,7 +10,7 @@ from typing import Any, Callable
 from racing.app.agent.voice.base import Turn, TurnSource
 from racing.app.harness import EventRecord, Harness
 from racing.common.canonical import NativeCode
-from racing.common.events.catalog import EventType
+from racing.common.events.catalog import OPTIONAL_EVENT_TYPES, EventType
 from racing.common.events.penalties import PenaltyCategory, PenaltyKind, penalty_category
 from racing.common.games import is_refueling_allowed
 from racing.common.laps import lap_completed_highlights
@@ -30,7 +30,7 @@ def is_track_limits_warning(event: EventRecord) -> bool:
 
 def is_optional_event(event: EventRecord) -> bool:
     """Events the model may answer with silence: routine laps, position changes, track-limit reminders."""
-    return event.type in (EventType.LAP_COMPLETED, EventType.POSITION_CHANGED) or is_track_limits_warning(event)
+    return event.type in OPTIONAL_EVENT_TYPES or is_track_limits_warning(event)
 
 
 def event_turn(event: EventRecord, **fields: Any) -> Turn:

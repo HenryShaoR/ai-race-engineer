@@ -43,7 +43,7 @@ UPDATE_GOLDEN=1 python -m pytest tests/golden    # regenerate golden snapshots (
   |---|---|
   | Units and conversions | `common/units.py` |
   | Laps remaining | `common/race_math.py` |
-  | Event metadata (priority, TTL, response, mutability, required fields) | `common/events/catalog.py` |
+  | Event metadata (priority, TTL, response, mutability, required fields, what an all-clear clears, optional events, once-per-lap flags) | `common/events/catalog.py` |
   | Upsert SQL | `common/db.py` |
   | Gemini schema rules | `common/gemini_schema.py` |
   | Shared-memory block names and sizes | the spec's `block_specs()` |

@@ -11,7 +11,7 @@ from racing.common.canonical import (
     NativeCode,
     SafetyCarStatus,
 )
-from racing.common.events.catalog import EventType
+from racing.common.events.catalog import ONCE_PER_LAP_FLAG_EVENTS, EventType
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 from racing.sampler.rules.debounce import Debouncer
@@ -53,14 +53,6 @@ def _yellow_location_details(flags: FlagsState) -> dict[str, Any]:
     if yellow_zones:
         details["zones"] = yellow_zones
     return details
-
-
-_ONCE_PER_LAP: dict[FlagType, EventType] = {
-    FlagType.BLUE: EventType.BLUE_FLAG,
-    FlagType.WHITE: EventType.LAST_LAP,
-    FlagType.BLACK: EventType.BLACK_FLAG,
-    FlagType.ORANGE: EventType.ORANGE_FLAG,
-}
 
 
 _YELLOWS = (FlagType.YELLOW, FlagType.DOUBLE_YELLOW)
@@ -222,7 +214,7 @@ class FlagRule(EventRule):
         if self._held_yellow(curr, ts):
             # The yellow stays open, but a blue/white shown meanwhile is still announced
             # (debounced, once per lap) without ending the yellow.
-            if curr in _ONCE_PER_LAP:
+            if curr in ONCE_PER_LAP_FLAG_EVENTS:
                 return self._announce_once(curr, ts, lap) if self.flag.confirmed(curr) else None
             self.flag.drop_candidate()
             return None
@@ -239,7 +231,7 @@ class FlagRule(EventRule):
             return self._green_after(prev, flags, ts, lap)
         if curr == FlagType.RED:
             return _event(EventType.RED_FLAG, ts, lap, f"flag:red:{lap}", {"flag": "red"}, (EventType.YELLOW_FLAG,))
-        if curr in _ONCE_PER_LAP:
+        if curr in ONCE_PER_LAP_FLAG_EVENTS:
             return self._announce_once(curr, ts, lap)
         if curr == FlagType.CHEQUERED:
             return _event(EventType.RACE_FINISHED, ts, lap, "flag:chequered", {"flag": "chequered"})
@@ -265,7 +257,7 @@ class FlagRule(EventRule):
     def _announce_once(self, flag: FlagType, ts: float, lap: int | None) -> EmittedEvent | None:
         """A once-per-lap flag event (blue flickers while being lapped and white stays up for the
         whole final lap, so interruptions must not re-announce them within a lap)."""
-        event_type = _ONCE_PER_LAP[flag]
+        event_type = ONCE_PER_LAP_FLAG_EVENTS[flag]
         if event_type in self._announced_lap and self._announced_lap[event_type] == lap:
             return None
         self._announced_lap[event_type] = lap

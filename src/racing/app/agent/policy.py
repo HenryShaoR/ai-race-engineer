@@ -12,7 +12,14 @@ from typing import Callable, Collection
 
 from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES
 from racing.app.harness import EventRecord
-from racing.common.events.catalog import EventType, Response, is_mandatory, types_with
+from racing.common.events.catalog import (
+    CLEARED_BY,
+    OPTIONAL_EVENT_TYPES,
+    EventType,
+    Response,
+    is_mandatory,
+    types_with,
+)
 from racing.common.events.penalties import penalty_category
 from racing.common.laps import lap_completed_highlights
 
@@ -40,10 +47,6 @@ DEFAULT_FIXED_CALLOUT_TYPES: frozenset[str] = FIXED_CALLOUT_EVENT_TYPES
 
 DEFAULT_LLM_RESPOND_TYPES: frozenset[str] = types_with(Response.LLM)
 DEFAULT_SILENT_TYPES: frozenset[str] = types_with(Response.SILENT)
-
-PAIRED_CLEAR_TYPES: dict[str, frozenset[str]] = {
-    EventType.GREEN_FLAG: frozenset({EventType.YELLOW_FLAG, EventType.RED_FLAG, EventType.SAFETY_CAR}),
-}
 
 
 class EventPolicy:
@@ -107,14 +110,14 @@ class EventPolicy:
             self._recent_spoken.popleft()
 
     def _is_paired_clear(self, event_type: str) -> bool:
-        paired_hazards = PAIRED_CLEAR_TYPES.get(event_type)
+        paired_hazards = CLEARED_BY.get(event_type)
         if not paired_hazards:
             return False
         own_ts = self._last_spoken_by_type.get(event_type, float("-inf"))
         return any(self._last_spoken_by_type.get(h, float("-inf")) > own_ts for h in paired_hazards)
 
     def _clear_paired_hazards(self, event_type: str) -> None:
-        paired_hazards = PAIRED_CLEAR_TYPES.get(event_type)
+        paired_hazards = CLEARED_BY.get(event_type)
         if not paired_hazards:
             return
         prefixes = tuple(f"{hazard}:" for hazard in paired_hazards)
@@ -139,7 +142,6 @@ class EventPolicy:
     # The meatball callout already tells the driver about the damage that brought it out.
     meatball_covers_damage_s = 10.0
     # Types that stay in the conversation, unspoken, when throttled (they carry context).
-    _KEEP_WHEN_THROTTLED = (EventType.LAP_COMPLETED, EventType.POSITION_CHANGED)
 
     def _decide(self, event: EventRecord, now: float) -> EventDecision:
         if event.is_expired(now):
@@ -231,7 +233,7 @@ class EventPolicy:
         else:
             return None
         self.dropped_throttled += 1
-        if event.type in self._KEEP_WHEN_THROTTLED:
+        if event.type in OPTIONAL_EVENT_TYPES:
             return EventDecision(EventAction.INJECT_SILENT, f"{reason}_silent")
         return EventDecision(EventAction.DROP, "cooldown" if reason == "cooldown" else "burst_throttled")
 
