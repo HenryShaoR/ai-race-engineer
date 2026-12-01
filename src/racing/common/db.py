@@ -108,15 +108,46 @@ def apply_migrations(
     return newly_applied
 
 
-# Statements several writers share (sampler sinks, SessionStore, the DB simulator).
-UPSERT_CURRENT_STATE = """
-    INSERT INTO current_state (session_id, domain, payload, updated_at, seq)
-    VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT (session_id, domain) DO UPDATE SET
-        payload    = excluded.payload,
-        updated_at = excluded.updated_at,
-        seq        = excluded.seq
-"""
+def on_conflict_update(
+    table: str, keys: tuple[str, ...], columns: tuple[str, ...], *, keep_if_null: tuple[str, ...] = ()
+) -> str:
+    """``ON CONFLICT (keys) DO UPDATE SET`` every non-key column to the new row's value.
+
+    A column in ``keep_if_null`` keeps its stored value when the new row has NULL there.
+    """
+    sets = [
+        f"{col} = COALESCE(excluded.{col}, {table}.{col})" if col in keep_if_null else f"{col} = excluded.{col}"
+        for col in columns
+        if col not in keys
+    ]
+    return f"ON CONFLICT ({', '.join(keys)}) DO UPDATE SET " + ", ".join(sets)
+
+
+def upsert(table: str, keys: tuple[str, ...], columns: tuple[str, ...], *, keep_if_null: tuple[str, ...] = ()) -> str:
+    """``INSERT INTO table (columns) VALUES (?, ...)`` that updates the row already stored under ``keys``."""
+    placeholders = ", ".join("?" for _ in columns)
+    conflict = on_conflict_update(table, keys, columns, keep_if_null=keep_if_null)
+    return f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({placeholders}) {conflict}"
+
+
+# Statements the writers share. Each process uses only those for its own tables.
+CURRENT_STATE_KEYS = ("session_id", "domain")
+CURRENT_STATE_COLUMNS = ("session_id", "domain", "payload", "updated_at", "seq")
+UPSERT_CURRENT_STATE = upsert("current_state", CURRENT_STATE_KEYS, CURRENT_STATE_COLUMNS)
+LAP_COLUMNS = (
+    "session_id", "lap_number", "driver_car_index", "lap_time_ms",
+    "sector1_ms", "sector2_ms", "sector3_ms", "compound",
+    "fuel_start_kg", "fuel_end_kg", "is_valid", "recorded_at", "completed_game_time_s",
+    "position_start", "position_end",
+)
+UPSERT_LAP = upsert("laps", ("session_id", "driver_car_index", "lap_number"), LAP_COLUMNS)
+_SUBSCRIPTION_COLUMNS = ("session_id", "event_type", "subscribed", "params", "muted_until_lap")
+UPSERT_SUBSCRIPTION = upsert("subscriptions", ("session_id", "event_type"), _SUBSCRIPTION_COLUMNS)
+# Same, but a NULL ``params`` keeps the stored parameters (e.g. a mute that does not touch them).
+UPSERT_SUBSCRIPTION_KEEP_PARAMS = upsert(
+    "subscriptions", ("session_id", "event_type"), _SUBSCRIPTION_COLUMNS, keep_if_null=("params",)
+)
+UPSERT_AGENT_STATUS = upsert("agent_status", ("id",), ("id", "updated_at", "payload"))
 UPSERT_HEARTBEAT = """
     INSERT INTO heartbeat (id, updated_at, game_id, status)
     VALUES (1, ?, ?, ?)

@@ -9,6 +9,8 @@ import json
 import sqlite3
 from typing import Any
 
+from racing.common.db import UPSERT_AGENT_STATUS
+
 COMMAND_KINDS = frozenset({"text_message", "say", "test_callout", "cancel_speech"})
 COMMAND_MAX_AGE_S = 30.0
 
@@ -63,9 +65,8 @@ class SqliteAgentStateRepository:
     def set_status(self, payload: dict[str, Any], updated_at: float) -> None:
         with self._conn:
             self._conn.execute(
-                "INSERT INTO agent_status (id, updated_at, payload) VALUES (1, ?, ?) "
-                "ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at, payload = excluded.payload",
-                (float(updated_at), json.dumps(payload, separators=(",", ":"))),
+                UPSERT_AGENT_STATUS,
+                (1, float(updated_at), json.dumps(payload, separators=(",", ":"))),
             )
 
     def status(self) -> dict[str, Any] | None:
