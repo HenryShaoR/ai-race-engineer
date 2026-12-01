@@ -12,6 +12,7 @@ from racing.app.agent.voice.fake import FakeVoiceBackend
 from racing.app.agent.voice.turn_based.backend import TurnBasedBackend
 from racing.app.harness.harness import Harness
 from racing.app.harness.records import EventRecord, ToolResult
+from racing.common.events.catalog import EventType
 
 
 class _SessionHarness(Harness):
@@ -46,7 +47,7 @@ class AgentSessionResetTests(unittest.IsolatedAsyncioTestCase):
         backend = FakeVoiceBackend(harness, mock.MagicMock())
         agent = _agent(harness, backend)
         await agent.start()
-        await agent._sync_session()
+        await agent.sync_session()
         self.assertEqual(getattr(backend, "reset_count", 0), 0)
 
     async def test_new_session_resets_backend_policy_and_tools(self) -> None:
@@ -54,18 +55,21 @@ class AgentSessionResetTests(unittest.IsolatedAsyncioTestCase):
         backend = FakeVoiceBackend(harness, mock.MagicMock())
         agent = _agent(harness, backend)
         await agent.start()
-        agent.policy._race_finished_seen = True  # the previous race finished
+        finished = EventRecord(id=1, session_id=1, type=EventType.RACE_FINISHED, priority=1, lap=5,
+                               created_at=100.0, critical=True)
+        agent.policy.decide(finished, now_s=100.0)  # the previous race finished
+        self.assertTrue(agent.policy.race_finished_seen)
 
         harness.session_id = 2
         harness.tools = [{"name": "get_fuel_status"}, {"name": "get_gap"}]
-        await agent._sync_session()
+        await agent.sync_session()
 
         self.assertEqual(backend.reset_count, 1)
         self.assertEqual([t["name"] for t in backend.tools], ["get_fuel_status", "get_gap"])
         self.assertIn("Le Mans Ultimate", backend.system_prompt)
-        self.assertFalse(agent.policy._race_finished_seen)
+        self.assertFalse(agent.policy.race_finished_seen)
 
-        await agent._sync_session()  # no further change
+        await agent.sync_session()  # no further change
         self.assertEqual(backend.reset_count, 1)
 
     async def test_first_session_after_startup_does_not_reset(self) -> None:
@@ -78,7 +82,7 @@ class AgentSessionResetTests(unittest.IsolatedAsyncioTestCase):
 
         harness.session_id = 1
         harness.game_id = "rf2"
-        await agent._sync_session()
+        await agent.sync_session()
         self.assertEqual(getattr(backend, "reset_count", 0), 0)
         self.assertIn("rFactor 2", agent.system_prompt)
 

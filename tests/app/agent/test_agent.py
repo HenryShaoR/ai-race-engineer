@@ -1373,7 +1373,7 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                 )
                 agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
                 async with agent:
-                    agent._record_turn(
+                    agent.record_turn(
                         Turn(text_in="how are tyres", text_out="Tyres look good.", cancelled=False)
                     )
                     clock.advance(65.0)
@@ -1904,7 +1904,7 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                             )
 
                         self.assertEqual(h.active_game_id(), "f1_25")
-                        await agent._sync_game_prompt()
+                        await agent.sync_session()
                         self.assertIn("traditional DRS", agent.system_prompt)
                         self.assertNotIn("never say 'DRS'", agent.system_prompt)
 

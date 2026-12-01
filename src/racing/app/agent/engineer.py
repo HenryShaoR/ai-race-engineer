@@ -105,14 +105,14 @@ class RaceEngineerAgent:
         if scheduler is not None:
             self.scheduler = scheduler
             if self.scheduler.on_turn_complete is None:
-                self.scheduler.on_turn_complete = self._record_turn
+                self.scheduler.on_turn_complete = self.record_turn
         else:
             self.scheduler = TurnScheduler(
                 backend=backend,
                 audio_io=audio_io,
                 callouts=self.callouts,
                 clock=resolved_clock,
-                on_turn_complete=self._record_turn,
+                on_turn_complete=self.record_turn,
             )
 
     @property
@@ -137,7 +137,7 @@ class RaceEngineerAgent:
         provider, model = self.backend.model_identity()
         return kind, provider, model
 
-    def _record_turn(self, turn: Turn) -> None:
+    def record_turn(self, turn: Turn) -> None:
         ident = id(turn)
         if ident in self._recorded_turn_ids:
             return
@@ -181,7 +181,7 @@ class RaceEngineerAgent:
         self._use_game(self.harness.active_game_id() or self._fallback_game_id)
         self._active_session_id = self.harness.active_session_id()
         self.audio_io.start()
-        self.backend.set_turn_callback(self._record_turn)
+        self.backend.set_turn_callback(self.record_turn)
         tools = self.harness.list_tools(provider=self.backend.provider_schema)
         logger.info(
             "Starting RaceEngineerAgent (backend=%s, schema=%s, game=%s, tools=%d)",
@@ -209,7 +209,7 @@ class RaceEngineerAgent:
         turn = await fut
         if turn is None:
             return Turn(audio_in=bytes(audio), cancelled=True)
-        self._record_turn(turn)
+        self.record_turn(turn)
         return turn
 
     async def on_fixed_callout(
@@ -316,8 +316,10 @@ class RaceEngineerAgent:
         except Exception:
             logger.exception("Failed to publish the agent status")
 
-    async def _sync_session(self) -> None:
-        """Start a fresh conversation when the active session changes (e.g. a restarted race).
+    async def sync_session(self) -> None:
+        """Follow the active session; ``run()`` calls this every tick.
+
+        Starts a fresh conversation when the active session changes (e.g. a restarted race).
 
         The previous session's conversation, buffered events and callout state describe a
         race that no longer exists, so the backend is reset with the new session's tools and
@@ -471,7 +473,7 @@ class RaceEngineerAgent:
 
     async def _tick(self, io: _RunIO) -> None:
         """One pass of the loop: session, events, PTT input, then an idle resync."""
-        await self._sync_session()
+        await self.sync_session()
         for event in self.harness.poll_events():
             await self.handle_event(event)
         await self._handle_barge_in(io)

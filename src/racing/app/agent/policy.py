@@ -91,6 +91,11 @@ class EventPolicy:
         self._last_pit_exit_ts: float | None = None
         self._last_announced_position: int | None = None
 
+    @property
+    def race_finished_seen(self) -> bool:
+        """Whether the chequered flag was announced this session (later pit and position events stay silent)."""
+        return self._race_finished_seen
+
     @staticmethod
     def _dedupe_key_for(event: EventRecord) -> str:
         if event.dedupe_key:
