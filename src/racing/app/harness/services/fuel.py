@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from statistics import median
 from typing import Any
 
@@ -11,7 +10,7 @@ from racing.app.harness.repositories.base import LapRecord, SampleRecord
 from racing.app.harness.services.base import TelemetryService
 from racing.common.canonical import DomainName, FuelState, Provenance, SessionType
 from racing.common.games import is_refueling_allowed
-from racing.common.race_math import lap_fraction
+from racing.common.race_math import lap_fraction, timed_laps_remaining
 from racing.common.race_math import race_laps_remaining as race_laps_left
 from racing.common.units import ms_to_s
 
@@ -128,15 +127,6 @@ def _reference_lap_s(laps: list[LapRecord]) -> float | None:
     """Median of the recent valid lap times, in seconds (robust to pit and slow laps)."""
     times = [lap.lap_time_ms for lap in laps if lap.is_valid and lap.lap_time_ms and lap.lap_time_ms > 0]
     return round(ms_to_s(median(times[-5:])), 3) if times else None
-
-
-def _timed_laps_remaining(time_left_s: float, lap_s: float, lap_fraction: float) -> float:
-    """Laps still to drive in a timed race: finish this lap, then every lap started before
-    the clock runs out, plus the lap in progress at zero (approximates the leader's pace)."""
-    rest_of_lap = 1.0 - min(1.0, max(0.0, lap_fraction))
-    after_this_lap = time_left_s - rest_of_lap * lap_s
-    extra = math.ceil(after_this_lap / lap_s) if after_this_lap > 0.0 else 0
-    return round(rest_of_lap + extra, 2)
 
 
 class FuelService(TelemetryService):
@@ -296,7 +286,7 @@ def _race_laps(
         # Timed race (common in endurance): estimate from the clock and recent pace.
         lap_s = _reference_lap_s(laps)
         if lap_s is not None and lap_s > 0.0:
-            remaining = _timed_laps_remaining(float(sess_state.session_time_left_s), lap_s, fraction) + float(
+            remaining = timed_laps_remaining(float(sess_state.session_time_left_s), lap_s, fraction) + float(
                 sess_state.additional_laps or 0
             )
             return remaining, "timed_estimate", False

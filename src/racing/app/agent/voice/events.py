@@ -14,6 +14,7 @@ from racing.common.events.catalog import OPTIONAL_EVENT_TYPES, EventType
 from racing.common.events.penalties import PenaltyCategory, PenaltyKind, penalty_category
 from racing.common.games import is_refueling_allowed
 from racing.common.laps import lap_completed_highlights
+from racing.common.race_math import laps_after_current
 from racing.common.units import ms_to_s
 
 _SILENCE_MARKERS = frozenset({"", "silent", "silence", "no response", "none"})
@@ -133,7 +134,7 @@ def compact_pit_context(harness: Harness) -> dict[str, Any] | None:
     curr_lap = sess.get("current_lap")
     total_laps = sess.get("total_laps")
     laps_remaining = (
-        max(0, int(total_laps) - int(curr_lap))
+        laps_after_current(total_laps, curr_lap)
         if (
             isinstance(curr_lap, int)
             and isinstance(total_laps, int)

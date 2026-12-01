@@ -10,10 +10,10 @@ import pytest
 from racing.app.harness import LocalHarness
 from racing.app.harness.services.fuel import (
     _derive_energy_per_lap,
-    _timed_laps_remaining,
 )
 from racing.common.db import apply_migrations, connect_db
 from racing.common.games import get_game_prompt, rules_for
+from racing.common.race_math import timed_laps_remaining
 from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.games.rf2.rf2 import RF2_SPEC
 from racing.sampler.registry import default_registry
@@ -126,8 +126,8 @@ def test_rf2_and_lmu_game_rules() -> None:
         (300.0, 100.0, 0.0, 3.0),
     ],
 )
-def test_timed_laps_remaining(time_left: float, lap_s: float, fraction: float, expected: float) -> None:
-    assert _timed_laps_remaining(time_left, lap_s, fraction) == expected
+def testtimed_laps_remaining(time_left: float, lap_s: float, fraction: float, expected: float) -> None:
+    assert timed_laps_remaining(time_left, lap_s, fraction) == expected
 
 
 

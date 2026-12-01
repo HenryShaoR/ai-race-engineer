@@ -7,6 +7,7 @@ from typing import Any
 
 from racing.common.canonical import CanonicalFrame, DriverStanding
 from racing.common.events.catalog import EventType
+from racing.common.race_math import laps_after_current
 from racing.common.tyre_sets import TyreSet
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
@@ -93,7 +94,7 @@ class PitRule(EventRule):
         total_laps = frame.session.total_laps if frame.session is not None else None
         curr_lap = frame.own_car.current_lap if frame.own_car is not None else None
         if total_laps is not None and total_laps > 0 and curr_lap is not None:
-            return int(total_laps), max(0, int(total_laps) - int(curr_lap))
+            return int(total_laps), laps_after_current(total_laps, curr_lap)
         return (int(total_laps) if total_laps is not None and total_laps > 0 else None), None
 
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
