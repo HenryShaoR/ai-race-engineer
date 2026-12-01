@@ -7,6 +7,7 @@ from typing import Any
 from racing.common.canonical import CanonicalFrame, NativeCode, Provenance
 from racing.common.events.catalog import EventType
 from racing.common.laps import build_lap_entry
+from racing.common.units import MS_PER_S
 from racing.sampler.completed_lap import extract_completed_lap
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
@@ -126,7 +127,7 @@ class LapRule(EventRule):
             raw_s = ev.payload.get("lap_time_s")
             if not isinstance(raw_s, (int, float)) or raw_s <= 0:
                 continue
-            ftlp_ms = int(round(float(raw_s) * 1000.0))
+            ftlp_ms = int(round(float(raw_s) * MS_PER_S))
             if ev.payload.get("is_player") is True:
                 self._pending_player_ftlp_ms = ftlp_ms
                 self._pending_player_ftlp_ts = frame.timestamp_s

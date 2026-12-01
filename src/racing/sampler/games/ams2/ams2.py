@@ -42,6 +42,7 @@ from racing.common.units import (
     kelvin_to_c,
     kpa_to_psi,
     litres_to_kg,
+    mps_to_kph,
     seconds_to_ms,
 )
 from racing.sampler.buffers.base import RawSnapshot
@@ -480,7 +481,7 @@ class Ams2Spec(ShmGameSpec):
             "own_car.world_x": FieldSpec(CHANNEL, player_x(lambda p: round(float(p.mWorldPosition[0]), 1))),
             "own_car.world_z": FieldSpec(CHANNEL, player_x(lambda p: round(float(p.mWorldPosition[2]), 1))),
             "own_car.in_pits": FieldSpec(CHANNEL, sm_x(lambda s: int(s.mPitMode) != 0)),
-            "own_car.speed_kph": FieldSpec(CHANNEL, sm_x(lambda s: round(float(s.mSpeed) * 3.6, 1)),
+            "own_car.speed_kph": FieldSpec(CHANNEL, sm_x(lambda s: round(mps_to_kph(float(s.mSpeed)), 1)),
                                            min_val=0.0, max_val=500.0),
             "own_car.gear": FieldSpec(CHANNEL, sm_x(lambda s: int(s.mGear)), min_val=-1, max_val=10),
             "own_car.rpm": FieldSpec(CHANNEL, sm_x(lambda s: int(s.mRpm)), min_val=0, max_val=25000),

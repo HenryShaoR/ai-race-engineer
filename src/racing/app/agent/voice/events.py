@@ -14,6 +14,7 @@ from racing.common.events.catalog import OPTIONAL_EVENT_TYPES, EventType
 from racing.common.events.penalties import PenaltyCategory, PenaltyKind, penalty_category
 from racing.common.games import is_refueling_allowed
 from racing.common.laps import lap_completed_highlights
+from racing.common.units import ms_to_s
 
 _SILENCE_MARKERS = frozenset({"", "silent", "silence", "no response", "none"})
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -448,7 +449,7 @@ def _prompt_lap_completed(event: EventRecord, harness: Harness, header: str, ev_
     lap_time = event.payload.get("lap_time") or "unknown time"
     delta_prev = event.payload.get("delta_to_prev_ms")
     delta_text = (
-        f" Delta to previous lap: {float(delta_prev) / 1000.0:+.3f}s."
+        f" Delta to previous lap: {ms_to_s(float(delta_prev)):+.3f}s."
         if delta_prev is not None
         else ""
     )

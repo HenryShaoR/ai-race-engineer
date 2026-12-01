@@ -8,6 +8,7 @@ from typing import Any
 from racing.app.harness.records import ToolResult
 from racing.app.harness.services.base import TelemetryService
 from racing.common.canonical import DomainName, DriverStanding, OwnCarState, Provenance, SessionState, StandingsState
+from racing.common.units import kph_to_mps, ms_to_s
 
 _POS_PATTERN = re.compile(r"^p?(\d+)$", re.IGNORECASE)
 
@@ -32,10 +33,10 @@ def _resolve_reference_speed_mps(
                     candidates.append(entry.last_lap_ms)
                     break
         if candidates:
-            return track_length_m / (candidates[0] / 1000.0)
+            return track_length_m / ms_to_s(candidates[0])
 
     if own_car is not None and own_car.speed_kph is not None and own_car.speed_kph >= 30.0:
-        return own_car.speed_kph / 3.6
+        return kph_to_mps(own_car.speed_kph)
     return None
 
 
@@ -334,7 +335,7 @@ def _pace(player: DriverStanding, target: DriverStanding) -> tuple[float | None,
     """Last-lap pace difference (negative: the player was faster) and its trend."""
     if not (player.last_lap_ms and player.last_lap_ms > 0 and target.last_lap_ms and target.last_lap_ms > 0):
         return None, None
-    delta = round((player.last_lap_ms - target.last_lap_ms) / 1000.0, 3)
+    delta = round(ms_to_s(player.last_lap_ms - target.last_lap_ms), 3)
     if abs(delta) < 0.05:
         return delta, "even"
     return delta, "faster" if delta < 0 else "slower"

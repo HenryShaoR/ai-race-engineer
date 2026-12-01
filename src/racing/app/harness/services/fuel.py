@@ -13,6 +13,7 @@ from racing.common.canonical import DomainName, FuelState, Provenance, SessionTy
 from racing.common.games import is_refueling_allowed
 from racing.common.race_math import lap_fraction
 from racing.common.race_math import race_laps_remaining as race_laps_left
+from racing.common.units import ms_to_s
 
 
 def _derive_burn_from_laps(laps: list[LapRecord]) -> tuple[float | None, int]:
@@ -126,7 +127,7 @@ def _derive_energy_per_lap(boundary: list[SampleRecord]) -> tuple[float | None, 
 def _reference_lap_s(laps: list[LapRecord]) -> float | None:
     """Median of the recent valid lap times, in seconds (robust to pit and slow laps)."""
     times = [lap.lap_time_ms for lap in laps if lap.is_valid and lap.lap_time_ms and lap.lap_time_ms > 0]
-    return round(median(times[-5:]) / 1000.0, 3) if times else None
+    return round(ms_to_s(median(times[-5:])), 3) if times else None
 
 
 def _timed_laps_remaining(time_left_s: float, lap_s: float, lap_fraction: float) -> float:

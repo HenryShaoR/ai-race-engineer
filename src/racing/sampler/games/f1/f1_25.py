@@ -22,6 +22,7 @@ from racing.common.canonical import (
 )
 from racing.common.config import SamplerConfig
 from racing.common.race_math import lap_fraction, race_laps_remaining
+from racing.common.units import ms_to_s
 from racing.sampler.buffers.base import RawEvent, RawSnapshot, TelemetryBuffer
 from racing.sampler.decoders.components.game_clock import GameClock, SlotTiming
 from racing.sampler.decoders.field_map import VIEW_KEY, FieldMapDecoder, FieldSpec
@@ -834,12 +835,12 @@ class StandingsOverride(FrameOverride[F1Packets]):
                     last_lap_ms=int(car.last_lap_time_ms) or None,
                     best_lap_ms=bests.best_lap_ms if bests else None,
                     gap_to_leader_s=(
-                        _combine_ms(car.delta_to_race_leader_ms_part, car.delta_to_race_leader_minutes_part) / 1000.0
+                        ms_to_s(_combine_ms(car.delta_to_race_leader_ms_part, car.delta_to_race_leader_minutes_part))
                         if pos > 1
                         else 0.0
                     ),
                     gap_to_car_ahead_s=(
-                        _combine_ms(car.delta_to_car_in_front_ms_part, car.delta_to_car_in_front_minutes_part) / 1000.0
+                        ms_to_s(_combine_ms(car.delta_to_car_in_front_ms_part, car.delta_to_car_in_front_minutes_part))
                         if pos > 1
                         else None  # the leader has no car ahead, as in the other games
                     ),

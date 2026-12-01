@@ -19,6 +19,7 @@ from racing.common.canonical import DomainName
 from racing.common.events.catalog import EventType
 from racing.common.events.penalties import PenaltyCategory, PenaltyKind
 from racing.common.games import rules_for
+from racing.common.units import ms_to_s
 
 STOP_GO_DEFAULT_S = 10.0
 
@@ -90,7 +91,7 @@ class PitRejoinService(TelemetryService):
         lap_ms = (car.last_lap_time_ms or car.best_lap_time_ms) if car is not None else None
         if not length or not lap_ms or car is None or car.lap_distance_m is None:
             return None
-        return round((car.lap_distance_m - total_s * length / (lap_ms / 1000.0)) % length, 1)
+        return round((car.lap_distance_m - total_s * length / ms_to_s(lap_ms)) % length, 1)
 
     def estimate(self, *, stationary_s: float | None = None) -> ToolResult:
         board = self._gaps.get_leaderboard(top_n=1000, around_player=0)

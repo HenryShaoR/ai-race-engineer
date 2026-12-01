@@ -42,10 +42,12 @@ from racing.common.canonical import (
 from racing.common.events.penalties import PenaltyCategory, PenaltyKind
 from racing.common.units import (
     CORNERS,
+    MS_PER_S,
     cstr,
     kelvin_to_c,
     kpa_to_psi,
     litres_to_kg,
+    mps_to_kph,
     seconds_to_ms,
 )
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
@@ -244,7 +246,7 @@ def _last_lap_invalid(player: Any) -> bool | None:
 
 def _speed_kph(tel: Any) -> float:
     vx, vy, vz = (float(v) for v in tel.mLocalVel)
-    return round(math.sqrt(vx * vx + vy * vy + vz * vz) * 3.6, 1)
+    return round(mps_to_kph(math.sqrt(vx * vx + vy * vy + vz * vz)), 1)
 
 
 def _brake_bias(tel: Any) -> float | None:
@@ -493,7 +495,7 @@ class Rf2FamilySpec(ShmGameSpec):
             ),
             "own_car.current_lap_time_ms": FieldSpec(
                 SCORING,
-                view_x(lambda v: int((float(v.info.mCurrentET) - float(v.player.mLapStartET)) * 1000.0)
+                view_x(lambda v: int((float(v.info.mCurrentET) - float(v.player.mLapStartET)) * MS_PER_S)
                        if float(v.player.mLapStartET) > 0.0 else None),
                 min_val=0,
             ),
