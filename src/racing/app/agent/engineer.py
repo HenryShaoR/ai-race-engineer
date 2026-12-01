@@ -17,6 +17,7 @@ from racing.app.agent.prompt import build_system_prompt
 from racing.app.agent.scheduler import TurnScheduler
 from racing.app.agent.voice.base import Turn, TurnSource, VoiceBackend
 from racing.app.harness import ConversationTurnRecord, EventRecord, Harness
+from racing.common.events.catalog import EventType
 from racing.common.games import get_game_prompt
 
 logger = logging.getLogger("racing.app.agent.engineer")
@@ -231,7 +232,7 @@ class RaceEngineerAgent:
             decision.reason,
             event.payload,
         )
-        if event.type == "flashback":
+        if event.type == EventType.FLASHBACK:
             self.scheduler.drop_queued_proactive()
         if decision.action == EventAction.SPEAK_FIXED:
             await self.scheduler.submit_fixed_callout(event)
