@@ -22,6 +22,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--port", type=int, default=None, help="Listen port (default: gui.port)")
     parser.add_argument("--no-browser", action="store_true", help="Do not open the GUI in a browser")
     parser.add_argument("--dev", action="store_true", help="Also accept the Vite dev server (npm run dev)")
+    parser.add_argument("--no-autostart", action="store_true",
+                        help="Do not start the sampler and engineer with the GUI (default: gui.autostart)")
     return parser
 
 
@@ -64,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     settings = GuiSettings.from_config(
         cfg, Path.cwd(), host=host, port=args.port, dev=args.dev, config_error=config_error,
+        autostart=False if args.no_autostart else None,
     )
     urls = _urls(settings.host, settings.port)
     logger.info("GUI listening on %s:%d (database %s, replays %s)", settings.host, settings.port,

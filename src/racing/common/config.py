@@ -492,6 +492,8 @@ class GuiConfig:
     port: int = 8765
     # Open the GUI in the default browser on start.
     open_browser: bool = True
+    # Start the sampler (on the live game) and the engineer when racing-gui starts.
+    autostart: bool = True
     # Replays started from the GUI write here, so they stay out of the race history in db.path.
     replay_db_path: Path = Path("data/gui_replay.db")
     # Where the GUI lists .rec recordings from.
