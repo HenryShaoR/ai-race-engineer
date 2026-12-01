@@ -14,7 +14,10 @@ from typing import Any, AsyncIterator
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import TTS
 from racing.app.agent.voice.turn_based.providers.http import (
+    GEMINI,
+    OPENAI,
     BaseAiohttpClient,
+    Pcm16Aligner,
     SessionFactory,
 )
 from racing.common.config import DEFAULT_TURN_BASED_TTS_MODELS
@@ -37,6 +40,8 @@ def _parse_pcm_sample_rate(mime_type: str, default_hz: int = 24000) -> int:
 
 class OpenAITTS(BaseAiohttpClient, TTS):
     """OpenAI /audio/speech streaming PCM16 TTS client via aiohttp."""
+
+    vendor = OPENAI
 
     def __init__(
         self,
@@ -62,13 +67,8 @@ class OpenAITTS(BaseAiohttpClient, TTS):
         return self.endpoint or f"{self.base_url}/audio/speech"
 
     async def synthesize(self, text_stream: AsyncIterator[str]) -> AsyncIterator[AudioFrame]:
-        if not self.api_key and not self.endpoint:
-            raise RuntimeError(
-                "voice.providers.openai.api_key is required in config.yaml for OpenAITTS"
-            )
-        headers: dict[str, str] = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
+        self._require_credentials()
+        headers = self._json_headers()
 
         session = await self._get_session()
         async for text in text_stream:
@@ -82,19 +82,15 @@ class OpenAITTS(BaseAiohttpClient, TTS):
                 "response_format": "pcm",
             }
             async with session.post(self._url(), json=payload, headers=headers) as resp:
-                if resp.status >= 400:
-                    err_text = await resp.text()
-                    raise RuntimeError(f"OpenAI TTS error ({resp.status}): {err_text}")
-                remainder = b""
+                await self._raise_for_status(resp, "TTS")
+                aligner = Pcm16Aligner()
                 async for chunk in resp.content.iter_chunked(4096):
                     if not chunk:
                         continue
-                    buf = remainder + bytes(chunk)
-                    usable = len(buf) - (len(buf) % 2)
-                    remainder = buf[usable:]
-                    if usable > 0:
+                    pcm = aligner.feed(bytes(chunk))
+                    if pcm:
                         yield AudioFrame(
-                            pcm_bytes=buf[:usable],
+                            pcm_bytes=pcm,
                             sample_rate_hz=self.sample_rate_hz,
                             channels=1,
                         )
@@ -102,6 +98,8 @@ class OpenAITTS(BaseAiohttpClient, TTS):
 
 class GeminiTTS(BaseAiohttpClient, TTS):
     """Gemini generateContent audio-output TTS client via aiohttp."""
+
+    vendor = GEMINI
 
     def __init__(
         self,
@@ -130,13 +128,8 @@ class GeminiTTS(BaseAiohttpClient, TTS):
         return f"{self.base_url}/models/{model_id}:generateContent"
 
     async def synthesize(self, text_stream: AsyncIterator[str]) -> AsyncIterator[AudioFrame]:
-        if not self.api_key and not self.endpoint:
-            raise RuntimeError(
-                "voice.providers.gemini.api_key is required in config.yaml for GeminiTTS"
-            )
-        headers: dict[str, str] = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["x-goog-api-key"] = self.api_key
+        self._require_credentials()
+        headers = self._json_headers()
 
         session = await self._get_session()
         async for text in text_stream:
@@ -155,9 +148,7 @@ class GeminiTTS(BaseAiohttpClient, TTS):
                 },
             }
             async with session.post(self._url(), json=payload, headers=headers) as resp:
-                if resp.status >= 400:
-                    err_text = await resp.text()
-                    raise RuntimeError(f"Gemini TTS error ({resp.status}): {err_text}")
+                await self._raise_for_status(resp, "TTS")
                 data = await resp.json()
 
             candidates = data.get("candidates") or []

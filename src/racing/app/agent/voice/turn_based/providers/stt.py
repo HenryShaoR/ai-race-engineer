@@ -15,6 +15,8 @@ import numpy as np
 from racing.app.agent.audio.io import resample_pcm16_mono
 from racing.app.agent.voice.base import STT
 from racing.app.agent.voice.turn_based.providers.http import (
+    GEMINI,
+    OPENAI,
     BaseAiohttpClient,
     SessionFactory,
     pcm16_to_wav_bytes,
@@ -29,6 +31,8 @@ DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
 class OpenAISTT(BaseAiohttpClient, STT):
     """OpenAI Audio Transcriptions REST client via aiohttp."""
+
+    vendor = OPENAI
 
     def __init__(
         self,
@@ -54,10 +58,7 @@ class OpenAISTT(BaseAiohttpClient, STT):
     async def transcribe(self, audio: bytes, *, sample_rate_hz: int = 16000) -> str:
         if not audio:
             return ""
-        if not self.api_key and not self.endpoint:
-            raise RuntimeError(
-                "voice.providers.openai.api_key is required in config.yaml for OpenAISTT"
-            )
+        self._require_credentials()
         wav_bytes = pcm16_to_wav_bytes(audio, sample_rate_hz=sample_rate_hz)
         form = aiohttp.FormData()
         form.add_field("file", wav_bytes, filename="driver.wav", content_type="audio/wav")
@@ -65,18 +66,17 @@ class OpenAISTT(BaseAiohttpClient, STT):
         if self.language:
             form.add_field("language", self.language)
 
-        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         session = await self._get_session()
-        async with session.post(self._url(), data=form, headers=headers) as resp:
-            if resp.status >= 400:
-                body = await resp.text()
-                raise RuntimeError(f"OpenAI STT error ({resp.status}): {body}")
+        async with session.post(self._url(), data=form, headers=self.vendor.auth_headers(self.api_key)) as resp:
+            await self._raise_for_status(resp, "STT")
             payload = await resp.json()
         return str(payload.get("text", "")).strip()
 
 
 class GeminiSTT(BaseAiohttpClient, STT):
     """Gemini generateContent audio-to-text transcription client via aiohttp."""
+
+    vendor = GEMINI
 
     def __init__(
         self,
@@ -105,10 +105,7 @@ class GeminiSTT(BaseAiohttpClient, STT):
     async def transcribe(self, audio: bytes, *, sample_rate_hz: int = 16000) -> str:
         if not audio:
             return ""
-        if not self.api_key and not self.endpoint:
-            raise RuntimeError(
-                "voice.providers.gemini.api_key is required in config.yaml for GeminiSTT"
-            )
+        self._require_credentials()
         wav_bytes = pcm16_to_wav_bytes(audio, sample_rate_hz=sample_rate_hz)
         b64 = base64.b64encode(wav_bytes).decode("ascii")
         lang_hint = f" Expected language: {self.language}." if self.language else ""
@@ -129,15 +126,9 @@ class GeminiSTT(BaseAiohttpClient, STT):
             ],
             "generationConfig": {"temperature": 0.0},
         }
-        headers: dict[str, str] = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["x-goog-api-key"] = self.api_key
-
         session = await self._get_session()
-        async with session.post(self._url(), json=body, headers=headers) as resp:
-            if resp.status >= 400:
-                err_text = await resp.text()
-                raise RuntimeError(f"Gemini STT error ({resp.status}): {err_text}")
+        async with session.post(self._url(), json=body, headers=self._json_headers()) as resp:
+            await self._raise_for_status(resp, "STT")
             data = await resp.json()
 
         candidates = data.get("candidates") or []
