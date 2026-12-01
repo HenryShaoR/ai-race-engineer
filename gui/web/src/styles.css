@@ -434,6 +434,7 @@ select option.fastest { color: var(--series-4); font-weight: 600; }
 .sectors tbody tr + tr { border-top: 1px solid var(--grid); }
 .sectors td.running { color: var(--accent-text); }
 .sectors td.pb { color: var(--good); }
+.sectors td.sb { color: var(--series-4); }
 
 .track-map { width: 100%; max-width: 300px; display: block; margin: 0 auto; }
 .track-maps { display: flex; gap: 12px; flex-wrap: wrap; }

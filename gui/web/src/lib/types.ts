@@ -27,6 +27,8 @@ export interface DriverStanding {
   in_pits: boolean;
   tyre_compound: string | null;
   pit_stops: number | null;
+  /** The car's best time in each sector this session, where the game reports it (F1). */
+  best_sectors_ms?: (number | null)[] | null;
 }
 
 export interface StandingsDomain {

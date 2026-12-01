@@ -9,7 +9,7 @@ import { Badge, Card, Empty, Stat } from "../components/ui";
 import { api, useApi } from "../lib/api";
 import { clock, DASH, dateTime, label, lapTime, num } from "../lib/format";
 import { useGameNames } from "../lib/games";
-import { bestSectors, lapSectors, liveSectors, personalBests } from "../lib/sectors";
+import { bestSectors, lapSectors, liveSectors, type SectorMark, sectorMarks, sessionBestSectors } from "../lib/sectors";
 import { mixedCompounds } from "../lib/tyres";
 import { useNow } from "../lib/useNow";
 import type { FlagType, Lap, PitEstimate, SessionSummary, TrackOutline, TyreCorner } from "../lib/types";
@@ -156,23 +156,26 @@ function Sectors() {
   const last = completed.at(-1);
   const live = liveSectors(car);
   const done = lapSectors(last);
-  // Green: a personal best sector, against the laps before it.
-  const livePb = personalBests(live.map((s) => (s.running ? null : s.ms)), bestSectors(completed), !car?.current_lap_invalid);
-  const lastPb = last
-    ? personalBests(done, bestSectors(completed.filter((l) => l.lap_number < last.lap_number)), last.is_valid)
-    : [false, false, false];
-  const tone = (pb: boolean, running = false) => (running ? "running" : pb ? "pb" : "");
+  // Purple: the session's fastest by anyone (F1 reports every car's); green: a personal best,
+  // against the laps before it.
+  const sessionBest = sessionBestSectors(useDash((s) => s.domains.standings));
+  const liveMarks = sectorMarks(live.map((s) => (s.running ? null : s.ms)), bestSectors(completed), sessionBest,
+                                !car?.current_lap_invalid);
+  const lastMarks: SectorMark[] = last
+    ? sectorMarks(done, bestSectors(completed.filter((l) => l.lap_number < last.lap_number)), sessionBest, last.is_valid)
+    : [null, null, null];
+  const tone = (mark: SectorMark, running = false) => (running ? "running" : mark ?? "");
   return (
     <table className="sectors">
       <thead><tr><th /><th>S1</th><th>S2</th><th>S3</th></tr></thead>
       <tbody>
         <tr>
           <th>This lap</th>
-          {live.map((s, i) => <td key={i} className={tone(livePb[i], s.running)}>{secs(s.ms)}</td>)}
+          {live.map((s, i) => <td key={i} className={tone(liveMarks[i], s.running)}>{secs(s.ms)}</td>)}
         </tr>
         <tr>
           <th>Last lap{last ? ` (L${last.lap_number})` : ""}</th>
-          {done.map((ms, i) => <td key={i} className={tone(lastPb[i])}>{secs(ms)}</td>)}
+          {done.map((ms, i) => <td key={i} className={tone(lastMarks[i])}>{secs(ms)}</td>)}
         </tr>
       </tbody>
     </table>
@@ -363,6 +366,8 @@ function StandingsCard() {
   const standings = useDash((s) => s.domains.standings);
   const playback = useDashSource().mode === "playback";
   const entries = [...(standings?.entries ?? [])].sort((a, b) => a.position - b.position);
+  const bests = entries.map((e) => e.best_lap_ms).filter((ms): ms is number => !!ms);
+  const fastest = bests.length ? Math.min(...bests) : null;  // purple, as the session's fastest lap
   return (
     <Card title="Standings" className="area-standings">
       {entries.length === 0 ? (
@@ -381,7 +386,7 @@ function StandingsCard() {
                 <td>{e.driver_name ?? `Car ${e.car_index}`}</td>
                 <td>{e.current_lap}</td>
                 <td>{lapTime(e.last_lap_ms)}</td>
-                <td>{lapTime(e.best_lap_ms)}</td>
+                <td className={e.best_lap_ms && e.best_lap_ms === fastest ? "best" : ""}>{lapTime(e.best_lap_ms)}</td>
                 <td>{e.position === 1 ? "" : num(e.gap_to_leader_s, 1, "s")}</td>
                 <td>{e.position === 1 ? "" : num(e.gap_to_car_ahead_s, 1, "s")}</td>
                 <td>{e.in_pits ? <Badge tone="info">PIT</Badge> : null}</td>
