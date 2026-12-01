@@ -44,7 +44,8 @@ UPDATE_GOLDEN=1 python -m pytest tests/golden    # regenerate golden snapshots (
   | Units and conversions | `common/units.py` |
   | Laps remaining | `common/race_math.py` |
   | Event metadata (priority, TTL, response, mutability, required fields, what an all-clear clears, optional events, once-per-lap flags) | `common/events/catalog.py` |
-  | Upsert SQL | `common/db.py` |
+  | Upsert SQL (`upsert()` builds them from a column list) | `common/db.py` |
+  | Penalty vocabulary (`PenaltyCategory`, `PenaltyKind`) | `common/events/penalties.py` |
   | Gemini schema rules | `common/gemini_schema.py` |
   | Shared-memory block names and sizes | the spec's `block_specs()` |
 
@@ -59,7 +60,7 @@ UPDATE_GOLDEN=1 python -m pytest tests/golden    # regenerate golden snapshots (
   - the `Tool` subclasses;
   - the `VoiceBackend` interface;
   - the per-event registries (`_PROMPTS` in `voice/events.py`, `_active_detectors` in `subscriptions/service.py`).
-- **Talk through public interfaces.** Never read or write another object's `_private` attribute, in `src/` or in tests. If you need it, add a method or property.
+- **Talk through public interfaces.** Never read or write another object's `_private` attribute, in `src/` or in tests, and never import a private name in a test. If you need it, add a method or property, or let the test inject the collaborator. `tests/test_architecture.py` enforces this.
 - **Small units.** ruff limits functions to complexity 12 and 50 statements (devtools are exempt). Split long functions into named helpers, one per step or per section of a result. Never silence them with `# noqa: C901` / `PLR0915`.
 - **Typed data:**
   - frozen dataclasses for values;
@@ -80,7 +81,7 @@ UPDATE_GOLDEN=1 python -m pytest tests/golden    # regenerate golden snapshots (
   3. If it is an LLM event, add a prompt to `_PROMPTS` (`voice/events.py`). If it is a callout, add a phrase to `DEFAULT_CALLOUT_PHRASES` (`audio/callouts.py`). If it is subscribable, add an "already active" detector to `_active_detectors`.
   4. Add tests in `tests/sampler/rules/` with `tests/support/rules.py` (`frame`, `RuleDriver`).
 - **New harness tool:**
-  1. Add a service method on a `TelemetryService` subclass that starts with `self._read(...)`.
+  1. Add a service method on a `TelemetryService` subclass that starts with `self._read(...)`. When another service reads its result, return a frozen dataclass with `to_tool_result()` (see `FuelStatus`) and serialise it only in the tool-facing method.
   2. Add a `Tool` subclass in `harness/tools/` with `name`, `description`, `params_schema` and `required_fields`.
   3. Register it in `build_default_registry()`. If it is a new service, add it to `HarnessServices.build()`.
   4. Add it to `_TOOL_CALLS` in `devtools/golden.py` if it only reads.

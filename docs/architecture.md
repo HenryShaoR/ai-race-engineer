@@ -13,7 +13,8 @@ Only `racing/sampler/games/` (one package per game family) knows any game's data
 - the sampler and the app do not import each other; CLIs that wire both together live in `racing/cli/`;
 - the agent imports only `racing.app.harness`;
 - the GUI (`racing/gui/`, a third process) starts the sampler and agent only as subprocesses (`python -m ...`) and reads the database through `racing.app.harness`; it imports neither process, nor `racing.cli` or devtools, and nothing imports it;
-- game ids are compared only in game modules, the registry, `common/games.py` and devtools.
+- game ids are compared only in game modules, the registry, `common/games.py` and devtools;
+- no object reads another object's `_private` attributes (in `src/` or in tests), tests import no private names, and no test module imports another (shared helpers live in `tests/support/`).
 
 Every process calls `common/process.install_graceful_shutdown()` first: a supervisor stops a child with Ctrl+Break, which then raises `KeyboardInterrupt` so the session is closed and the heartbeat says `stopped`. A replay started with `--wall-clock` (the default at `--speed > 0`) shifts the recording's timestamps to the current time, so a live agent can follow it.
 
@@ -29,7 +30,7 @@ Every process calls `common/process.install_graceful_shutdown()` first: a superv
 | Buffers | `sampler/buffers/` | UDP, shared memory (`ShmBuffer` with one `Consistency` strategy per block, plus an optional `WriteGuard`), replay and composite. `SlotStore` holds the latest slot per channel. |
 | `FieldMapDecoder` | `sampler/decoders/field_map.py` | Decodes changed channels through the field map, then runs the overrides. `prepare()` parses the snapshot once into the game's view, and `derive_events()` adds events derived from state changes. |
 | `FrameOverride` | `sampler/decoders/overrides.py` | Logic a field map cannot express. An override declares its trigger `channels` and the fields it `provides`; capabilities and freshness follow from that. |
-| Components | `sampler/decoders/components/` | `GameClock` (F1 flashbacks), `SessionUidTracker` (session ids for games that have none), `LapValidity` (the player's per-lap verdicts; `LapValidityLatch` for games that flag the lap, `AcLapValidity` for AC) and `PenaltyTracker` with `penalty_issued`/`penalty_served` (one payload shape for player penalties). |
+| Components | `sampler/decoders/components/` | `GameClock` (F1 flashbacks), `SessionUidTracker` (session ids for games that have none), `LapValidity` (the player's per-lap verdicts; `LapValidityLatch` for games that flag the lap, `AcLapValidity` for AC) and `PenaltyTracker` with `penalty_issued`/`penalty_served` (one payload shape for player penalties; its `PenaltyCategory` / `PenaltyKind` vocabulary lives in `common/events/penalties.py`, which the app reads too). |
 | `SessionStore` | `sampler/session_store.py` | Maps frames to `sessions` rows; heartbeat. Merging a placeholder session also moves the app's conversation and subscription rows (the one cross-process write, see IMPLEMENTATION_PLAN.md section 6). |
 | `ContextTracker` | `sampler/context.py` | Per-tick facts computed once: lap change, final lap, pit entry and exit, rewind. |
 | Rules | `sampler/rules/` | `EventRule.observe()` resets on a new session, handles a rewind, then evaluates. `NativeEventRule` maps decoder events; `RaceFinishFilter` holds `race_finished` back until the player's finish. |
@@ -48,9 +49,9 @@ Every process calls `common/process.install_graceful_shutdown()` first: a superv
 
 ## App
 
-- **Harness**: `HarnessServices` builds every service once. Services extend `TelemetryService`, whose `_read()` is the shared "active session, field supported, data received" guard. `build_default_registry(services)` creates the tools.
+- **Harness**: `HarnessServices` builds every service once. Services extend `TelemetryService`, whose `_read()` is the shared "active session, field supported, data received" guard (`capability` is a field name, or a test over the capabilities such as "any tyre field"). The fuel, tyre and gap services return typed results (`FuelStatus`, `TyreStatus`, `Leaderboard`, `GapReading`) that other services and the race summary read by attribute; each turns into a `ToolResult` only at the tool boundary (`to_tool_result()`). `build_default_registry(services)` creates the tools.
 - **Agent**: `RaceEngineerAgent` talks to the `VoiceBackend` interface only: `start`, `driver_turn`, `event_turn`, `set_system_prompt`, `prewarm`, `maybe_resync` and `model_identity`. It talks to `PushToTalk` through `add_listener`. `EventPolicy.decide` runs, in order: expiry and duplicates, `_quiet`, `_throttled`, `_spoken`.
-- **Voice backends**: `RealtimeBackend` owns the WebSocket session (open, receive loop, reconnect and resync); its `RealtimeTurns` collects the turn in flight from server frames, runs tool calls through `ToolExecutor` and completes the turn. Provider subclasses (OpenAI, Gemini) only map messages. The turn-based `VoicePipeline` runs each turn as a `_TurnRun`: transcribe, think with the tool loop, and synthesize.
+- **Voice backends**: `RealtimeBackend` owns the WebSocket session (open, receive loop, reconnect and resync); its `RealtimeTurns` collects the turn in flight from server frames, runs tool calls through `ToolExecutor` and completes the turn. Provider subclasses (OpenAI, Gemini) only map messages. The turn-based `VoicePipeline` runs each turn as a `_TurnRun`: transcribe, think with the tool loop, and synthesize. Its HTTP providers share `BaseAiohttpClient` (a `Vendor` names the config key, error label and auth header); the LLM clients stream through `_SseLLMClient`.
 
 ## Config
 

@@ -699,7 +699,8 @@ See `docs/architecture.md` for the roles of the main classes and the "Adding a g
 race-engineer/
   src/racing/
     common/        canonical.py (model + NativeCode + CANONICAL_FIELDS), serde.py, units.py, race_math.py,
-                   events/catalog.py (EventType, EVENT_CATALOG), games.py (GameRules), config.py, db.py,
+                   events/catalog.py (EventType, EVENT_CATALOG), events/penalties.py (PenaltyCategory,
+                   PenaltyKind), games.py (GameRules), config.py, db.py (migrations, upsert statements),
                    gemini_schema.py, schema.sql, migrations/
     sampler/
       main.py, sampler.py (tick loop), session_store.py, context.py, completed_lap.py,
