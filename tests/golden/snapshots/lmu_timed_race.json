@@ -24,6 +24,7 @@
     "entries": [
      {
       "best_lap_ms": 100000,
+      "best_sectors_ms": null,
       "car_index": 0,
       "current_lap": 4,
       "driver_name": "Driver 0",
@@ -528,6 +529,7 @@
      "entries": [
       {
        "best_lap_ms": null,
+       "best_sectors_ms": null,
        "car_index": 0,
        "current_lap": 1,
        "driver_name": "Driver 0",
@@ -683,6 +685,7 @@
      "entries": [
       {
        "best_lap_ms": 100000,
+       "best_sectors_ms": null,
        "car_index": 0,
        "current_lap": 4,
        "driver_name": "Driver 0",
@@ -753,7 +756,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "4bdcaa98f861a4daef4a0db38666578f5f0d4b6ced02ab05597c70cd2943c87b"
+  "sha256": "171aafd9018a42dd8cbedf11690065c2a3bc2e11a1b9b7e23b21f3d4c783271c"
  },
  "sessions": [
   {

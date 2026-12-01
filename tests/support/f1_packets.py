@@ -26,6 +26,7 @@ from racing.sampler.games.f1.f1_25 import (
     PACKET_MOTION,
     PACKET_PARTICIPANTS,
     PACKET_SESSION,
+    PACKET_SESSION_HISTORY,
     F125Spec,
 )
 from racing.sampler.games.f1.f1_26 import (
@@ -210,6 +211,24 @@ class F1PacketWriter:
                 )
             )
         return header + bytes(body) + b"\xff\xff"
+
+    def pack_session_history_packet(
+        self,
+        *,
+        car_index: int,
+        laps: list[tuple[int, int, int, int]],
+        best_lap: int = 0,
+        best_sector_laps: tuple[int, int, int] = (0, 0, 0),
+        session_uid: int = 123456789,
+    ) -> bytes:
+        """Build a PacketSessionHistoryData payload (1460 B): ``laps`` are (lap, S1, S2, S3) in ms."""
+        header = self.pack_header(packet_id=PACKET_SESSION_HISTORY, session_uid=session_uid)
+        body = bytearray(struct.pack("<7B", car_index, len(laps), 0, best_lap, *best_sector_laps))
+        for lap_ms, *sectors in laps[:100]:
+            split = [part for ms in sectors for part in (ms % 60_000, ms // 60_000)]
+            body.extend(struct.pack("<IHBHBHBB", lap_ms, *split, 0x0F))
+        body.extend(bytes(14 * (100 - min(len(laps), 100)) + 8 * 3))
+        return header + bytes(body)
 
     def pack_participants_packet(
         self,
