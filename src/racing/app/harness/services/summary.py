@@ -9,7 +9,7 @@ from racing.app.harness.records import ToolResult
 from racing.app.harness.repositories.base import RaceRepository
 from racing.app.harness.services.ers import ErsService
 from racing.app.harness.services.events import EventQueryService
-from racing.app.harness.services.fuel import FuelService
+from racing.app.harness.services.fuel import FuelService, FuelStatus
 from racing.app.harness.services.gap import GapService
 from racing.app.harness.services.health import enrich_capabilities, telemetry_health
 from racing.app.harness.services.tyres import TyreService, TyreStatus
@@ -81,18 +81,17 @@ class RaceSummaryService:
         flags = flags_snap.state if flags_snap is not None else None
 
         tyres = self._tyres.tyre_status()
-        fuel_res = self._fuel.get_fuel_status()
+        fuel = self._fuel.fuel_status()
         gaps_section = self._gaps_section(own_car)
         events_res = self._events.get_recent_events(n=5)
-        fuel = _data(fuel_res)
         standings_snap = snapshots.get(DomainName.STANDINGS)
 
         strategy_section = {
             "in_pits": own_car.in_pits if own_car is not None else None,
             "pit_stops": _player_pit_stops(standings_snap.state if standings_snap is not None else None),
-            "refueling_allowed": fuel.get("refueling_allowed") if fuel is not None else None,
-            "fuel_saving_needed": fuel.get("fuel_saving_needed") if fuel is not None else None,
-            "pit_needed_for_fuel": fuel.get("pit_needed_for_fuel") if fuel is not None else None,
+            "refueling_allowed": None if isinstance(fuel, ToolResult) else fuel.refueling_allowed,
+            "fuel_saving_needed": None if isinstance(fuel, ToolResult) else fuel.finish.fuel_saving_needed,
+            "pit_needed_for_fuel": None if isinstance(fuel, ToolResult) else fuel.finish.pit_needed_for_fuel,
             "estimated_tyre_laps_to_cliff": None if isinstance(tyres, ToolResult) else tyres.laps_to_cliff,
             "wing_damage_fl_pct": own_car.wing_damage_fl_pct if own_car is not None else None,
             "wing_damage_fr_pct": own_car.wing_damage_fr_pct if own_car is not None else None,
@@ -121,7 +120,7 @@ class RaceSummaryService:
             },
             "position_and_gaps": gaps_section,
             "tyres": _tyre_section(tyres),
-            "fuel": _fuel_section(fuel_res),
+            "fuel": _fuel_section(fuel),
             "ers": self._ers_section(),
             "conditions": {
                 "flag": flags.flag.value if flags is not None else None,
@@ -196,20 +195,23 @@ def _tyre_section(tyres: TyreStatus | ToolResult) -> dict[str, Any]:
     }
 
 
-def _fuel_section(res: ToolResult) -> dict[str, Any]:
-    data = _data(res)
-    if data is None:
-        return {"available": False, "reason": res.reason}
+def _fuel_section(fuel: FuelStatus | ToolResult) -> dict[str, Any]:
+    if isinstance(fuel, ToolResult):
+        return {"available": False, "reason": fuel.reason}
     section: dict[str, Any] = {
         "available": True,
-        **{key: data[key] for key in (
-            "fuel_in_tank_kg", "fuel_remaining_laps", "remaining_laps_provenance", "burn_per_lap_kg",
-            "margin_laps", "refueling_allowed", "fuel_saving_needed", "pit_needed_for_fuel",
-        )},
+        "fuel_in_tank_kg": fuel.fuel_in_tank_kg,
+        "fuel_remaining_laps": fuel.fuel_remaining_laps,
+        "remaining_laps_provenance": fuel.remaining_laps_provenance,
+        "burn_per_lap_kg": fuel.burn_per_lap_kg,
+        "margin_laps": fuel.finish.margin_laps,
+        "refueling_allowed": fuel.refueling_allowed,
+        "fuel_saving_needed": fuel.finish.fuel_saving_needed,
+        "pit_needed_for_fuel": fuel.finish.pit_needed_for_fuel,
     }
-    if "energy" in data:  # LMU: virtual energy, often the binding limit
-        section["energy"] = data["energy"]
-        section["limiting_resource"] = data["limiting_resource"]
+    if fuel.energy is not None:  # LMU: virtual energy, often the binding limit
+        section["energy"] = fuel.energy
+        section["limiting_resource"] = fuel.limiting_resource
     return section
 
 
