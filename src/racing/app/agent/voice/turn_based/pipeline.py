@@ -53,12 +53,12 @@ class VoicePipeline:
         self.llm = llm
         self.tts = tts
         self.history_stt = history_stt
-        self._history_stt_timeout_s = max(0.05, float(history_stt_timeout_s))
-        self._audio_io = audio_io
-        self._harness = harness
-        self._input_sample_rate_hz = int(input_sample_rate_hz)
-        self._max_tool_rounds = int(max_tool_rounds)
-        self._clock = clock
+        self.history_stt_timeout_s = max(0.05, float(history_stt_timeout_s))
+        self.audio_io = audio_io
+        self.harness = harness
+        self.input_sample_rate_hz = int(input_sample_rate_hz)
+        self.max_tool_rounds = int(max_tool_rounds)
+        self.clock = clock
 
     async def run_turn(
         self,
@@ -103,7 +103,7 @@ class _TurnRun:
         self.turn = turn
         self.tools = tools
         self.cancel_event = cancel_event
-        self.t0 = pipeline._clock()
+        self.t0 = pipeline.clock()
         self.messages: list[dict[str, Any]] = []
         self.text_out_parts: list[str] = []
         self.audio_out_chunks: list[bytes] = []
@@ -121,14 +121,14 @@ class _TurnRun:
         return self.cancel_event is not None and self.cancel_event.is_set()
 
     def _since_start_ms(self) -> float:
-        return max(0.0, (self.p._clock() - self.t0) * 1000.0)
+        return max(0.0, (self.p.clock() - self.t0) * 1000.0)
 
     def _play(self, frame: AudioFrame) -> None:
         if self.first_audio_ms is None:
             self.first_audio_ms = self._since_start_ms()
         if frame.pcm_bytes:
             self.audio_out_chunks.append(frame.pcm_bytes)
-            self.p._audio_io.play(frame)
+            self.p.audio_io.play(frame)
 
     # ------------------------------------------------------------------ stage 1: transcribe
 
@@ -136,9 +136,9 @@ class _TurnRun:
         """Transcribe the driver's audio; False when the turn ends here (cancelled or empty)."""
         stt = self.p.stt
         assert stt is not None
-        t_stt = self.p._clock()
-        transcript = await stt.transcribe(self.turn.audio_in, sample_rate_hz=self.p._input_sample_rate_hz)
-        self.turn.latency_ms["stt_ms"] = round(max(0.0, (self.p._clock() - t_stt) * 1000.0), 2)
+        t_stt = self.p.clock()
+        transcript = await stt.transcribe(self.turn.audio_in, sample_rate_hz=self.p.input_sample_rate_hz)
+        self.turn.latency_ms["stt_ms"] = round(max(0.0, (self.p.clock() - t_stt) * 1000.0), 2)
         self.turn.text_in = transcript.strip() or None
         if self.cancelled():
             self.turn.cancelled = True
@@ -151,9 +151,9 @@ class _TurnRun:
     def start_history_stt(self) -> None:
         """Audio goes straight to the LLM; transcribe it alongside, for the history only."""
         assert self.p.history_stt is not None
-        self.history_t0 = self.p._clock()
+        self.history_t0 = self.p.clock()
         self.history_task = asyncio.create_task(
-            self.p.history_stt.transcribe(self.turn.audio_in, sample_rate_hz=self.p._input_sample_rate_hz)
+            self.p.history_stt.transcribe(self.turn.audio_in, sample_rate_hz=self.p.input_sample_rate_hz)
         )
 
     def build_messages(
@@ -168,7 +168,7 @@ class _TurnRun:
             user_msg: dict[str, Any] = {"role": "user", "content": "\n".join(parts)}
             if llm.accepts_audio and turn.audio_in:
                 user_msg["audio_in"] = turn.audio_in
-                user_msg["sample_rate_hz"] = self.p._input_sample_rate_hz
+                user_msg["sample_rate_hz"] = self.p.input_sample_rate_hz
             self.messages.append(user_msg)
 
     # ------------------------------------------------------------------ stage 2: think and tools
@@ -176,7 +176,7 @@ class _TurnRun:
     async def think(self) -> None:
         try:
             emitted = 0  # sentences sent to TTS over all rounds
-            for _round in range(self.p._max_tool_rounds):
+            for _round in range(self.p.max_tool_rounds):
                 if self.cancelled():
                     break
                 text, calls, emitted = await self._stream_round(emitted)
@@ -251,7 +251,7 @@ class _TurnRun:
                 for tc in calls
             ],
         })
-        executor = ToolExecutor(self.p._harness, self.p._clock)
+        executor = ToolExecutor(self.p.harness, self.p.clock)
         for tc in calls:
             if self.cancelled():
                 break
@@ -333,7 +333,7 @@ class _TurnRun:
 
     async def _stop(self, tasks: list[asyncio.Task[Any]]) -> None:
         self.turn.cancelled = True
-        self.p._audio_io.flush_output()
+        self.p.audio_io.flush_output()
         for task in tasks:
             if not task.done():
                 task.cancel()
@@ -346,12 +346,12 @@ class _TurnRun:
         if self.turn.cancelled:
             await _cancel_quietly(task)
             return
-        timeout_s = self.p._history_stt_timeout_s
+        timeout_s = self.p.history_stt_timeout_s
         try:
             transcript = await asyncio.wait_for(task, timeout=timeout_s)
             if self.history_t0 is not None:
                 self.turn.latency_ms["history_stt_ms"] = round(
-                    max(0.0, (self.p._clock() - self.history_t0) * 1000.0), 2
+                    max(0.0, (self.p.clock() - self.history_t0) * 1000.0), 2
                 )
             if self.turn.text_in is None and transcript.strip():
                 self.turn.text_in = transcript.strip()
