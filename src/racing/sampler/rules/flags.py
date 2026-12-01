@@ -152,13 +152,12 @@ class SafetyCarTracker:
                 events.append(_event(EventType.SAFETY_CAR, ts, lap, f"sc:{change.current.value}:{lap}",
                                      {"status": change.current.value, "active": True}))
             elif change.current == SafetyCarStatus.NONE and change.previous in _SC_ACTIVE:
-                cleared = "vsc" if change.previous == SafetyCarStatus.VIRTUAL else "safety_car"
-                events.append(_green(ts, lap, {"cleared": cleared, "restart": True},
+                events.append(_green(ts, lap, {"cleared": change.previous.value, "restart": True},
                                      (EventType.SAFETY_CAR, EventType.YELLOW_FLAG)))
         if self.ending.active and self.state.active in _SC_ACTIVE and not self.warned:
             self.warned = True
             events.append(_event(EventType.SAFETY_CAR, ts, lap, f"sc:ending:{self.deployments}",
-                                 {"status": "ending", "previous": self.state.active.value, "active": True}))
+                                 {"status": self.state.active.value, "ending": True, "active": True}))
         return events
 
 

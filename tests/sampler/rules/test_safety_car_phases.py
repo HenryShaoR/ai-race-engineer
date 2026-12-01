@@ -30,7 +30,7 @@ def test_vsc_deploy_ending_and_restart() -> None:
     race = _Race()
     assert race.run(NONE) == []
     assert race.run(VSC) == [("safety_car", {"status": "vsc", "active": True})]
-    assert race.run(VSC, ending=True) == [("safety_car", {"status": "ending", "previous": "vsc", "active": True})]
+    assert race.run(VSC, ending=True) == [("safety_car", {"status": "vsc", "ending": True, "active": True})]
     assert race.run(VSC, ending=True, ticks=10) == []  # warned once
     restart = race.run(NONE)
     assert restart == [("green_flag", {"cleared": "vsc", "restart": True})]
@@ -43,7 +43,7 @@ def test_a_second_safety_car_is_warned_again() -> None:
     race.run(NONE)
     assert race.run(FULL, lap=9) == [("safety_car", {"status": "sc", "active": True})]
     assert race.run(FULL, ending=True, lap=9) == [
-        ("safety_car", {"status": "ending", "previous": "sc", "active": True})]
+        ("safety_car", {"status": "sc", "ending": True, "active": True})]
 
 
 def test_the_restart_green_is_the_only_green_when_the_caution_yellow_clears() -> None:
