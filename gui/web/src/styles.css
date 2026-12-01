@@ -427,7 +427,9 @@ select option.fastest { color: var(--series-4); font-weight: 600; }
 .tyre.warn .bar > span, .bar.warn > span { background: var(--warn); }
 .tyre.bad .bar > span, .bar.bad > span { background: var(--bad); }
 
-.sectors { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+/* Fixed columns: the times keep their places from lap 1 (all dashes) to a full lap of times. */
+.sectors { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; table-layout: fixed; }
+.sectors th:first-child { width: 31%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sectors th { color: var(--muted); font-weight: 500; font-size: 12px; text-align: left; padding: 4px 6px 4px 0; }
 .sectors thead th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
 .sectors td { font-size: 15px; font-weight: 600; padding: 4px 6px; }
@@ -474,7 +476,11 @@ select option.fastest { color: var(--series-4); font-weight: 600; }
 .chat-input input { flex: 1; min-width: 0; }
 .chat-input .error { flex-basis: 100%; }
 .callout-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-.callout-grid button { justify-content: flex-start; }
+/* Long names ("Virtual safety car ending") wrap inside the button rather than touch its edges. */
+.callout-grid button {
+  justify-content: flex-start; text-align: left; white-space: normal; line-height: 1.25;
+  height: auto; min-height: var(--control-h); padding: 6px 12px;
+}
 .latency { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .latency-bar { position: relative; flex: 0 1 240px; height: 6px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
 .latency-bar span { position: absolute; top: 0; bottom: 0; }

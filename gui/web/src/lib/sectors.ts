@@ -53,12 +53,15 @@ export function sessionBestSectors(standings: StandingsDomain | null | undefined
 export type SectorMark = "sb" | "pb" | null;
 
 /** Purple ("sb") for the session's fastest sector by anyone, else green ("pb") for a personal
- *  best; nothing on an invalid lap. */
+ *  best; nothing on an invalid lap. ``later`` holds a later lap's finished sectors (the lap being
+ *  driven, when it is valid): a sector it has beaten is no longer either. */
 export function sectorMarks(times: (number | null)[], earlierBest: (number | null)[], sessionBest: (number | null)[],
-                            valid: boolean): SectorMark[] {
+                            valid: boolean, later: (number | null)[] = [null, null, null]): SectorMark[] {
   const pb = personalBests(times, earlierBest, valid);
   return times.map((ms, i) => {
     if (!valid || ms === null) return null;
+    const since = later[i];
+    if (since !== null && since !== undefined && since < ms) return null;
     const best = sessionBest[i];
     if (best !== null && ms <= best + SESSION_BEST_SLACK_MS) return "sb";
     return pb[i] ? "pb" : null;

@@ -61,6 +61,11 @@ describe("session best sectors", () => {
     expect(sectorMarks([28684, 38410, 21638], [29000, 39000, 22000], session, true)).toEqual(["sb", "pb", "sb"]);
     expect(sectorMarks([28700, 39500, null], [28600, 39000, 22000], session, true)).toEqual([null, null, null]);
     expect(sectorMarks([28000, 37000, 21000], [29000, 39000, 22000], session, false)).toEqual([null, null, null]);
+    // A sector the lap being driven has since beaten loses its colour; an equal one keeps it.
+    expect(sectorMarks([28684, 38410, 21638], [29000, 39000, 22000], session, true, [28500, 38410, null]))
+      .toEqual([null, "pb", "sb"]);
+    // Beaten by 1 ms is beaten: the rounding allowance is only for the game's own history.
+    expect(sectorMarks([28684, 38410, 21638], [29000, 39000, 22000], session, true, [28683, null, null])[0]).toBeNull();
     // Games without every car's sectors: green only.
     expect(sectorMarks([28000, 39500, null], [29000, 39000, null], [null, null, null], true)).toEqual(["pb", null, null]);
   });

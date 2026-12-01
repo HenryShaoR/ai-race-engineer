@@ -157,12 +157,14 @@ function Sectors() {
   const live = liveSectors(car);
   const done = lapSectors(last);
   // Purple: the session's fastest by anyone (F1 reports every car's); green: a personal best,
-  // against the laps before it.
+  // against the laps before it. The last lap's lose their colour once this lap beats them.
   const sessionBest = sessionBestSectors(useDash((s) => s.domains.standings));
-  const liveMarks = sectorMarks(live.map((s) => (s.running ? null : s.ms)), bestSectors(completed), sessionBest,
-                                !car?.current_lap_invalid);
+  const liveValid = !car?.current_lap_invalid;
+  const liveDone = live.map((s) => (s.running ? null : s.ms));
+  const liveMarks = sectorMarks(liveDone, bestSectors(completed), sessionBest, liveValid);
   const lastMarks: SectorMark[] = last
-    ? sectorMarks(done, bestSectors(completed.filter((l) => l.lap_number < last.lap_number)), sessionBest, last.is_valid)
+    ? sectorMarks(done, bestSectors(completed.filter((l) => l.lap_number < last.lap_number)), sessionBest, last.is_valid,
+                  liveValid ? liveDone : undefined)
     : [null, null, null];
   const tone = (mark: SectorMark, running = false) => (running ? "running" : mark ?? "");
   return (
