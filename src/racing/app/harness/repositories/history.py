@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import asdict, fields
-from typing import Any, Iterable, get_type_hints
+from typing import Any, Iterable, Sequence, get_type_hints
 
 from racing.app.harness.records import ConversationTurnRecord, EventRecord
 from racing.app.harness.repositories.sqlite import SqliteRaceRepository, _row_to_conversation_turn
@@ -71,6 +71,16 @@ _SESSION_SUMMARY = f"""
 def _session_dict(row: sqlite3.Row) -> dict[str, Any]:
     return {key: row[key] for key in row.keys()}
 
+
+
+def _timeline_columns(rows: list[Any], names: Sequence[str]) -> dict[str, Any]:
+    """Rows of (recorded_at, game_time_s, lap_number, *named fields) as one list per column."""
+    columns = list(zip(*rows)) if rows else [()] * (3 + len(names))
+    recorded_at, game_time_s, lap, *fields = columns
+    return {
+        "recorded_at": list(recorded_at), "game_time_s": list(game_time_s), "lap": list(lap),
+        "fields": {name: list(values) for name, values in zip(names, fields)},
+    }
 
 class SqliteHistoryRepository:
     """Session listing and cursor-based reads over the sampler's and agent's tables."""
@@ -143,12 +153,7 @@ class SqliteHistoryRepository:
         rows, total, stride = _thinned(
             self._conn, "samples", f"recorded_at, game_time_s, lap_number{extracts}", where, params, max_points
         )
-        columns = list(zip(*rows)) if rows else [()] * (3 + len(wanted))
-        return {
-            "recorded_at": list(columns[0]), "game_time_s": list(columns[1]), "lap": list(columns[2]),
-            "fields": {name: list(columns[3 + i]) for i, name in enumerate(wanted)},
-            "total": total, "stride": stride,
-        }
+        return {**_timeline_columns(rows, wanted), "total": total, "stride": stride}
 
     def frames(self, session_id: int, start: float, end: float, limit: int = 1000) -> dict[str, Any]:
         """Samples as playback frames (every domain the sample holds) with ``start <= t < end``,
@@ -162,7 +167,7 @@ class SqliteHistoryRepository:
             "SELECT MIN(recorded_at), MAX(recorded_at), COUNT(*) FROM samples WHERE session_id = ?", (int(session_id),)
         ).fetchone()
         return {
-            "frames": [{"t": row[0], "domains": json.loads(row[1])} for row in rows],
+            "frames": [{"t": recorded_at, "domains": json.loads(payload)} for recorded_at, payload in rows],
             "first": first, "last": last, "count": count,
         }
 
@@ -173,12 +178,7 @@ class SqliteHistoryRepository:
             where, params = where + " AND lap_number = ?", [*params, int(lap)]
         select = "recorded_at, game_time_s, lap_number, " + ", ".join(TRACE_COLUMNS)
         rows, total, stride = _thinned(self._conn, "traces", select, where, params, max_points)
-        columns = list(zip(*rows)) if rows else [()] * (3 + len(TRACE_COLUMNS))
-        return {
-            "recorded_at": list(columns[0]), "game_time_s": list(columns[1]), "lap": list(columns[2]),
-            "fields": {name: list(columns[3 + i]) for i, name in enumerate(TRACE_COLUMNS)},
-            "total": total, "stride": stride,
-        }
+        return {**_timeline_columns(rows, TRACE_COLUMNS), "total": total, "stride": stride}
 
     def conversation(self, session_id: int, limit: int = 5000) -> list[dict[str, Any]]:
         return [turn.to_dict() for turn in self.turns_since(0, session_id, limit=limit)]

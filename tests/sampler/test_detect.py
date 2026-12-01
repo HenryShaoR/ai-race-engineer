@@ -76,10 +76,11 @@ def test_auto_keeps_the_first_game_until_it_exits(monkeypatch: pytest.MonkeyPatc
             pass
 
     monkeypatch.setattr(sampler_main, "GameDetector", lambda specs: GameDetector(specs, list_processes=lister))
-    monkeypatch.setattr(sampler_main, "_run_live", fake_run_live)
     monkeypatch.setattr(sampler_main.time, "sleep", lambda _s: None)
     with pytest.raises(_Done):
-        sampler_main._run_auto(default_registry(), load_config(), None, tmp_path / "db", 0.05, None)  # type: ignore[arg-type]
+        sampler_main.run_auto(  # type: ignore[arg-type]
+            default_registry(), load_config(), None, tmp_path / "db", 0.05, None, sample=fake_run_live
+        )
     assert sampled == ["ac", "rf2"]
 
 

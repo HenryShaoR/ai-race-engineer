@@ -30,6 +30,7 @@ from racing.common.canonical import (
     TyresState,
     WeatherState,
 )
+from racing.common.db import UPSERT_SUBSCRIPTION, UPSERT_SUBSCRIPTION_KEEP_PARAMS
 from racing.common.events.catalog import EVENT_CATALOG
 
 _DOMAIN_MODELS: dict[DomainName, type[Any]] = {
@@ -462,14 +463,7 @@ class SqliteSubscriptionRepository(SubscriptionRepository):
         )
         with self._conn:
             self._conn.execute(
-                """
-                INSERT INTO subscriptions (session_id, event_type, subscribed, params, muted_until_lap)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (session_id, event_type) DO UPDATE SET
-                    subscribed      = excluded.subscribed,
-                    params          = COALESCE(excluded.params, subscriptions.params),
-                    muted_until_lap = excluded.muted_until_lap
-                """,
+                UPSERT_SUBSCRIPTION_KEEP_PARAMS,
                 (
                     int(session_id),
                     str(event_type),
@@ -490,14 +484,7 @@ class SqliteSubscriptionRepository(SubscriptionRepository):
         if not items:
             return
         sql = (
-            """
-            INSERT INTO subscriptions (session_id, event_type, subscribed, params, muted_until_lap)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT (session_id, event_type) DO UPDATE SET
-                subscribed      = excluded.subscribed,
-                params          = excluded.params,
-                muted_until_lap = excluded.muted_until_lap
-            """
+            UPSERT_SUBSCRIPTION
             if overwrite
             else """
             INSERT OR IGNORE INTO subscriptions (session_id, event_type, subscribed, params, muted_until_lap)

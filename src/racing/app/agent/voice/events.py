@@ -9,9 +9,13 @@ from typing import Any, Callable
 
 from racing.app.agent.voice.base import Turn, TurnSource
 from racing.app.harness import EventRecord, Harness
-from racing.common.events.catalog import EventType
+from racing.common.canonical import NativeCode
+from racing.common.events.catalog import OPTIONAL_EVENT_TYPES, EventType
+from racing.common.events.penalties import PenaltyCategory, PenaltyKind, penalty_category
 from racing.common.games import is_refueling_allowed
 from racing.common.laps import lap_completed_highlights
+from racing.common.race_math import laps_after_current
+from racing.common.units import ms_to_s
 
 _SILENCE_MARKERS = frozenset({"", "silent", "silence", "no response", "none"})
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -21,14 +25,14 @@ def is_track_limits_warning(event: EventRecord) -> bool:
     """A counted track-limits cut that is only a warning (LMU penalty points, AMS2 black-and-white)."""
     return (
         event.type == EventType.PENALTY_ISSUED
-        and event.payload.get("category") == "warning"
+        and event.payload.get("category") == PenaltyCategory.WARNING
         and "track_limits" in str(event.payload.get("infringement") or "")
     )
 
 
 def is_optional_event(event: EventRecord) -> bool:
     """Events the model may answer with silence: routine laps, position changes, track-limit reminders."""
-    return event.type in (EventType.LAP_COMPLETED, EventType.POSITION_CHANGED) or is_track_limits_warning(event)
+    return event.type in OPTIONAL_EVENT_TYPES or is_track_limits_warning(event)
 
 
 def event_turn(event: EventRecord, **fields: Any) -> Turn:
@@ -130,7 +134,7 @@ def compact_pit_context(harness: Harness) -> dict[str, Any] | None:
     curr_lap = sess.get("current_lap")
     total_laps = sess.get("total_laps")
     laps_remaining = (
-        max(0, int(total_laps) - int(curr_lap))
+        laps_after_current(total_laps, curr_lap)
         if (
             isinstance(curr_lap, int)
             and isinstance(total_laps, int)
@@ -236,11 +240,19 @@ def _prompt_race_finished(event: EventRecord, harness: Harness, header: str, ev_
     )
 
 
+_CATEGORY_ADVICE: dict[PenaltyCategory, str] = {
+    PenaltyCategory.WARNING: "It is only a warning; say so and advise how to avoid further warnings.",
+    PenaltyCategory.LAP_INVALIDATED: "Only the lap time is deleted; it is not a penalty.",
+    PenaltyCategory.DISQUALIFICATION: "The driver is disqualified from the session; say so plainly and calmly.",
+}
+
+
 def _prompt_penalty_issued(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
     if is_track_limits_warning(event):
         return _prompt_track_limits_warning(event, harness, header, ev_json)
     summary = event.payload.get("summary")
     category = event.payload.get("category")
+    known_category = penalty_category(category)
     seconds = event.payload.get("penalty_seconds")
     stop_go = event.payload.get("stop_go_seconds")
     lines = [f"{header} Race control decision on lap {event.lap}."]
@@ -258,25 +270,22 @@ def _prompt_penalty_issued(event: EventRecord, harness: Harness, header: str, ev
             "There is NO time penalty in this decision: never mention seconds or a time "
             "penalty unless penalty_seconds is present."
         )
-    if category == "warning":
-        lines.append("It is only a warning; say so and advise how to avoid further warnings.")
-    elif category == "lap_invalidated":
-        lines.append("Only the lap time is deleted; it is not a penalty.")
-    elif category == "disqualification":
-        lines.append("The driver is disqualified from the session; say so plainly and calmly.")
+    if known_category in _CATEGORY_ADVICE:
+        lines.append(_CATEGORY_ADVICE[known_category])
     lines.append(f"Inform the driver clearly and concisely. Event: {ev_json}")
     return " ".join(lines)
 
 
 def _prompt_penalty_served(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
-    if event.payload.get("penalty") == "served_while_stopped":
+    served = event.payload.get("penalty")
+    if served == PenaltyKind.SERVED_WHILE_STOPPED:
         return (
             f"{header} The driver's penalty was served while stopped in the pit box (lap "
             f"{event.lap}); the game does not say whether it was a stop-and-go or a time "
             "penalty added to the stop. Confirm the penalty is served in one short line "
             f"without naming its type. Event: {ev_json}"
         )
-    kind = "stop-and-go" if event.payload.get("penalty") == "stop_go" else "drive-through"
+    kind = "stop-and-go" if served == PenaltyKind.STOP_GO else "drive-through"
     return (
         f"{header} The driver has served the {kind} penalty (lap {event.lap}). Confirm it is "
         "done in one short line; do not mention any other penalty unless asked. "
@@ -284,20 +293,26 @@ def _prompt_penalty_served(event: EventRecord, harness: Harness, header: str, ev
     )
 
 
+_STRAIGHT_MODE_LABELS: dict[NativeCode, str] = {
+    NativeCode.PARTIAL_STRAIGHT_MODE_STARTED: "Partial Straight Mode enabled (restricted active aero)",
+    NativeCode.PARTIAL_STRAIGHT_MODE_ENDED: "Partial Straight Mode ended (full Straight Mode restored)",
+}
+_OVERTAKE_MODE_STATES: dict[NativeCode, str] = {
+    NativeCode.OVERTAKE_MODE_ENABLED: "enabled",
+    NativeCode.OVERTAKE_MODE_DISABLED: "disabled",
+}
+
+
 def _prompt_drs_state_changed(event: EventRecord, harness: Harness, header: str, ev_json: str) -> str | None:
-    native_code = str(event.payload.get("native_code") or "")
-    if native_code in {"partial_straight_mode_started", "partial_straight_mode_ended"}:
-        label = (
-            "Partial Straight Mode enabled (restricted active aero)"
-            if native_code == "partial_straight_mode_started"
-            else "Partial Straight Mode ended (full Straight Mode restored)"
-        )
+    native_code = event.payload.get("native_code")
+    if native_code in _STRAIGHT_MODE_LABELS:
+        label = _STRAIGHT_MODE_LABELS[NativeCode(native_code)]
         return (
             f"{header} Race control update (lap={event.lap}): {label}. "
             f"Inform the driver briefly using Straight Mode terminology. Event: {ev_json}"
         )
-    if native_code in {"overtake_mode_enabled", "overtake_mode_disabled"}:
-        ov_state = "enabled" if native_code == "overtake_mode_enabled" else "disabled"
+    if native_code in _OVERTAKE_MODE_STATES:
+        ov_state = _OVERTAKE_MODE_STATES[NativeCode(native_code)]
         return (
             f"{header} Race control update (lap={event.lap}): Overtake Mode {ov_state}. "
             f"Inform the driver briefly. Event: {ev_json}"
@@ -435,7 +450,7 @@ def _prompt_lap_completed(event: EventRecord, harness: Harness, header: str, ev_
     lap_time = event.payload.get("lap_time") or "unknown time"
     delta_prev = event.payload.get("delta_to_prev_ms")
     delta_text = (
-        f" Delta to previous lap: {float(delta_prev) / 1000.0:+.3f}s."
+        f" Delta to previous lap: {ms_to_s(float(delta_prev)):+.3f}s."
         if delta_prev is not None
         else ""
     )

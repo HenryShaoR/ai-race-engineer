@@ -99,14 +99,14 @@ def decode_rf2(si: Any, vehicles: list[Any], telems: list[Any], decoder: Any = N
     return decoder.decode(rf2_snapshot(*rf2_blocks(si, vehicles, telems), ts, seq))
 
 
-def _lmu_cars() -> tuple[list[Any], list[Any]]:
+def lmu_cars() -> tuple[list[Any], list[Any]]:
     vehicles = [car(5, 1, mDriverName="Nicky Catsburg"), car(0, 2, mIsPlayer=True, mPitState=4)]
     telems = [tel(5), tel(0, mVirtualEnergy=0.966, mSoC=0.5, mTC=6, mTCMax=11, mABS=0, mABSMax=0,
                            mMotorMap=1, mMotorMapMax=1, mTrackLimitsSteps=11, mFrontTireCompoundName="Medium")]
     return vehicles, telems
 
 
-def _write_rf2_race(path: Path) -> None:
+def write_rf2_race(path: Path) -> None:
     """Formation, green, a local yellow, lap 1 ends in the pit lane with a stop, finish."""
     with RecordingWriter(path, game_id="rf2", transport="shm") as w:
         seq = 0
@@ -130,7 +130,7 @@ def _write_rf2_race(path: Path) -> None:
                 w.write_slot(ch, data, et, seq)
 
 
-def _rf2_events(states: list[dict]) -> list:
+def rf2_events(states: list[dict]) -> list:
     decoder = RF2_SPEC.build_decoder()
     out = []
     for i, kw in enumerate(states):
@@ -140,7 +140,7 @@ def _rf2_events(states: list[dict]) -> list:
     return out
 
 
-def _lmu_events(states: list[tuple[dict, dict]]) -> list:
+def lmu_events(states: list[tuple[dict, dict]]) -> list:
     decoder = LMU_SPEC.build_decoder()
     out = []
     for i, (scoring_kw, tel_kw) in enumerate(states):
@@ -151,12 +151,12 @@ def _lmu_events(states: list[tuple[dict, dict]]) -> list:
     return out
 
 
-def _sample(i: int, lap: int, energy: float, in_pits: bool = False) -> SampleRecord:
+def energy_sample(i: int, lap: int, energy: float, in_pits: bool = False) -> SampleRecord:
     return SampleRecord(id=i, session_id=1, lap_number=lap, sector=1, recorded_at=float(i), game_time_s=None,
                         own_car=OwnCarState(in_pits=in_pits), fuel=FuelState(virtual_energy_pct=energy))
 
 
-def _write_lmu_timed_race(path: Path) -> None:
+def write_lmu_timed_race(path: Path) -> None:
     """Timed 600 s race at 100 s laps: a drive-through on lap 3, track limits, energy limited."""
     with RecordingWriter(path, game_id="lmu", transport="shm") as w:
         for i in range(390):
@@ -175,7 +175,7 @@ def _write_lmu_timed_race(path: Path) -> None:
             w.write_slot("data", lmu_block(si, [me], [me_tel], player_idx=0), et, i + 1)
 
 
-def _penalty_event(**payload: object):
+def penalty_event(**payload: object):
     from racing.app.harness.records import EventRecord
 
     return EventRecord(id=1, session_id=1, type="penalty_issued", priority=2, lap=2, created_at=0.0,

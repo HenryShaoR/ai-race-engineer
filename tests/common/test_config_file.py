@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from unittest import mock
 
 import pytest
 
-from racing.common import config_file
 from racing.common.config_file import read_raw, update_config
 
 ORIGINAL = """\
@@ -100,7 +100,7 @@ def test_a_missing_file_is_created(tmp_path: Path) -> None:
 
 
 def test_without_ruamel_it_still_saves_but_says_comments_were_lost(cfg: Path) -> None:
-    with mock.patch.object(config_file, "_round_trip", return_value=None):
+    with mock.patch.dict(sys.modules, {"ruamel": None, "ruamel.yaml": None}):  # not installed
         result = update_config(cfg, {"log_level": "DEBUG"})
     assert not result.comments_kept
     assert read_raw(cfg)["log_level"] == "DEBUG"

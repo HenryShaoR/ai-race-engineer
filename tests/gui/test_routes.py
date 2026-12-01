@@ -3,29 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 from dataclasses import replace
-from typing import AsyncIterator, Awaitable, Callable
 
-from aiohttp.test_utils import TestClient, TestServer
+from aiohttp.test_utils import TestClient
 
-from racing.gui.app import create_app
-from racing.gui.settings import GuiSettings
-
-
-@contextlib.asynccontextmanager
-async def _client(settings: GuiSettings) -> AsyncIterator[TestClient]:
-    async with TestClient(TestServer(create_app(settings))) as client:
-        yield client
-
-
-def _run(settings: GuiSettings, scenario: Callable[[TestClient], Awaitable[None]]) -> None:
-    async def main() -> None:
-        async with _client(settings) as client:
-            await scenario(client)
-
-    asyncio.run(main())
+from tests.support.gui import run_gui
 
 
 def test_status_reports_the_database_and_processes(settings) -> None:
@@ -39,7 +22,7 @@ def test_status_reports_the_database_and_processes(settings) -> None:
         assert [p["name"] for p in body["processes"]] == ["sampler", "agent"]
         assert {p["state"] for p in body["processes"]} == {"stopped"}
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_games_are_listed_with_their_names(settings) -> None:
@@ -49,7 +32,7 @@ def test_games_are_listed_with_their_names(settings) -> None:
         assert by_id["acc"]["name"] == "Assetto Corsa Competizione"
         assert by_id["f1_25"]["config_section"] == "f1"
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_sessions_are_listed_with_paging(settings) -> None:
@@ -59,7 +42,7 @@ def test_sessions_are_listed_with_paging(settings) -> None:
         assert body["items"][0]["lap_count"] >= 3
         assert (await client.get("/api/sessions?limit=abc")).status == 400
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_recordings_are_listed_and_paths_outside_the_folder_refused(settings) -> None:
@@ -71,7 +54,7 @@ def test_recordings_are_listed_and_paths_outside_the_folder_refused(settings) ->
             assert resp.status == 400, bad
         assert (await client.post("/api/processes/nope/stop")).status == 404
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_switching_databases(settings) -> None:
@@ -80,7 +63,7 @@ def test_switching_databases(settings) -> None:
         assert body["db_profile"] == "replay" and body["active_session"] is None
         assert (await client.post("/api/db/profile", json={"profile": "other"})).status == 400
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_snapshot_and_websocket_hello(settings) -> None:
@@ -94,7 +77,7 @@ def test_snapshot_and_websocket_hello(settings) -> None:
         assert len(hello["processes"]) == 2
         await ws.close()
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_cross_origin_requests_are_refused(settings) -> None:
@@ -105,7 +88,7 @@ def test_cross_origin_requests_are_refused(settings) -> None:
         same = {"Origin": f"http://{client.server.host}:{client.server.port}"}
         assert (await client.get("/api/status", headers=same)).status == 200
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_the_page_explains_how_to_build_the_frontend(settings) -> None:
@@ -114,7 +97,7 @@ def test_the_page_explains_how_to_build_the_frontend(settings) -> None:
         assert resp.status == 200 and "not built yet" in await resp.text()
         assert (await client.get("/api/nothing-here")).status == 404
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_the_built_frontend_is_served_with_client_side_routes(settings, tmp_path) -> None:
@@ -127,7 +110,7 @@ def test_the_built_frontend_is_served_with_client_side_routes(settings, tmp_path
         assert await (await client.get("/sessions/3")).text() == "<div id=root></div>"
         assert await (await client.get("/assets/app.js")).text() == "console.log(1)"
 
-    _run(replace(settings, static_dir=static), scenario)
+    run_gui(replace(settings, static_dir=static), scenario)
 
 
 def test_a_replay_started_from_the_gui_writes_the_replay_database(settings) -> None:
@@ -154,4 +137,4 @@ def test_a_replay_started_from_the_gui_writes_the_replay_database(settings) -> N
         sessions = await (await client.get("/api/sessions")).json()
         assert sessions["total"] == 1 and sessions["items"][0]["event_count"] > 0
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)

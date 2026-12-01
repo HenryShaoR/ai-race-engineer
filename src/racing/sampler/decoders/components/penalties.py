@@ -9,26 +9,18 @@ A disqualification is never "served".
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from enum import StrEnum
 from typing import Any, Generic, TypeVar
 
 from racing.common.canonical import NativeCode, NativeEvent
+from racing.common.events.penalties import PenaltyCategory, PenaltyKind
 
 S = TypeVar("S")
-
-
-class PenaltyCategory(StrEnum):
-    PENALTY = "penalty"  # something the driver must serve
-    WARNING = "warning"
-    DISQUALIFICATION = "disqualification"
-    LAP_INVALIDATED = "lap_invalidated"  # ACC: best lap removed
-    OTHER = "other"
 
 
 def penalty_issued(
     ts: float,
     *,
-    penalty: str,
+    penalty: PenaltyKind | str,
     infringement: str,
     category: PenaltyCategory | str,
     summary: str,
@@ -36,7 +28,7 @@ def penalty_issued(
     **extra: Any,
 ) -> NativeEvent:
     payload: dict[str, Any] = {
-        "penalty": penalty,
+        "penalty": str(penalty),
         "infringement": infringement,
         "category": str(category),
         "summary": summary,

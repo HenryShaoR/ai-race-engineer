@@ -22,7 +22,7 @@ SECRET_UNSET = {"__secret__": True, "set": False}
 _LEAF_TYPES: dict[Any, str] = {bool: "bool", int: "int", float: "float", str: "str", Path: "path"}
 
 
-def _unwrap_optional(hint: Any) -> tuple[Any, bool]:
+def unwrap_optional(hint: Any) -> tuple[Any, bool]:
     if get_origin(hint) in (Union, types.UnionType):
         inner = [a for a in get_args(hint) if a is not type(None)]
         return inner[0], len(inner) < len(get_args(hint))
@@ -47,7 +47,7 @@ def _section(cls: type, default: Any) -> dict[str, Any]:
 
 
 def _node(hint: Any, f: Field, default: Any) -> dict[str, Any]:
-    inner, nullable = _unwrap_optional(hint)
+    inner, nullable = unwrap_optional(hint)
     meta = f.metadata
     if isinstance(inner, type) and is_dataclass(inner):
         # An optional section whose default is None (e.g. history_stt): describe its fields anyway.

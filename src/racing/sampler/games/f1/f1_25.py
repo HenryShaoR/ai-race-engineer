@@ -22,6 +22,7 @@ from racing.common.canonical import (
 )
 from racing.common.config import SamplerConfig
 from racing.common.race_math import lap_fraction, race_laps_remaining
+from racing.common.units import ms_to_s
 from racing.sampler.buffers.base import RawEvent, RawSnapshot, TelemetryBuffer
 from racing.sampler.decoders.components.game_clock import GameClock, SlotTiming
 from racing.sampler.decoders.field_map import VIEW_KEY, FieldMapDecoder, FieldSpec
@@ -57,14 +58,14 @@ PACKET_CAR_DAMAGE = 10
 PACKET_SESSION_HISTORY = 11
 
 F1_HEADER_STRUCT = struct.Struct("<HBBBBBQfIIBB")  # 29 bytes
-_SESSION_CORE_STRUCT = struct.Struct("<BbbBHBbBHHBBBBBB")  # 19 bytes
-_MARSHAL_ZONE_STRUCT = struct.Struct("<fb")  # 5 bytes
-_WEATHER_SAMPLE_STRUCT = struct.Struct("<BBBbbbbB")  # 8 bytes
-_SESSION_POST_WEATHER_STRUCT = struct.Struct("<BBIII14BI33B12Bff")  # 85 bytes -> total 753 bytes
+SESSION_CORE_STRUCT = struct.Struct("<BbbBHBbBHHBBBBBB")  # 19 bytes
+MARSHAL_ZONE_STRUCT = struct.Struct("<fb")  # 5 bytes
+WEATHER_SAMPLE_STRUCT = struct.Struct("<BBBbbbbB")  # 8 bytes
+SESSION_POST_WEATHER_STRUCT = struct.Struct("<BBIII14BI33B12Bff")  # 85 bytes -> total 753 bytes
 
 _SESSION_HEADER_OFFSET = F1_HEADER_STRUCT.size
-_MARSHAL_OFFSET = _SESSION_HEADER_OFFSET + _SESSION_CORE_STRUCT.size
-_SAFETY_CAR_OFFSET = _MARSHAL_OFFSET + MAX_MARSHAL_ZONES * _MARSHAL_ZONE_STRUCT.size
+_MARSHAL_OFFSET = _SESSION_HEADER_OFFSET + SESSION_CORE_STRUCT.size
+_SAFETY_CAR_OFFSET = _MARSHAL_OFFSET + MAX_MARSHAL_ZONES * MARSHAL_ZONE_STRUCT.size
 
 _TRACK_NAMES: dict[int, str] = {
     0: "Melbourne",
@@ -255,7 +256,7 @@ class F1Packets:
     def player(self, raw: RawSnapshot, channel: str) -> Any | None:
         """The player's car entry of a per-car packet."""
         parsed = self.get(raw, channel)
-        return self.spec._player_car(parsed) if parsed is not None else None
+        return self.spec.player_car(parsed) if parsed is not None else None
 
 
 SESSION = "f1.session"
@@ -348,7 +349,7 @@ class F125Spec(GameSpec):
 
     def parse_session_packet(self, payload: bytes) -> dict[str, Any]:
         hdr = parse_f1_header(payload)
-        core = _SESSION_CORE_STRUCT.unpack_from(payload, _SESSION_HEADER_OFFSET)
+        core = SESSION_CORE_STRUCT.unpack_from(payload, _SESSION_HEADER_OFFSET)
         weather_id = core[0]
         track_temp = float(core[1])
         air_temp = float(core[2])
@@ -361,16 +362,16 @@ class F125Spec(GameSpec):
 
         zones: list[tuple[float, FlagType]] = []
         for idx in range(num_zones):
-            offset = _MARSHAL_OFFSET + idx * _MARSHAL_ZONE_STRUCT.size
-            zone_start, zone_flag_id = _MARSHAL_ZONE_STRUCT.unpack_from(payload, offset)
+            offset = _MARSHAL_OFFSET + idx * MARSHAL_ZONE_STRUCT.size
+            zone_start, zone_flag_id = MARSHAL_ZONE_STRUCT.unpack_from(payload, offset)
             zones.append((float(zone_start), _ZONE_FLAGS.get(int(zone_flag_id), FlagType.NONE)))
 
         sc_raw = int(payload[_SAFETY_CAR_OFFSET]) if len(payload) > _SAFETY_CAR_OFFSET else 0
         rain_chance_pct: float | None = None
-        if len(payload) >= _SAFETY_CAR_OFFSET + 3 + _WEATHER_SAMPLE_STRUCT.size:
+        if len(payload) >= _SAFETY_CAR_OFFSET + 3 + WEATHER_SAMPLE_STRUCT.size:
             num_samples = int(payload[_SAFETY_CAR_OFFSET + 2])
             if num_samples > 0:
-                sample = _WEATHER_SAMPLE_STRUCT.unpack_from(payload, _SAFETY_CAR_OFFSET + 3)
+                sample = WEATHER_SAMPLE_STRUCT.unpack_from(payload, _SAFETY_CAR_OFFSET + 3)
                 rain_chance_pct = float(sample[7])
 
         return {
@@ -454,7 +455,8 @@ class F125Spec(GameSpec):
                         (sector(1), sector(2), sector(3)))
 
     @staticmethod
-    def _player_car(parsed: dict[str, Any]) -> Any | None:
+    def player_car(parsed: dict[str, Any]) -> Any | None:
+        """The player's car record in a parsed per-car packet, or None for an out-of-range index."""
         idx = parsed["header"].player_car_index
         cars = parsed["cars"]
         if 0 <= idx < len(cars):
@@ -538,7 +540,7 @@ class F125Spec(GameSpec):
 
         def player(channel: str, read: Callable[[Any], Any]) -> Callable[[bytes, Mapping[str, Any]], Any]:
             def extract(payload: bytes, cache: Mapping[str, Any]) -> Any:
-                car = self._player_car(_cached_parse(channel, payload, cache))
+                car = self.player_car(_cached_parse(channel, payload, cache))
                 return read(car) if car is not None else None
 
             return extract
@@ -834,12 +836,12 @@ class StandingsOverride(FrameOverride[F1Packets]):
                     last_lap_ms=int(car.last_lap_time_ms) or None,
                     best_lap_ms=bests.best_lap_ms if bests else None,
                     gap_to_leader_s=(
-                        _combine_ms(car.delta_to_race_leader_ms_part, car.delta_to_race_leader_minutes_part) / 1000.0
+                        ms_to_s(_combine_ms(car.delta_to_race_leader_ms_part, car.delta_to_race_leader_minutes_part))
                         if pos > 1
                         else 0.0
                     ),
                     gap_to_car_ahead_s=(
-                        _combine_ms(car.delta_to_car_in_front_ms_part, car.delta_to_car_in_front_minutes_part) / 1000.0
+                        ms_to_s(_combine_ms(car.delta_to_car_in_front_ms_part, car.delta_to_car_in_front_minutes_part))
                         if pos > 1
                         else None  # the leader has no car ahead, as in the other games
                     ),

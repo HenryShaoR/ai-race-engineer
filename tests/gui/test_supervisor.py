@@ -94,7 +94,7 @@ def test_a_failing_child_is_reported_as_crashed(tmp_path: Path) -> None:
     async def scenario() -> ManagedProcess:
         proc = _process(tmp_path, [])
         await proc.start([sys.executable, "-c", "import sys; print('boom', file=sys.stderr); sys.exit(3)"])
-        await asyncio.wait_for(proc._watch, 10)
+        await asyncio.wait_for(proc.wait(), 10)
         return proc
 
     proc = asyncio.run(scenario())

@@ -12,7 +12,7 @@ from racing.sampler.buffers.replay import RecordingReader
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.buffers.shm_consistency import ContentCompare, VersionBlock, WriteGuard
 from tests.support.fakes import FakeShm
-from tests.support.shm import _buffer, _lock, _versioned
+from tests.support.shm import lock_block, shm_buffer, versioned_block
 
 RF2_SPEC = {"scoring": ShmBlockSpec("$rFactor2SMMP_Scoring$", 32, VersionBlock())}
 LMU_SPEC = {"data": ShmBlockSpec("LMU_Data", 32, ContentCompare(reopen_on_stall=True),
@@ -21,24 +21,24 @@ LMU_SPEC = {"data": ShmBlockSpec("LMU_Data", 32, ContentCompare(reopen_on_stall=
 
 def test_version_block_accepts_consistent_copy() -> None:
     shm, mono = FakeShm(), [0.0]
-    shm.data["$rFactor2SMMP_Scoring$"] = _versioned(7, payload=42)
-    buf = _buffer(shm, RF2_SPEC, mono)
+    shm.data["$rFactor2SMMP_Scoring$"] = versioned_block(7, payload=42)
+    buf = shm_buffer(shm, RF2_SPEC, mono)
     slot = buf.snapshot().slots["scoring"]
     assert struct.unpack_from("<i", slot.data, 8)[0] == 42 and buf.torn_reads == 0
 
 
 def test_version_block_rejects_mid_write_copy() -> None:
     shm, mono = FakeShm(), [0.0]
-    shm.data["$rFactor2SMMP_Scoring$"] = _versioned(8, end=7)  # begin bumped, end not yet
-    buf = _buffer(shm, RF2_SPEC, mono)
+    shm.data["$rFactor2SMMP_Scoring$"] = versioned_block(8, end=7)  # begin bumped, end not yet
+    buf = shm_buffer(shm, RF2_SPEC, mono)
     assert buf.snapshot().slots == {} and buf.torn_reads == 3
 
 
 def test_version_block_rejects_copy_overtaken_by_a_write() -> None:
     shm, mono = FakeShm(), [0.0]
     name = "$rFactor2SMMP_Scoring$"
-    shm.data[name] = _versioned(7, payload=1)
-    copies = iter([_versioned(8, payload=2), _versioned(8, payload=2), _versioned(8, payload=2)])
+    shm.data[name] = versioned_block(7, payload=1)
+    copies = iter([versioned_block(8, payload=2), versioned_block(8, payload=2), versioned_block(8, payload=2)])
     reads = {"n": 0}
 
     def writer() -> None:  # the plugin finishes a write between our copy and the re-check
@@ -47,7 +47,7 @@ def test_version_block_rejects_copy_overtaken_by_a_write() -> None:
             shm.data[name] = next(copies)
 
     shm.on_read[name] = writer
-    buf = _buffer(shm, RF2_SPEC, mono)
+    buf = shm_buffer(shm, RF2_SPEC, mono)
     slot = buf.snapshot().slots["scoring"]
     assert buf.torn_reads == 1
     assert struct.unpack_from("<i", slot.data, 8)[0] == 2  # the retry got the newer frame
@@ -56,20 +56,20 @@ def test_version_block_rejects_copy_overtaken_by_a_write() -> None:
 def test_guard_busy_skips_copies_until_idle() -> None:
     shm, mono = FakeShm(), [0.0]
     shm.data["LMU_Data"] = bytes(range(32))
-    shm.data["LMU_SharedMemoryLockData"] = _lock(1)
-    buf = _buffer(shm, LMU_SPEC, mono)
+    shm.data["LMU_SharedMemoryLockData"] = lock_block(1)
+    buf = shm_buffer(shm, LMU_SPEC, mono)
     assert buf.snapshot().slots == {} and buf.torn_reads == 3
     assert "LMU_Data" not in shm.reads  # never copied while busy
-    shm.data["LMU_SharedMemoryLockData"] = _lock(0)
+    shm.data["LMU_SharedMemoryLockData"] = lock_block(0)
     assert buf.snapshot().slots["data"].data == bytes(range(32))
 
 
 def test_guard_busy_after_copy_discards_it() -> None:
     shm, mono = FakeShm(), [0.0]
     shm.data["LMU_Data"] = bytes(32)
-    shm.data["LMU_SharedMemoryLockData"] = _lock(0)
-    shm.on_read["LMU_Data"] = lambda: shm.data.__setitem__("LMU_SharedMemoryLockData", _lock(1))
-    buf = _buffer(shm, LMU_SPEC, mono)
+    shm.data["LMU_SharedMemoryLockData"] = lock_block(0)
+    shm.on_read["LMU_Data"] = lambda: shm.data.__setitem__("LMU_SharedMemoryLockData", lock_block(1))
+    buf = shm_buffer(shm, LMU_SPEC, mono)
     # The copy is discarded (busy after it); both retries then see the lock still busy.
     assert buf.snapshot().slots == {} and buf.torn_reads == 3
     assert shm.reads.count("LMU_Data") == 1
@@ -78,11 +78,11 @@ def test_guard_busy_after_copy_discards_it() -> None:
 def test_missing_guard_reads_unguarded_and_retries(caplog: pytest.LogCaptureFixture) -> None:
     shm, mono = FakeShm(), [0.0]
     shm.data["LMU_Data"] = bytes(32)
-    buf = _buffer(shm, LMU_SPEC, mono)
+    buf = shm_buffer(shm, LMU_SPEC, mono)
     with caplog.at_level("WARNING", logger="racing.sampler.shm"):
         assert "data" in buf.snapshot().slots
     assert any("reading unguarded" in r.message for r in caplog.records)
-    shm.data["LMU_SharedMemoryLockData"] = _lock(1)
+    shm.data["LMU_SharedMemoryLockData"] = lock_block(1)
     mono[0] = 1.5  # guard re-open attempt after reopen_interval_s
     shm.data["LMU_Data"] = bytes([1]) * 32
     buf.snapshot()
@@ -92,8 +92,8 @@ def test_missing_guard_reads_unguarded_and_retries(caplog: pytest.LogCaptureFixt
 def test_unchanged_content_block_reopens_after_stall() -> None:
     shm, mono = FakeShm(), [0.0]
     shm.data["LMU_Data"] = bytes(32)
-    shm.data["LMU_SharedMemoryLockData"] = _lock(0)
-    buf = _buffer(shm, LMU_SPEC, mono)
+    shm.data["LMU_SharedMemoryLockData"] = lock_block(0)
+    buf = shm_buffer(shm, LMU_SPEC, mono)
     buf.snapshot()
     mono[0] = 2.5
     buf.snapshot()  # unchanged for >= stall_s: closed for re-open
@@ -106,7 +106,7 @@ def test_unchanged_content_block_reopens_after_stall() -> None:
 def test_static_content_block_does_not_reopen() -> None:
     shm, mono = FakeShm(), [0.0]
     shm.data["stat"] = bytes(8)
-    buf = _buffer(shm, {"static": ShmBlockSpec("stat", 8)}, mono)
+    buf = shm_buffer(shm, {"static": ShmBlockSpec("stat", 8)}, mono)
     buf.snapshot()
     mono[0] = 10.0
     buf.snapshot()
@@ -114,15 +114,15 @@ def test_static_content_block_does_not_reopen() -> None:
 
 
 def test_record_skips_torn_rf2_and_busy_lmu_copies(tmp_path: Path) -> None:
-    rf2_copies = iter([_versioned(2, end=1, payload=1), _versioned(3, payload=3)])
+    rf2_copies = iter([versioned_block(2, end=1, payload=1), versioned_block(3, payload=3)])
     lmu_copies = iter([b"frame-1".ljust(32, b"\0"), b"frame-2".ljust(32, b"\0")])
-    locks = iter([_lock(1), _lock(0), _lock(0)])  # busy on the first check, then idle
+    locks = iter([lock_block(1), lock_block(0), lock_block(0)])  # busy on the first check, then idle
 
     def reader(name: str) -> bytes | None:
         if name == "$rFactor2SMMP_Scoring$":
             return next(rf2_copies, None)
         if name == "LMU_SharedMemoryLockData":
-            return next(locks, _lock(0))
+            return next(locks, lock_block(0))
         if name == "LMU_Data":
             return next(lmu_copies, None)
         return None
@@ -140,9 +140,9 @@ def test_record_skips_torn_rf2_and_busy_lmu_copies(tmp_path: Path) -> None:
 
 def test_probe_reports_rf2_versions_and_lmu_guard() -> None:
     data = {
-        "$rFactor2SMMP_Scoring$": _versioned(11, end=10),
+        "$rFactor2SMMP_Scoring$": versioned_block(11, end=10),
         "LMU_Data": bytes(64),
-        "LMU_SharedMemoryLockData": _lock(1),
+        "LMU_SharedMemoryLockData": lock_block(1),
     }
     rf2 = probe_shm(recording_blocks("rf2"), reader=data.get)
     assert (rf2["scoring"]["versionUpdateBegin"], rf2["scoring"]["versionUpdateEnd"]) == (11, 10)

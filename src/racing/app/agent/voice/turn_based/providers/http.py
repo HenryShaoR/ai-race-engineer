@@ -4,11 +4,42 @@ from __future__ import annotations
 
 import io
 import wave
+from dataclasses import dataclass
 from typing import Any, AsyncIterator, Callable
 
 import aiohttp
 
 SessionFactory = Callable[[], Any]
+
+
+@dataclass(frozen=True)
+class Vendor:
+    """Who serves a provider: its config key, its name in errors and how it takes the API key."""
+
+    key: str  # under voice.providers in config.yaml
+    label: str
+    auth_header: str
+    auth_prefix: str = ""
+
+    def auth_headers(self, api_key: str | None) -> dict[str, str]:
+        return {self.auth_header: f"{self.auth_prefix}{api_key}"} if api_key else {}
+
+
+GEMINI = Vendor("gemini", "Gemini", "x-goog-api-key")
+OPENAI = Vendor("openai", "OpenAI", "Authorization", "Bearer ")
+
+
+class Pcm16Aligner:
+    """Re-chunks a byte stream into whole 16-bit samples, carrying an odd byte to the next chunk."""
+
+    def __init__(self) -> None:
+        self._remainder = b""
+
+    def feed(self, data: bytes) -> bytes:
+        buf = self._remainder + data
+        usable = len(buf) - (len(buf) % 2)
+        self._remainder = buf[usable:]
+        return buf[:usable]
 
 
 def pcm16_to_wav_bytes(
@@ -77,8 +108,24 @@ async def iter_sse_data(content: Any) -> AsyncIterator[str]:
         yield data
 
 
+class ProviderHttpError(RuntimeError):
+    """A provider answered with an HTTP error status."""
+
+    def __init__(self, vendor: Vendor, what: str, status: int, body: str) -> None:
+        super().__init__(f"{vendor.label} {what} error ({status}): {body}")
+        self.status = status
+        self.body = body
+
+
 class BaseAiohttpClient:
-    """Mixin managing a lazy aiohttp.ClientSession with optional test factory injection."""
+    """Mixin managing a lazy aiohttp.ClientSession with optional test factory injection.
+
+    Subclasses set ``vendor`` and the ``api_key`` / ``endpoint`` attributes.
+    """
+
+    vendor: Vendor
+    api_key: str | None = None
+    endpoint: str | None = None
 
     def __init__(
         self,
@@ -99,6 +146,20 @@ class BaseAiohttpClient:
             timeout = aiohttp.ClientTimeout(total=self._timeout_s)
             self._session = aiohttp.ClientSession(timeout=timeout)
         return self._session
+
+    def _require_credentials(self) -> None:
+        if not self.api_key and not self.endpoint:
+            raise RuntimeError(
+                f"voice.providers.{self.vendor.key}.api_key is required in config.yaml for {type(self).__name__}"
+            )
+
+    def _json_headers(self) -> dict[str, str]:
+        return {"Content-Type": "application/json", **self.vendor.auth_headers(self.api_key)}
+
+    async def _raise_for_status(self, resp: Any, what: str) -> None:
+        """Raise ProviderHttpError (``"<Vendor> <what> error (status): body"``) for an error response."""
+        if resp.status >= 400:
+            raise ProviderHttpError(self.vendor, what, resp.status, await resp.text())
 
     async def aclose(self) -> None:
         """Close the owned aiohttp session if open."""

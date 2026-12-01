@@ -36,7 +36,7 @@ from racing.common.process import install_graceful_shutdown
 PLAYBACK_GRACE_S = 1.0  # waited past the clip's own length for the device to finish
 
 
-def _build_parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="AI Race Engineer Push-to-Talk setup and V0 verification CLI."
     )
@@ -90,7 +90,7 @@ def main(
     output_stream: AudioOutputStream | None = None,
 ) -> int:
     install_graceful_shutdown()
-    args = _build_parser().parse_args(argv)
+    args = build_parser().parse_args(argv)
     commands: dict[str, Callable[[], int]] = {
         "devices": lambda: _devices(args, wheel_backend),
         "bind": lambda: _bind(args, keyboard_backend, wheel_backend),

@@ -164,11 +164,11 @@ class StaticBuffer(TelemetryBuffer):
         self.closed = True
 
 
-def _udp(**cars: bytes) -> dict[str, bytes]:
+def udp_car_slots(**cars: bytes) -> dict[str, bytes]:
     return {f"udp__car__{k}": v for k, v in cars.items()}
 
 
-def _write_composite_race(path: Path) -> None:
+def write_composite_race(path: Path) -> None:
     """3 laps of 100 s. RIVAL leads by 2 s, BACKMARKER is 5 s behind. Player's lap 2 is invalid."""
 
     def progress(t: float, delay: float) -> tuple[int, float]:

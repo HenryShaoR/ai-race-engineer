@@ -58,7 +58,7 @@ class EventFeed:
         for ev in rows:
             if ev.id is not None and ev.id > self._cursor:
                 self._cursor = ev.id
-            if ev.type == "telemetry_lost":
+            if ev.type == EventType.TELEMETRY_LOST:
                 self._telemetry_lost_emitted = True
             if ev.is_expired(now):
                 continue

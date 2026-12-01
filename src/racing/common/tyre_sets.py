@@ -32,7 +32,7 @@ class TyreSet:
         if worn is None:
             return None
         corners = tuple((getattr(tyres, c).compound, getattr(tyres, c).wear_pct) for c in CORNERS)
-        return cls(tyres.visual_compound or tyres.compound, tyres.age_laps, worn[1], corners)
+        return cls(tyres.visual_compound or tyres.compound, tyres.age_laps, worn.wear_pct, corners)
 
     def replaces(self, earlier: TyreSet) -> bool:
         """True when this is a different set from ``earlier``: another compound, younger tyres,

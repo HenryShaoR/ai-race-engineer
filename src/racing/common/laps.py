@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from racing.common.units import ms_to_s
+
 
 def format_lap_time_ms(ms: int | None) -> str | None:
     """Format milliseconds as 'M:SS.mmm' (>= 60s) or 'S.mmm' (< 60s), or None if absent/invalid."""
@@ -12,8 +14,8 @@ def format_lap_time_ms(ms: int | None) -> str | None:
     total_ms = int(ms)
     if total_ms >= 60_000:
         minutes, rem_ms = divmod(total_ms, 60_000)
-        return f"{minutes}:{rem_ms / 1000.0:06.3f}"
-    return f"{total_ms / 1000.0:.3f}"
+        return f"{minutes}:{ms_to_s(rem_ms):06.3f}"
+    return f"{ms_to_s(total_ms):.3f}"
 
 
 def _norm_positive_ms(ms: int | None) -> int | None:

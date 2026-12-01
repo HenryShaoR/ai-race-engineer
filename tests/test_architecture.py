@@ -146,3 +146,54 @@ def test_game_ids_are_compared_only_in_game_aware_modules() -> None:
         if not mod.path.startswith(GAME_AWARE):
             found += _game_id_comparisons(mod)
     assert found == []
+
+
+# Underscore names that belong to a protocol, not to another object's internals.
+_PROTOCOL_UNDERSCORE_NAMES = frozenset({
+    "_fields_", "_pack_",  # ctypes structures
+    "_replace", "_asdict", "_make", "_fields", "_field_defaults",  # named tuples
+    "_exit",  # os._exit
+})
+
+
+def _private_access(tree: ast.Module) -> list[tuple[int, str]]:
+    """``x._name`` where ``x`` is not ``self``, ``cls`` or ``super()``."""
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Attribute):
+            continue
+        attr = node.attr
+        if not attr.startswith("_") or attr.startswith("__") or attr in _PROTOCOL_UNDERSCORE_NAMES:
+            continue
+        owner = node.value
+        if isinstance(owner, ast.Name) and owner.id in ("self", "cls"):
+            continue
+        if isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name) and owner.func.id == "super":
+            continue
+        found.append((node.lineno, ast.unparse(node)))
+    return found
+
+
+def test_no_object_reads_another_objects_private_attributes() -> None:
+    """CLAUDE.md "Talk through public interfaces": in src/ and in tests alike."""
+    found = [f"{mod.path}:{line} {expr}" for mod in MODULES for line, expr in _private_access(mod.tree)]
+    for path in sorted((REPO_ROOT / "tests").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        found += [f"{path.relative_to(REPO_ROOT).as_posix()}:{line} {expr}" for line, expr in _private_access(tree)]
+    assert found == []
+
+
+def test_tests_import_no_private_names() -> None:
+    """Tests use public names, and never import from another test module."""
+    found = []
+    for path in sorted((REPO_ROOT / "tests").rglob("*.py")):
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.ImportFrom) or not node.module or node.level != 0:
+                continue
+            if node.module.startswith("tests.") and not node.module.startswith("tests.support"):
+                found.append(f"{rel}:{node.lineno} imports test module {node.module}")
+            if node.module.startswith(("racing", "tests")):
+                found += [f"{rel}:{node.lineno} imports {node.module}.{a.name}"
+                          for a in node.names if a.name.startswith("_") and not a.name.startswith("__")]
+    assert found == []

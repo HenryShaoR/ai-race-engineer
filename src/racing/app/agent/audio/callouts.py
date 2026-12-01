@@ -12,6 +12,7 @@ import numpy as np
 
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.harness import EventRecord
+from racing.common.canonical import SafetyCarStatus
 from racing.common.events.catalog import EventType, Response, types_with
 
 logger = logging.getLogger("racing.app.agent.callouts")
@@ -41,9 +42,13 @@ DEFAULT_CALLOUT_PHRASES: dict[str, str] = {
 CALLOUT_CLIPS: dict[str, tuple[str, dict[str, Any]]] = {
     **{t: (t, {}) for t in FIXED_CALLOUT_EVENT_TYPES},
     "race_start": (EventType.GREEN_FLAG.value, {"race_start": True}),
-    "virtual_safety_car": (EventType.SAFETY_CAR.value, {"status": "vsc", "active": True}),
-    "safety_car_ending": (EventType.SAFETY_CAR.value, {"status": "ending", "previous": "sc", "active": True}),
-    "virtual_safety_car_ending": (EventType.SAFETY_CAR.value, {"status": "ending", "previous": "vsc", "active": True}),
+    "virtual_safety_car": (EventType.SAFETY_CAR.value, {"status": SafetyCarStatus.VIRTUAL.value, "active": True}),
+    "safety_car_ending": (
+        EventType.SAFETY_CAR.value, {"status": SafetyCarStatus.FULL.value, "ending": True, "active": True}
+    ),
+    "virtual_safety_car_ending": (
+        EventType.SAFETY_CAR.value, {"status": SafetyCarStatus.VIRTUAL.value, "ending": True, "active": True}
+    ),
 }
 
 # A variant whose WAV is missing plays this clip instead (it says the same thing). Others play their
@@ -59,8 +64,8 @@ def clip_key(event: EventRecord) -> str:
     if event.type == EventType.GREEN_FLAG and (payload.get("race_start") or payload.get("restart")):
         return "race_start"
     if event.type == EventType.SAFETY_CAR:
-        vsc = "vsc" in (payload.get("status"), payload.get("previous"))
-        if payload.get("status") == "ending":
+        vsc = payload.get("status") == SafetyCarStatus.VIRTUAL
+        if payload.get("ending") is True:
             return "virtual_safety_car_ending" if vsc else "safety_car_ending"
         return "virtual_safety_car" if vsc else "safety_car"
     return event.type

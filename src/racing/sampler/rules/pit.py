@@ -7,10 +7,53 @@ from typing import Any
 
 from racing.common.canonical import CanonicalFrame, DriverStanding
 from racing.common.events.catalog import EventType
+from racing.common.race_math import laps_after_current
 from racing.common.tyre_sets import TyreSet
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
 from racing.sampler.rules.neighbors import neighbor_context
+
+
+def _tyre_snapshot(frame: CanonicalFrame) -> dict[str, Any] | None:
+    if frame.tyres is None:
+        return None
+    compound = frame.tyres.visual_compound or frame.tyres.compound
+    age_laps = frame.tyres.age_laps
+    worn = frame.tyres.most_worn()
+    max_wear = round(float(worn.wear_pct), 1) if worn is not None else None
+    raw: dict[str, Any] = {
+        "compound": compound,
+        "age_laps": age_laps,
+        "max_wear_pct": max_wear,
+    }
+    cleaned = {k: v for k, v in raw.items() if v is not None}
+    return cleaned or None
+
+def _player_standing(frame: CanonicalFrame) -> DriverStanding | None:
+    if frame.standings is None or not frame.standings.entries:
+        return None
+    p_idx = frame.standings.player_car_index
+    if p_idx is not None:
+        for entry in frame.standings.entries:
+            if entry.car_index == p_idx:
+                return entry
+    curr_pos = frame.own_car.position if frame.own_car is not None else None
+    if curr_pos is not None:
+        for entry in frame.standings.entries:
+            if entry.position == curr_pos:
+                return entry
+    return None
+
+def _player_pit_stops(frame: CanonicalFrame) -> int | None:
+    entry = _player_standing(frame)
+    return entry.pit_stops if entry is not None else None
+
+def _laps_remaining(frame: CanonicalFrame) -> tuple[int | None, int | None]:
+    total_laps = frame.session.total_laps if frame.session is not None else None
+    curr_lap = frame.own_car.current_lap if frame.own_car is not None else None
+    if total_laps is not None and total_laps > 0 and curr_lap is not None:
+        return int(total_laps), laps_after_current(total_laps, curr_lap)
+    return (int(total_laps) if total_laps is not None and total_laps > 0 else None), None
 
 
 class PitRule(EventRule):
@@ -42,64 +85,10 @@ class PitRule(EventRule):
         self._entry_tyre_age_laps = None
         self._entry_tyre_set = None
 
-    @staticmethod
-    def _tyre_snapshot(frame: CanonicalFrame) -> dict[str, Any] | None:
-        if frame.tyres is None:
-            return None
-        compound = frame.tyres.visual_compound or frame.tyres.compound
-        age_laps = frame.tyres.age_laps
-        wears = [
-            w
-            for w in (
-                frame.tyres.fl.wear_pct,
-                frame.tyres.fr.wear_pct,
-                frame.tyres.rl.wear_pct,
-                frame.tyres.rr.wear_pct,
-            )
-            if w is not None
-        ]
-        max_wear = round(float(max(wears)), 1) if wears else None
-        raw: dict[str, Any] = {
-            "compound": compound,
-            "age_laps": age_laps,
-            "max_wear_pct": max_wear,
-        }
-        cleaned = {k: v for k, v in raw.items() if v is not None}
-        return cleaned or None
-
-    @staticmethod
-    def _player_standing(frame: CanonicalFrame) -> DriverStanding | None:
-        if frame.standings is None or not frame.standings.entries:
-            return None
-        p_idx = frame.standings.player_car_index
-        if p_idx is not None:
-            for entry in frame.standings.entries:
-                if entry.car_index == p_idx:
-                    return entry
-        curr_pos = frame.own_car.position if frame.own_car is not None else None
-        if curr_pos is not None:
-            for entry in frame.standings.entries:
-                if entry.position == curr_pos:
-                    return entry
-        return None
-
-    @classmethod
-    def _player_pit_stops(cls, frame: CanonicalFrame) -> int | None:
-        entry = cls._player_standing(frame)
-        return entry.pit_stops if entry is not None else None
-
-    @staticmethod
-    def _laps_remaining(frame: CanonicalFrame) -> tuple[int | None, int | None]:
-        total_laps = frame.session.total_laps if frame.session is not None else None
-        curr_lap = frame.own_car.current_lap if frame.own_car is not None else None
-        if total_laps is not None and total_laps > 0 and curr_lap is not None:
-            return int(total_laps), max(0, int(total_laps) - int(curr_lap))
-        return (int(total_laps) if total_laps is not None and total_laps > 0 else None), None
-
     def evaluate(self, frame: CanonicalFrame, ctx: FrameContext) -> list[EmittedEvent]:
         if not ctx.pit_entry and not ctx.pit_exit:
             return []
-        snap = _PitSnapshot.of(frame, self)
+        snap = _PitSnapshot.of(frame)
         emitted: list[EmittedEvent] = []
         if ctx.pit_entry:
             emitted.append(self._entry_event(frame, snap))
@@ -227,18 +216,18 @@ class _PitSnapshot:
         return self.tyres.get("age_laps") if self.tyres is not None else None
 
     @classmethod
-    def of(cls, frame: CanonicalFrame, rule: PitRule) -> _PitSnapshot:
+    def of(cls, frame: CanonicalFrame) -> _PitSnapshot:
         own = frame.own_car
         pos = int(own.position) if (own is not None and own.position is not None and own.position > 0) else None
-        total_laps, laps_remaining = rule._laps_remaining(frame)
+        total_laps, laps_remaining = _laps_remaining(frame)
         fuel = frame.fuel
         return cls(
             lap=own.current_lap if own is not None else None,
             position=pos,
             total_laps=total_laps,
             laps_remaining=laps_remaining,
-            pit_stops=rule._player_pit_stops(frame),
-            tyres=rule._tyre_snapshot(frame),
+            pit_stops=_player_pit_stops(frame),
+            tyres=_tyre_snapshot(frame),
             fuel_remaining_laps=_rounded(fuel.fuel_remaining_laps if fuel is not None else None),
             fuel_margin_laps=_rounded(fuel.fuel_margin_laps if fuel is not None else None),
             neighbors=neighbor_context(frame, pos),

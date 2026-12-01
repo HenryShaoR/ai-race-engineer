@@ -35,19 +35,21 @@ from racing.common.canonical import (
     StandingsState,
     combine_compounds,
 )
+from racing.common.events.penalties import PenaltyCategory, PenaltyKind
 from racing.common.units import (
     CORNERS,
     cstr,
     kelvin_to_c,
     kpa_to_psi,
     litres_to_kg,
+    mps_to_kph,
     seconds_to_ms,
 )
 from racing.sampler.buffers.base import RawSnapshot
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.buffers.shm_consistency import Seqlock
 from racing.sampler.decoders.components.lap_validity import LapValidityLatch
-from racing.sampler.decoders.components.penalties import PenaltyCategory, PenaltyTracker, penalty_issued, penalty_served
+from racing.sampler.decoders.components.penalties import PenaltyTracker, penalty_issued, penalty_served
 from racing.sampler.decoders.components.session_uid import SessionUidTracker
 from racing.sampler.decoders.field_map import ExtractorFn, FieldMapDecoder, FieldSpec, view_field
 from racing.sampler.decoders.overrides import FrameOverride
@@ -227,7 +229,7 @@ class Ams2PenaltyTracker(PenaltyTracker[_PenaltyState]):
             self._warnings += 1
         common = {"lap": curr.lap, "warnings_this_session": self._warnings}
         if curr.race_state == RACE_STATE_DISQUALIFIED and prev.race_state != RACE_STATE_DISQUALIFIED:
-            out.append(penalty_issued(ts, penalty="disqualified", infringement="unknown",
+            out.append(penalty_issued(ts, penalty=PenaltyKind.DISQUALIFIED, infringement="unknown",
                                       category=PenaltyCategory.DISQUALIFICATION,
                                       summary="Disqualified from the race", **common))
         elif curr.schedule in _PENALTY_SCHEDULES and curr.schedule != prev.schedule:
@@ -235,7 +237,7 @@ class Ams2PenaltyTracker(PenaltyTracker[_PenaltyState]):
             kind = "Drive-through penalty" if drive_through else "Stop-and-go penalty"
             out.append(penalty_issued(
                 ts,
-                penalty="drive_through" if drive_through else "stop_go",
+                penalty=PenaltyKind.DRIVE_THROUGH if drive_through else PenaltyKind.STOP_GO,
                 infringement="repeated_warnings" if new_warning else "unknown",
                 category=PenaltyCategory.PENALTY,
                 summary=f"{kind} after repeated warnings" if new_warning else kind,
@@ -244,7 +246,7 @@ class Ams2PenaltyTracker(PenaltyTracker[_PenaltyState]):
         elif new_warning:
             out.append(penalty_issued(
                 ts,
-                penalty="warning",
+                penalty=PenaltyKind.WARNING,
                 infringement="track_limits_or_driving_standards",
                 category=PenaltyCategory.WARNING,
                 summary="Black-and-white flag: warning for cutting the track or driving standards",
@@ -479,7 +481,7 @@ class Ams2Spec(ShmGameSpec):
             "own_car.world_x": FieldSpec(CHANNEL, player_x(lambda p: round(float(p.mWorldPosition[0]), 1))),
             "own_car.world_z": FieldSpec(CHANNEL, player_x(lambda p: round(float(p.mWorldPosition[2]), 1))),
             "own_car.in_pits": FieldSpec(CHANNEL, sm_x(lambda s: int(s.mPitMode) != 0)),
-            "own_car.speed_kph": FieldSpec(CHANNEL, sm_x(lambda s: round(float(s.mSpeed) * 3.6, 1)),
+            "own_car.speed_kph": FieldSpec(CHANNEL, sm_x(lambda s: round(mps_to_kph(float(s.mSpeed)), 1)),
                                            min_val=0.0, max_val=500.0),
             "own_car.gear": FieldSpec(CHANNEL, sm_x(lambda s: int(s.mGear)), min_val=-1, max_val=10),
             "own_car.rpm": FieldSpec(CHANNEL, sm_x(lambda s: int(s.mRpm)), min_val=0, max_val=25000),

@@ -7,8 +7,8 @@ from typing import get_type_hints
 
 from racing.common import config as cfgmod
 from racing.common.config import AppConfig
-from racing.common.config_schema import _unwrap_optional as unwrap
 from racing.common.config_schema import config_schema, get_path, mask_secrets, secret_paths
+from racing.common.config_schema import unwrap_optional as unwrap
 
 
 def _leaf_paths(cls: type, prefix: str = "") -> set[str]:
@@ -54,9 +54,9 @@ def test_types_defaults_and_optional_sections() -> None:
 
 
 def test_choices_are_the_sets_validation_uses() -> None:
-    assert LEAVES["voice.strategy"]["choices"] == sorted(cfgmod._VALID_VOICE_STRATEGIES)
-    assert LEAVES["voice.push_to_talk.source"]["choices"] == sorted(cfgmod._VALID_PTT_SOURCES)
-    assert LEAVES["voice.turn_based.tts.provider"]["choices"] == sorted(cfgmod._VALID_TTS_PROVIDERS)
+    assert LEAVES["voice.strategy"]["choices"] == sorted(cfgmod.VALID_VOICE_STRATEGIES)
+    assert LEAVES["voice.push_to_talk.source"]["choices"] == sorted(cfgmod.VALID_PTT_SOURCES)
+    assert LEAVES["voice.turn_based.tts.provider"]["choices"] == sorted(cfgmod.VALID_TTS_PROVIDERS)
     assert LEAVES["voice.realtime.model"]["choices"] == sorted(cfgmod.REALTIME_MODEL_TO_PROVIDER)
     assert "f1_25" in LEAVES["sampler.game_id"]["choices"]
     assert SCHEMA["games_index"]["f1_26"] == "f1" and SCHEMA["games_index"]["rf2"] is None

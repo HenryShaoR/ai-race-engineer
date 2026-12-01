@@ -15,6 +15,7 @@ from racing.app.harness.services.health import enrich_capabilities
 from racing.common.canonical import DomainName, FlagsState, FlagType, Provenance, SafetyCarStatus, SessionType
 from racing.common.events.catalog import (
     EVENT_CATALOG,
+    ONCE_PER_LAP_FLAG_EVENTS,
     EventType,
     get_preset_for_session,
     is_mandatory,
@@ -22,12 +23,8 @@ from racing.common.events.catalog import (
 from racing.common.games import tyre_warning_pct
 from racing.common.race_math import lap_fraction, race_laps_remaining
 
-_SIMPLE_FLAG_EVENTS: dict[str, FlagType] = {
-    "blue_flag": FlagType.BLUE,
-    "last_lap": FlagType.WHITE,
-    "black_flag": FlagType.BLACK,
-    "orange_flag": FlagType.ORANGE,
-}
+# Event type -> the flag that is shown while it is active.
+_SIMPLE_FLAG_EVENTS: dict[str, FlagType] = {t: flag for flag, t in ONCE_PER_LAP_FLAG_EVENTS.items()}
 
 class SubscriptionService:
     """Manages event subscriptions, session-type defaults, lap-based mutes, and filtering."""
@@ -281,8 +278,8 @@ class SubscriptionService:
     def _active_tyre_wear(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
         tyres_snap = self._race_repo.current(DomainName.TYRES, session_id=session.id)
         worn = tyres_snap.state.most_worn() if tyres_snap is not None and tyres_snap.state is not None else None
-        if worn is not None and worn[1] >= tyre_warning_pct(session.game_id):
-            return True, f"High tyre wear already active (max {worn[1]:.1f}%)"
+        if worn is not None and worn.wear_pct >= tyre_warning_pct(session.game_id):
+            return True, f"High tyre wear already active (max {worn.wear_pct:.1f}%)"
         return False, None
 
     def _active_car_damage(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:

@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from racing.common.canonical import DriverStanding
+from racing.common.units import ms_to_s
 from racing.sampler.decoders.components.lap_validity import LapValidityLatch
 
 
@@ -269,4 +270,4 @@ class StandingsTracker:
 
 
 def _delta_s(best: int | None, reference: int | None) -> float | None:
-    return (best - reference) / 1000.0 if best is not None and reference is not None else None
+    return ms_to_s(best - reference) if best is not None and reference is not None else None

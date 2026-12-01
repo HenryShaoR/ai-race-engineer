@@ -41,12 +41,13 @@ from racing.common.canonical import (
     SessionType,
 )
 from racing.common.config import SamplerConfig
+from racing.common.events.penalties import PenaltyCategory, PenaltyKind
 from racing.common.units import CORNERS
 from racing.sampler.buffers.acc_broadcast import AccBroadcastBuffer, resolve_client_settings
 from racing.sampler.buffers.base import RawSnapshot, TelemetryBuffer
 from racing.sampler.buffers.composite import CompositeBuffer
 from racing.sampler.decoders.base import GameDecoder
-from racing.sampler.decoders.components.penalties import PenaltyCategory, penalty_issued, penalty_served
+from racing.sampler.decoders.components.penalties import penalty_issued, penalty_served
 from racing.sampler.decoders.field_map import FieldSpec
 from racing.sampler.decoders.overrides import FrameOverride
 from racing.sampler.game_spec import TransportExtension
@@ -113,54 +114,61 @@ ACC_SESSION_TYPES: dict[int, SessionType] = {
 # Own flag 4 is "slow car ahead" in ACC, not the last-lap white (that is GlobalWhite).
 ACC_FLAGS: dict[int, FlagType] = {**AC_FLAGS, 4: FlagType.NONE, 7: FlagType.GREEN, 8: FlagType.ORANGE}
 
-# ACC_PENALTY_TYPE -> (penalty, infringement, category, stop_go_seconds)
-ACC_PENALTIES: dict[int, tuple[str, str, str, int | None]] = {
-    1: ("drive_through", "track_limits_cutting", "penalty", None),
-    2: ("stop_go", "track_limits_cutting", "penalty", 10),
-    3: ("stop_go", "track_limits_cutting", "penalty", 20),
-    4: ("stop_go", "track_limits_cutting", "penalty", 30),
-    5: ("disqualified", "track_limits_cutting", "disqualification", None),
-    6: ("best_lap_time_removed", "track_limits_cutting", "lap_invalidated", None),
-    7: ("drive_through", "pit_lane_speeding", "penalty", None),
-    8: ("stop_go", "pit_lane_speeding", "penalty", 10),
-    9: ("stop_go", "pit_lane_speeding", "penalty", 20),
-    10: ("stop_go", "pit_lane_speeding", "penalty", 30),
-    11: ("disqualified", "pit_lane_speeding", "disqualification", None),
-    12: ("best_lap_time_removed", "pit_lane_speeding", "lap_invalidated", None),
-    13: ("disqualified", "ignored_mandatory_pit_stop", "disqualification", None),
-    14: ("post_race_time_penalty", "post_race_time", "penalty", None),
-    15: ("disqualified", "trolling", "disqualification", None),
-    16: ("disqualified", "pit_entry_violation", "disqualification", None),
-    17: ("disqualified", "pit_exit_violation", "disqualification", None),
-    18: ("disqualified", "wrong_way_driving", "disqualification", None),
-    19: ("drive_through", "ignored_driver_stint", "penalty", None),
-    20: ("disqualified", "ignored_driver_stint", "disqualification", None),
-    21: ("disqualified", "exceeded_driver_stint_limit", "disqualification", None),
+@dataclass(frozen=True)
+class AccPenalty:
+    """What an ACC_PENALTY_TYPE code means."""
+
+    kind: PenaltyKind | str
+    infringement: str
+    category: PenaltyCategory
+    stop_go_s: int | None = None
+
+
+ACC_PENALTIES: dict[int, AccPenalty] = {
+    1: AccPenalty(PenaltyKind.DRIVE_THROUGH, "track_limits_cutting", PenaltyCategory.PENALTY),
+    2: AccPenalty(PenaltyKind.STOP_GO, "track_limits_cutting", PenaltyCategory.PENALTY, 10),
+    3: AccPenalty(PenaltyKind.STOP_GO, "track_limits_cutting", PenaltyCategory.PENALTY, 20),
+    4: AccPenalty(PenaltyKind.STOP_GO, "track_limits_cutting", PenaltyCategory.PENALTY, 30),
+    5: AccPenalty(PenaltyKind.DISQUALIFIED, "track_limits_cutting", PenaltyCategory.DISQUALIFICATION),
+    6: AccPenalty("best_lap_time_removed", "track_limits_cutting", PenaltyCategory.LAP_INVALIDATED),
+    7: AccPenalty(PenaltyKind.DRIVE_THROUGH, "pit_lane_speeding", PenaltyCategory.PENALTY),
+    8: AccPenalty(PenaltyKind.STOP_GO, "pit_lane_speeding", PenaltyCategory.PENALTY, 10),
+    9: AccPenalty(PenaltyKind.STOP_GO, "pit_lane_speeding", PenaltyCategory.PENALTY, 20),
+    10: AccPenalty(PenaltyKind.STOP_GO, "pit_lane_speeding", PenaltyCategory.PENALTY, 30),
+    11: AccPenalty(PenaltyKind.DISQUALIFIED, "pit_lane_speeding", PenaltyCategory.DISQUALIFICATION),
+    12: AccPenalty("best_lap_time_removed", "pit_lane_speeding", PenaltyCategory.LAP_INVALIDATED),
+    13: AccPenalty(PenaltyKind.DISQUALIFIED, "ignored_mandatory_pit_stop", PenaltyCategory.DISQUALIFICATION),
+    14: AccPenalty("post_race_time_penalty", "post_race_time", PenaltyCategory.PENALTY),
+    15: AccPenalty(PenaltyKind.DISQUALIFIED, "trolling", PenaltyCategory.DISQUALIFICATION),
+    16: AccPenalty(PenaltyKind.DISQUALIFIED, "pit_entry_violation", PenaltyCategory.DISQUALIFICATION),
+    17: AccPenalty(PenaltyKind.DISQUALIFIED, "pit_exit_violation", PenaltyCategory.DISQUALIFICATION),
+    18: AccPenalty(PenaltyKind.DISQUALIFIED, "wrong_way_driving", PenaltyCategory.DISQUALIFICATION),
+    19: AccPenalty(PenaltyKind.DRIVE_THROUGH, "ignored_driver_stint", PenaltyCategory.PENALTY),
+    20: AccPenalty(PenaltyKind.DISQUALIFIED, "ignored_driver_stint", PenaltyCategory.DISQUALIFICATION),
+    21: AccPenalty(PenaltyKind.DISQUALIFIED, "exceeded_driver_stint_limit", PenaltyCategory.DISQUALIFICATION),
 }
 
 
 def describe_acc_penalty(code: int, penalty_time_s: float) -> dict[str, Any]:
     """``penalty_issued`` arguments for an ACC_PENALTY_TYPE code."""
-    penalty, infringement, category, stop_go_s = ACC_PENALTIES.get(
-        code, (f"unknown_{code}", "unknown", PenaltyCategory.OTHER, None)
-    )
+    pen = ACC_PENALTIES.get(code, AccPenalty(f"unknown_{code}", "unknown", PenaltyCategory.OTHER))
     out: dict[str, Any] = {
-        "penalty": penalty,
-        "infringement": infringement,
-        "category": category,
+        "penalty": pen.kind,
+        "infringement": pen.infringement,
+        "category": pen.category,
         "penalty_type": int(code),
     }
-    infr = infringement.replace("_", " ")
-    if stop_go_s is not None:
-        out["stop_go_seconds"] = stop_go_s
-        summary = f"{stop_go_s} second stop-and-go penalty for {infr}"
-    elif penalty == "post_race_time_penalty" and penalty_time_s > 0:
+    infr = pen.infringement.replace("_", " ")
+    if pen.stop_go_s is not None:
+        out["stop_go_seconds"] = pen.stop_go_s
+        summary = f"{pen.stop_go_s} second stop-and-go penalty for {infr}"
+    elif pen.kind == "post_race_time_penalty" and penalty_time_s > 0:
         out["penalty_seconds"] = round(float(penalty_time_s), 1)
         summary = f"{out['penalty_seconds']:g} second post-race time penalty"
-    elif category == PenaltyCategory.DISQUALIFICATION:
+    elif pen.category == PenaltyCategory.DISQUALIFICATION:
         summary = f"Disqualified for {infr}"
     else:
-        summary = f"{penalty.replace('_', ' ').capitalize()} for {infr}"
+        summary = f"{pen.kind.replace('_', ' ').capitalize()} for {infr}"
     out["summary"] = summary
     return out
 
@@ -303,9 +311,10 @@ class AccSpec(AcSpec):
         if code == prev_code:
             return []
         if code == 0:
-            served = ACC_PENALTIES.get(prev_code, ("", "", "", None))[0]
-            if served in ("drive_through", "stop_go"):
-                return [penalty_served(ts, drive_through=served == "drive_through", penalty_type=prev_code)]
+            served = ACC_PENALTIES.get(prev_code)
+            if served is not None and served.kind in (PenaltyKind.DRIVE_THROUGH, PenaltyKind.STOP_GO):
+                drive_through = served.kind == PenaltyKind.DRIVE_THROUGH
+                return [penalty_served(ts, drive_through=drive_through, penalty_type=prev_code)]
             return []
         return [penalty_issued(ts, lap=int(curr.completedLaps) + 1, **describe_acc_penalty(code, float(curr.penaltyTime)))]
 

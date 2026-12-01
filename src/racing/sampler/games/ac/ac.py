@@ -26,7 +26,7 @@ from racing.common.canonical import (
     SessionType,
 )
 from racing.common.config import SamplerConfig
-from racing.common.units import CORNERS, lap_ms, litres_to_kg
+from racing.common.units import CORNERS, lap_ms, litres_to_kg, ms_to_s
 from racing.sampler.buffers.base import RawSlot, RawSnapshot, TelemetryBuffer
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.buffers.shm_consistency import Counter, Seqlock
@@ -403,7 +403,7 @@ class AcSpec(ShmGameSpec):
                 "graphics", self.g("numberOfLaps", lambda v: int(v) or None), min_val=1, max_val=500
             ),
             "session.session_time_left_s": FieldSpec(
-                "graphics", self.g("sessionTimeLeft", lambda v: v / 1000.0 if v >= 0 else None), min_val=0.0
+                "graphics", self.g("sessionTimeLeft", lambda v: ms_to_s(v) if v >= 0 else None), min_val=0.0
             ),
             "session.track_length_m": FieldSpec(
                 "static", self.s("trackSPlineLength", lambda v: float(v) or None), min_val=100.0, max_val=30000.0

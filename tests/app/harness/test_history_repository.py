@@ -9,16 +9,15 @@ import pytest
 from racing.app.harness.records import ConversationTurnRecord
 from racing.app.harness.repositories import SqliteConversationRepository, SqliteHistoryRepository
 from racing.common.db import apply_migrations, connect_db
-from tests.gui.conftest import replay_into
-from tests.support.f1 import _build_f1_replay_fixture
+from tests.support.f1 import build_f1_replay_fixture, replay_f1_into
 
 
 def _db(tmp_path: Path, sessions: int = 1):
     rec = tmp_path / "f1.rec"
-    _build_f1_replay_fixture(rec)
+    build_f1_replay_fixture(rec)
     db = tmp_path / "race.db"
     for _ in range(sessions):
-        replay_into(db, rec)
+        replay_f1_into(db, rec)
     conn = connect_db(db)
     apply_migrations(conn)
     return conn

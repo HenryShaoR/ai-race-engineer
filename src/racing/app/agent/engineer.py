@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from racing.app.agent.audio.callouts import CalloutLibrary, callout_clips
@@ -17,18 +18,44 @@ from racing.app.agent.prompt import build_system_prompt
 from racing.app.agent.scheduler import TurnScheduler
 from racing.app.agent.voice.base import Turn, TurnSource, VoiceBackend
 from racing.app.harness import ConversationTurnRecord, EventRecord, Harness
+from racing.common.events.catalog import EventType
 from racing.common.games import get_game_prompt
 
 logger = logging.getLogger("racing.app.agent.engineer")
 
 
-def _collect_outcome(fut: asyncio.Future[object]) -> None:
+def collect_outcome(fut: asyncio.Future[object]) -> None:
     if not fut.cancelled():
         fut.exception()
 
 
 STATUS_EVERY_S = 0.25
 COMMANDS_EVERY_S = 0.1
+
+
+@dataclass
+class _RunIO:
+    """What the PTT thread hands the run loop: released clips, always-on audio and barge-in presses."""
+
+    clips: asyncio.Queue[bytes] = field(default_factory=asyncio.Queue)
+    audio: asyncio.Queue[bytes] = field(default_factory=asyncio.Queue)
+    barge_in: asyncio.Event = field(default_factory=asyncio.Event)
+    remove_listener: Callable[[], None] | None = None
+    ptt_started_here: bool = False
+
+
+@dataclass
+class _Periodic:
+    """Runs a step at most every ``every_s`` seconds of loop time."""
+
+    every_s: float
+    due: float = 0.0
+
+    def is_due(self, now: float) -> bool:
+        if now < self.due:
+            return False
+        self.due = now + self.every_s
+        return True
 
 
 def _rounded(value: float | None) -> float | None:
@@ -78,14 +105,14 @@ class RaceEngineerAgent:
         if scheduler is not None:
             self.scheduler = scheduler
             if self.scheduler.on_turn_complete is None:
-                self.scheduler.on_turn_complete = self._record_turn
+                self.scheduler.on_turn_complete = self.record_turn
         else:
             self.scheduler = TurnScheduler(
                 backend=backend,
                 audio_io=audio_io,
                 callouts=self.callouts,
                 clock=resolved_clock,
-                on_turn_complete=self._record_turn,
+                on_turn_complete=self.record_turn,
             )
 
     @property
@@ -110,7 +137,7 @@ class RaceEngineerAgent:
         provider, model = self.backend.model_identity()
         return kind, provider, model
 
-    def _record_turn(self, turn: Turn) -> None:
+    def record_turn(self, turn: Turn) -> None:
         ident = id(turn)
         if ident in self._recorded_turn_ids:
             return
@@ -154,7 +181,7 @@ class RaceEngineerAgent:
         self._use_game(self.harness.active_game_id() or self._fallback_game_id)
         self._active_session_id = self.harness.active_session_id()
         self.audio_io.start()
-        self.backend.set_turn_callback(self._record_turn)
+        self.backend.set_turn_callback(self.record_turn)
         tools = self.harness.list_tools(provider=self.backend.provider_schema)
         logger.info(
             "Starting RaceEngineerAgent (backend=%s, schema=%s, game=%s, tools=%d)",
@@ -182,7 +209,7 @@ class RaceEngineerAgent:
         turn = await fut
         if turn is None:
             return Turn(audio_in=bytes(audio), cancelled=True)
-        self._record_turn(turn)
+        self.record_turn(turn)
         return turn
 
     async def on_fixed_callout(
@@ -231,7 +258,7 @@ class RaceEngineerAgent:
             decision.reason,
             event.payload,
         )
-        if event.type == "flashback":
+        if event.type == EventType.FLASHBACK:
             self.scheduler.drop_queued_proactive()
         if decision.action == EventAction.SPEAK_FIXED:
             await self.scheduler.submit_fixed_callout(event)
@@ -289,8 +316,10 @@ class RaceEngineerAgent:
         except Exception:
             logger.exception("Failed to publish the agent status")
 
-    async def _sync_session(self) -> None:
-        """Start a fresh conversation when the active session changes (e.g. a restarted race).
+    async def sync_session(self) -> None:
+        """Follow the active session; ``run()`` calls this every tick.
+
+        Starts a fresh conversation when the active session changes (e.g. a restarted race).
 
         The previous session's conversation, buffered events and callout state describe a
         race that no longer exists, so the backend is reset with the new session's tools and
@@ -378,7 +407,7 @@ class RaceEngineerAgent:
         self._started = False
         self._publish_status()
 
-    async def run(  # noqa: C901, PLR0915
+    async def run(
         self,
         *,
         duration_s: float | None = None,
@@ -387,105 +416,120 @@ class RaceEngineerAgent:
         """Run the offline/live event + push-to-talk loop until stopped or duration expires."""
         if not self._started:
             await self.start()
-
         loop = asyncio.get_running_loop()
-        clip_queue: asyncio.Queue[bytes] = asyncio.Queue()
-        audio_queue: asyncio.Queue[bytes] = asyncio.Queue()
-        barge_in_event = asyncio.Event()
-        remove_listener: Callable[[], None] | None = None
-        ptt_started_here = False
-
-        if self.ptt is not None:
-            if self.ptt.is_always_on:
-                remove_listener = self.ptt.add_listener(
-                    on_audio=lambda chunk: loop.call_soon_threadsafe(audio_queue.put_nowait, chunk)
-                )
-            else:
-                remove_listener = self.ptt.add_listener(
-                    on_press=lambda _src: loop.call_soon_threadsafe(barge_in_event.set),
-                    on_release=lambda clip: loop.call_soon_threadsafe(clip_queue.put_nowait, clip.pcm_bytes),
-                )
-            if not self.ptt.is_running:
-                self.ptt.start()
-                ptt_started_here = True
-
+        io = self._attach_ptt(loop)
         deadline = (loop.time() + duration_s) if duration_s is not None else None
-        status_due = commands_due = loop.time()
+        commands = _Periodic(COMMANDS_EVERY_S, due=loop.time())
+        status = _Periodic(STATUS_EVERY_S, due=loop.time())
+        self._log_loop_start(poll_interval_s, duration_s)
+        try:
+            while not self._stop_requested:
+                await self._tick(io)
+                if commands.is_due(loop.time()):
+                    await self.commands.poll()
+                if status.is_due(loop.time()):
+                    self._publish_status()
+                if deadline is not None and loop.time() >= deadline:
+                    logger.info("RaceEngineerAgent duration_s=%.1fs elapsed; exiting loop.", duration_s)
+                    break
+                await asyncio.sleep(poll_interval_s)
+        finally:
+            self._detach_ptt(io)
+
+    def _attach_ptt(self, loop: asyncio.AbstractEventLoop) -> _RunIO:
+        """Route the PTT thread's callbacks into the loop's queues, starting PTT if needed."""
+        io = _RunIO()
+        if self.ptt is None:
+            return io
+        if self.ptt.is_always_on:
+            io.remove_listener = self.ptt.add_listener(
+                on_audio=lambda chunk: loop.call_soon_threadsafe(io.audio.put_nowait, chunk)
+            )
+        else:
+            io.remove_listener = self.ptt.add_listener(
+                on_press=lambda _src: loop.call_soon_threadsafe(io.barge_in.set),
+                on_release=lambda clip: loop.call_soon_threadsafe(io.clips.put_nowait, clip.pcm_bytes),
+            )
+        if not self.ptt.is_running:
+            self.ptt.start()
+            io.ptt_started_here = True
+        return io
+
+    def _detach_ptt(self, io: _RunIO) -> None:
+        if self.ptt is None:
+            return
+        if io.ptt_started_here:
+            self.ptt.stop()
+        if io.remove_listener is not None:
+            io.remove_listener()
+
+    def _log_loop_start(self, poll_interval_s: float, duration_s: float | None) -> None:
         logger.info(
             "RaceEngineerAgent loop started (poll_interval=%.3fs, duration=%s, ptt=%s)",
             poll_interval_s,
             f"{duration_s:.1f}s" if duration_s is not None else "unlimited",
             "none" if self.ptt is None else ("always-on" if self.ptt.is_always_on else self.ptt.config.source),
         )
-        try:
-            while not self._stop_requested:
-                await self._sync_session()
-                for event in self.harness.poll_events():
-                    await self.handle_event(event)
 
-                if barge_in_event.is_set():
-                    barge_in_event.clear()
-                    dropped_clips = 0
-                    while not clip_queue.empty():
-                        clip_queue.get_nowait()
-                        dropped_clips += 1
-                    logger.debug("Agent handling PTT barge-in press (discarded_clips=%d)", dropped_clips)
-                    await self.scheduler.on_ptt_press()
-                    if self._prewarm_task is None or self._prewarm_task.done():
-                        self._prewarm_task = asyncio.create_task(self.backend.prewarm())
+    async def _tick(self, io: _RunIO) -> None:
+        """One pass of the loop: session, events, PTT input, then an idle resync."""
+        await self.sync_session()
+        for event in self.harness.poll_events():
+            await self.handle_event(event)
+        await self._handle_barge_in(io)
+        await self._forward_always_on_audio(io)
+        await self._submit_ptt_clips(io)
+        await self._release_if_ptt_up()
+        await self._maybe_idle_resync()
 
-                while not audio_queue.empty():
-                    chunk = audio_queue.get_nowait()
-                    sample_rate = self.ptt.fmt.sample_rate_hz if self.ptt is not None else 16000
-                    logger.debug("Forwarding always-on audio chunk (%d bytes, %dHz)", len(chunk), sample_rate)
-                    await self.on_audio_chunk(chunk, sample_rate_hz=sample_rate)
+    async def _handle_barge_in(self, io: _RunIO) -> None:
+        """A PTT press interrupts the engineer and drops clips not yet submitted."""
+        if not io.barge_in.is_set():
+            return
+        io.barge_in.clear()
+        dropped_clips = 0
+        while not io.clips.empty():
+            io.clips.get_nowait()
+            dropped_clips += 1
+        logger.debug("Agent handling PTT barge-in press (discarded_clips=%d)", dropped_clips)
+        await self.scheduler.on_ptt_press()
+        if self._prewarm_task is None or self._prewarm_task.done():
+            self._prewarm_task = asyncio.create_task(self.backend.prewarm())
 
-                while not clip_queue.empty():
-                    clip_bytes = clip_queue.get_nowait()
-                    if self.ptt is not None and not self.ptt.is_always_on and self.ptt.is_recording:
-                        logger.debug("Discarding stale PTT clip (%d bytes) while still recording", len(clip_bytes))
-                        continue
-                    if self.scheduler.ptt_held:
-                        await self.scheduler.on_ptt_release()
-                    logger.debug("Submitting PTT clip (%d bytes) to scheduler", len(clip_bytes))
-                    fut = await self.scheduler.submit_driver_turn(clip_bytes)
-                    # Nobody awaits this turn: collect its outcome so a failure (already logged by the
-                    # scheduler) is not reported again as "Future exception was never retrieved".
-                    fut.add_done_callback(_collect_outcome)
+    async def _forward_always_on_audio(self, io: _RunIO) -> None:
+        while not io.audio.empty():
+            chunk = io.audio.get_nowait()
+            sample_rate = self.ptt.fmt.sample_rate_hz if self.ptt is not None else 16000
+            logger.debug("Forwarding always-on audio chunk (%d bytes, %dHz)", len(chunk), sample_rate)
+            await self.on_audio_chunk(chunk, sample_rate_hz=sample_rate)
 
-                if (
-                    self.ptt is not None
-                    and not self.ptt.is_always_on
-                    and self.scheduler.ptt_held
-                    and not self.ptt.is_recording
-                ):
-                    await self.scheduler.on_ptt_release()
+    async def _submit_ptt_clips(self, io: _RunIO) -> None:
+        while not io.clips.empty():
+            clip_bytes = io.clips.get_nowait()
+            if self.ptt is not None and not self.ptt.is_always_on and self.ptt.is_recording:
+                logger.debug("Discarding stale PTT clip (%d bytes) while still recording", len(clip_bytes))
+                continue
+            if self.scheduler.ptt_held:
+                await self.scheduler.on_ptt_release()
+            logger.debug("Submitting PTT clip (%d bytes) to scheduler", len(clip_bytes))
+            fut = await self.scheduler.submit_driver_turn(clip_bytes)
+            # Nobody awaits this turn: collect its outcome so a failure (already logged by the
+            # scheduler) is not reported again as "Future exception was never retrieved".
+            fut.add_done_callback(collect_outcome)
 
-                if (
-                    self.scheduler.active_item is None
-                    and not self.scheduler.ptt_held
-                    and self.scheduler.queued_count == 0
-                ):
-                    await self.backend.maybe_resync()
+    async def _release_if_ptt_up(self) -> None:
+        """Catch a release whose clip was discarded (too short or silent): the scheduler still holds PTT."""
+        if (
+            self.ptt is not None
+            and not self.ptt.is_always_on
+            and self.scheduler.ptt_held
+            and not self.ptt.is_recording
+        ):
+            await self.scheduler.on_ptt_release()
 
-                if loop.time() >= commands_due:
-                    commands_due = loop.time() + COMMANDS_EVERY_S
-                    await self.commands.poll()
-
-                if loop.time() >= status_due:
-                    status_due = loop.time() + STATUS_EVERY_S
-                    self._publish_status()
-
-                if deadline is not None and loop.time() >= deadline:
-                    logger.info("RaceEngineerAgent duration_s=%.1fs elapsed; exiting loop.", duration_s)
-                    break
-                await asyncio.sleep(poll_interval_s)
-        finally:
-            if self.ptt is not None:
-                if ptt_started_here:
-                    self.ptt.stop()
-                if remove_listener is not None:
-                    remove_listener()
+    async def _maybe_idle_resync(self) -> None:
+        if self.scheduler.active_item is None and not self.scheduler.ptt_held and self.scheduler.queued_count == 0:
+            await self.backend.maybe_resync()
 
     async def __aenter__(self) -> RaceEngineerAgent:
         await self.start()

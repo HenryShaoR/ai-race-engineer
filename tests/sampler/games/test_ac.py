@@ -21,13 +21,13 @@ from racing.sampler.buffers.shm_consistency import Counter
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
 from tests.support.ac import (
-    _counter_block,
-    _write_ac_race,
-    _write_ac_session,
     ac_graphics,
     ac_physics,
     ac_static,
+    counter_block,
     decode_ac,
+    write_ac_race,
+    write_ac_session,
 )
 from tests.support.fakes import FakeShm
 
@@ -202,37 +202,37 @@ class ShmBufferTests(unittest.TestCase):
     def test_missing_mapping_is_game_not_running_and_retried(self) -> None:
         self.buf.open()
         self.assertEqual(self.buf.snapshot().slots, {})
-        self.shm.data["phys"] = _counter_block(1)
+        self.shm.data["phys"] = counter_block(1)
         self.assertEqual(self.buf.snapshot().slots, {})  # retry throttled
         self.mono[0] = 1.5
         self.assertIn("physics", self.buf.snapshot().slots)
 
     def test_mapping_smaller_than_struct_is_rejected(self) -> None:
-        self.shm.data["phys"] = _counter_block(1, size=8)
+        self.shm.data["phys"] = counter_block(1, size=8)
         self.buf.open()
         self.assertEqual(self.buf.snapshot().slots, {})
         self.assertEqual(self.shm.opened, [])
 
     def test_unchanged_counter_keeps_seq_and_static_compared_by_content(self) -> None:
-        self.shm.data.update(phys=_counter_block(1), stat=b"static!!")
+        self.shm.data.update(phys=counter_block(1), stat=b"static!!")
         self.buf.open()
         s1 = self.buf.snapshot()
         s2 = self.buf.snapshot()
         self.assertEqual(s1.slots["physics"].seq, s2.slots["physics"].seq)
         self.assertEqual(s1.slots["static"].seq, s2.slots["static"].seq)
-        self.shm.data["phys"] = _counter_block(2)
+        self.shm.data["phys"] = counter_block(2)
         s3 = self.buf.snapshot()
         self.assertGreater(s3.slots["physics"].seq, s2.slots["physics"].seq)
 
     def test_torn_read_retried_then_rejected(self) -> None:
-        self.shm.data.update(phys=_counter_block(1), stat=b"static!!")
+        self.shm.data.update(phys=counter_block(1), stat=b"static!!")
         self.buf.open()
         first = self.buf.snapshot().slots["physics"]
         counter = [10]
 
         def bump() -> None:  # the game writes between our copy and the counter re-check
             counter[0] += 1
-            self.shm.data["phys"] = _counter_block(counter[0])
+            self.shm.data["phys"] = counter_block(counter[0])
 
         self.shm.on_read["phys"] = bump
         snap = self.buf.snapshot()
@@ -251,7 +251,7 @@ class ShmBufferTests(unittest.TestCase):
         self.assertNotEqual(snap.slots["physics"].seq, first.seq)
 
     def test_stalled_counter_reopens_block(self) -> None:
-        self.shm.data.update(phys=_counter_block(1), stat=b"static!!")
+        self.shm.data.update(phys=counter_block(1), stat=b"static!!")
         self.buf.open()
         self.buf.snapshot()
         self.mono[0] = 2.5
@@ -273,7 +273,7 @@ class AcEndToEndTests(unittest.TestCase):
     def test_ac_race_finish_announced_and_post_race_pit_teleport_ignored(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             rec = Path(tmp) / "ac_race.rec"
-            _write_ac_race(rec)
+            write_ac_race(rec)
             conn = connect_db(Path(tmp) / "t.db")
             apply_migrations(conn)
             try:
@@ -298,7 +298,7 @@ class AcEndToEndTests(unittest.TestCase):
         self.assertEqual(default_registry().get("ac").transport, "shm")
         with tempfile.TemporaryDirectory() as tmp:
             rec = Path(tmp) / "ac.rec"
-            _write_ac_session(rec)
+            write_ac_session(rec)
             conn = connect_db(Path(tmp) / "t.db")
             apply_migrations(conn)
             try:

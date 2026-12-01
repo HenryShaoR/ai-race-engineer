@@ -56,7 +56,7 @@ def test_f1_motion_packets_give_the_players_position(packets: str) -> None:
     builder = getattr(f1_packets, packets)
     payload = builder.pack_motion_packet(cars={3: (-250.5, 812.25)}, player_car_index=3)
     assert len(payload) == {"F1_25_PACKETS": 1349, "F1_26_PACKETS": 1325}[packets]  # as the games send them
-    car = builder.spec._player_car(builder.spec.parse_motion_packet(payload))
+    car = builder.spec.player_car(builder.spec.parse_motion_packet(payload))
     assert (car.world_x, car.world_z) == (-250.5, 812.25)
 
 

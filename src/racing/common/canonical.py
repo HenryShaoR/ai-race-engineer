@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, fields, is_dataclass
 from enum import Enum
-from typing import Any, get_type_hints
+from typing import Any, NamedTuple, get_type_hints
 
 from racing.common.serde import Serde
 from racing.common.units import CORNERS
@@ -138,6 +138,11 @@ def combine_compounds(fl: str | None, fr: str | None, rl: str | None, rr: str | 
     return ", ".join(f"{name.upper()} {c or '?'}" for name, c in zip(("fl", "fr", "rl", "rr"), corners))
 
 
+class CornerWear(NamedTuple):
+    corner: str
+    wear_pct: float
+
+
 @dataclass
 class TyresState(Serde):
     """Four-corner tyre state and compound metadata."""
@@ -150,13 +155,13 @@ class TyresState(Serde):
     rl: TyreCorner = field(default_factory=TyreCorner)
     rr: TyreCorner = field(default_factory=TyreCorner)
 
-    def most_worn(self) -> tuple[str, float] | None:
+    def most_worn(self) -> CornerWear | None:
         """The corner with the highest wear_pct and its wear, or None when no corner reports wear."""
         wears = {c: w for c in CORNERS if (w := getattr(self, c).wear_pct) is not None}
         if not wears:
             return None
         corner = max(wears, key=wears.__getitem__)
-        return corner, wears[corner]
+        return CornerWear(corner, wears[corner])
 
 
 @dataclass

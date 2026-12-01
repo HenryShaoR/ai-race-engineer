@@ -6,6 +6,7 @@ import argparse
 import socket
 import webbrowser
 from pathlib import Path
+from typing import Callable
 
 from aiohttp import web
 
@@ -44,9 +45,9 @@ def _lan_addresses() -> list[str]:
     return [addr for addr in dict.fromkeys(addresses) if not addr.startswith("127.")]
 
 
-def _urls(host: str, port: int) -> list[str]:
+def listen_urls(host: str, port: int, *, lan_addresses: Callable[[], list[str]] = _lan_addresses) -> list[str]:
     """The URLs to open the GUI with: localhost first, then each LAN address when listening on all of them."""
-    hosts = ["127.0.0.1", *_lan_addresses()] if host in {"0.0.0.0", "::"} else [host]
+    hosts = ["127.0.0.1", *lan_addresses()] if host in {"0.0.0.0", "::"} else [host]
     return [f"http://{h}:{port}/" for h in hosts]
 
 
@@ -68,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         cfg, Path.cwd(), host=host, port=args.port, dev=args.dev, config_error=config_error,
         autostart=False if args.no_autostart else None,
     )
-    urls = _urls(settings.host, settings.port)
+    urls = listen_urls(settings.host, settings.port)
     logger.info("GUI listening on %s:%d (database %s, replays %s)", settings.host, settings.port,
                 settings.live_db, settings.replay_db)
     for url in urls:

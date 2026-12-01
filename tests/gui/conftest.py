@@ -6,24 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from racing.common.db import apply_migrations, connect_db
 from racing.gui.settings import GuiSettings
-from racing.sampler.buffers.replay import ReplayBuffer
-from racing.sampler.registry import default_registry
-from racing.sampler.sampler import Sampler
-from tests.support.f1 import _build_f1_replay_fixture
-
-
-def replay_into(db_path: Path, rec_path: Path) -> None:
-    """Replay a recording into ``db_path`` the way the sampler process would."""
-    conn = connect_db(db_path)
-    apply_migrations(conn)
-    buf = ReplayBuffer(rec_path, speed=0.0)
-    sampler = Sampler(buffer=buf, decoder=default_registry().get("f1").decoder(), conn=conn,
-                      clock=lambda: buf.last_timestamp_s)
-    sampler.run_replay()
-    sampler.close()
-    conn.close()
+from tests.support.f1 import build_f1_replay_fixture, replay_f1_into
 
 
 @pytest.fixture
@@ -31,14 +15,14 @@ def recording(tmp_path: Path) -> Path:
     rec_dir = tmp_path / "recordings"
     rec_dir.mkdir()
     rec = rec_dir / "synthetic_f1.rec"
-    _build_f1_replay_fixture(rec)
+    build_f1_replay_fixture(rec)
     return rec
 
 
 @pytest.fixture
 def race_db(tmp_path: Path, recording: Path) -> Path:
     db = tmp_path / "race.db"
-    replay_into(db, recording)
+    replay_f1_into(db, recording)
     return db
 
 

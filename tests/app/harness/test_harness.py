@@ -42,7 +42,7 @@ from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.games.f1.auto import F1_25_SPEC, F1_26_SPEC, F1AutoDecoder
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
-from tests.support.f1 import _build_f1_replay_fixture
+from tests.support.f1 import build_f1_replay_fixture
 from tests.support.fakes import FakeClock
 
 
@@ -121,7 +121,7 @@ class ReplayBackedHarnessTests(unittest.TestCase):
             tmp_path = Path(tmp)
             rec_path = tmp_path / "race.rec"
             db_path = tmp_path / "race.db"
-            final_ts = _build_f1_replay_fixture(rec_path)
+            final_ts = build_f1_replay_fixture(rec_path)
 
             conn = connect_db(db_path)
             try:
@@ -591,7 +591,7 @@ class RegistryProvidersAndCliTests(unittest.TestCase):
     def test_cli_tools_call_and_events_with_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             rec_path = Path(tmp) / "cli.rec"
-            _build_f1_replay_fixture(rec_path)
+            build_f1_replay_fixture(rec_path)
             cfg_path = Path(tmp) / "replay.yaml"
             cfg_path.write_text("sampler:\n  game_id: f1\n", encoding="utf-8")
 
@@ -635,7 +635,7 @@ class RegistryProvidersAndCliTests(unittest.TestCase):
     def test_cli_max_ticks_partial_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             rec_path = Path(tmp) / "partial_cli.rec"
-            _build_f1_replay_fixture(rec_path)
+            build_f1_replay_fixture(rec_path)
             cfg_path = Path(tmp) / "partial_replay.yaml"
             cfg_path.write_text("sampler:\n  game_id: f1\n", encoding="utf-8")
             stdout = io.StringIO()

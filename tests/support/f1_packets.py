@@ -10,12 +10,9 @@ import struct
 from typing import Any, Mapping
 
 from racing.sampler.games.f1.f1_25 import (
-    _MARSHAL_ZONE_STRUCT,
-    _SESSION_CORE_STRUCT,
-    _SESSION_POST_WEATHER_STRUCT,
-    _WEATHER_SAMPLE_STRUCT,
     F1_25_SPEC,
     F1_HEADER_STRUCT,
+    MARSHAL_ZONE_STRUCT,
     MAX_MARSHAL_ZONES,
     MAX_WEATHER_SAMPLES,
     PACKET_CAR_DAMAGE,
@@ -27,11 +24,14 @@ from racing.sampler.games.f1.f1_25 import (
     PACKET_PARTICIPANTS,
     PACKET_SESSION,
     PACKET_SESSION_HISTORY,
+    SESSION_CORE_STRUCT,
+    SESSION_POST_WEATHER_STRUCT,
+    WEATHER_SAMPLE_STRUCT,
     F125Spec,
 )
 from racing.sampler.games.f1.f1_26 import (
-    _ACTIVE_AERO_ZONE_STRUCT,
-    _DRS_ZONE_STRUCT,
+    ACTIVE_AERO_ZONE_STRUCT,
+    DRS_ZONE_STRUCT,
     F1_26_SPEC,
     MAX_ACTIVE_AERO_ZONES,
     MAX_DRS_ZONES,
@@ -100,7 +100,7 @@ class F1PacketWriter:
             frame_identifier=frame_identifier,
             player_car_index=player_car_index,
         )
-        core = _SESSION_CORE_STRUCT.pack(
+        core = SESSION_CORE_STRUCT.pack(
             weather,
             track_temp_c,
             air_temp_c,
@@ -121,22 +121,22 @@ class F1PacketWriter:
         zone_bytes = bytearray()
         for idx in range(MAX_MARSHAL_ZONES):
             if idx < len(zones):
-                zone_bytes.extend(_MARSHAL_ZONE_STRUCT.pack(zones[idx][0], zones[idx][1]))
+                zone_bytes.extend(MARSHAL_ZONE_STRUCT.pack(zones[idx][0], zones[idx][1]))
             else:
-                zone_bytes.extend(_MARSHAL_ZONE_STRUCT.pack(0.0, 0))
+                zone_bytes.extend(MARSHAL_ZONE_STRUCT.pack(0.0, 0))
 
         weather_bytes = bytearray()
         for idx in range(MAX_WEATHER_SAMPLES):
             if idx == 0:
                 weather_bytes.extend(
-                    _WEATHER_SAMPLE_STRUCT.pack(
+                    WEATHER_SAMPLE_STRUCT.pack(
                         session_type, 0, weather, track_temp_c, 2, air_temp_c, 2, rain_chance_pct
                     )
                 )
             else:
-                weather_bytes.extend(_WEATHER_SAMPLE_STRUCT.pack(0, 0, 0, 0, 0, 0, 0, 0))
+                weather_bytes.extend(WEATHER_SAMPLE_STRUCT.pack(0, 0, 0, 0, 0, 0, 0, 0))
 
-        post_weather = _SESSION_POST_WEATHER_STRUCT.pack(
+        post_weather = SESSION_POST_WEATHER_STRUCT.pack(
             *([0] * 65),
             0.0,
             0.0,
@@ -445,17 +445,17 @@ class F126PacketWriter(F1PacketWriter):
         buf.extend(struct.pack("<BB", int(kwargs.get("active_aero_track_status", 0)), len(full_zones)))
         for idx in range(MAX_ACTIVE_AERO_ZONES):
             start, end = full_zones[idx] if idx < len(full_zones) else (0.0, 0.0)
-            buf.extend(_ACTIVE_AERO_ZONE_STRUCT.pack(float(start), float(end)))
+            buf.extend(ACTIVE_AERO_ZONE_STRUCT.pack(float(start), float(end)))
 
         buf.extend(struct.pack("<B", len(partial_zones)))
         for idx in range(MAX_ACTIVE_AERO_ZONES):
             start, end = partial_zones[idx] if idx < len(partial_zones) else (0.0, 0.0)
-            buf.extend(_ACTIVE_AERO_ZONE_STRUCT.pack(float(start), float(end)))
+            buf.extend(ACTIVE_AERO_ZONE_STRUCT.pack(float(start), float(end)))
 
         buf.extend(struct.pack("<B", len(drs_zones)))
         for idx in range(MAX_DRS_ZONES):
             start, end = drs_zones[idx] if idx < len(drs_zones) else (0.0, 0.0)
-            buf.extend(_DRS_ZONE_STRUCT.pack(float(start), float(end)))
+            buf.extend(DRS_ZONE_STRUCT.pack(float(start), float(end)))
 
         buf.extend(
             struct.pack(

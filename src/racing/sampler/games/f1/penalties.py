@@ -9,16 +9,18 @@ from __future__ import annotations
 
 from typing import Any
 
+from racing.common.events.penalties import PenaltyCategory, PenaltyKind
+
 NOT_APPLICABLE = 255
 
-PENALTY_TYPES: dict[int, str] = {
-    0: "drive_through",
-    1: "stop_go",
+PENALTY_TYPES: dict[int, PenaltyKind | str] = {
+    0: PenaltyKind.DRIVE_THROUGH,
+    1: PenaltyKind.STOP_GO,
     2: "grid_penalty",
     3: "penalty_reminder",
-    4: "time_penalty",
-    5: "warning",
-    6: "disqualified",
+    4: PenaltyKind.TIME_PENALTY,
+    5: PenaltyKind.WARNING,
+    6: PenaltyKind.DISQUALIFIED,
     7: "removed_from_formation_lap",
     8: "parked_too_long_timer",
     9: "tyre_regulations",
@@ -92,25 +94,25 @@ INFRINGEMENT_TYPES: dict[int, str] = {
 
 # Coarse category the agent can reason about; "penalty" means something the driver must serve
 # or that changes the result. Warnings and lap invalidations are explicitly not penalties.
-_CATEGORIES: dict[int, str] = {
-    0: "penalty",
-    1: "penalty",
-    2: "penalty",
-    3: "reminder",
-    4: "penalty",
-    5: "warning",
-    6: "disqualification",
-    7: "penalty",
-    8: "warning",
-    9: "warning",
-    10: "lap_invalidated",
-    11: "lap_invalidated",
-    12: "lap_invalidated",
-    13: "lap_invalidated",
-    14: "lap_invalidated",
-    15: "lap_invalidated",
-    16: "retirement",
-    17: "warning",
+_CATEGORIES: dict[int, PenaltyCategory] = {
+    0: PenaltyCategory.PENALTY,
+    1: PenaltyCategory.PENALTY,
+    2: PenaltyCategory.PENALTY,
+    3: PenaltyCategory.REMINDER,
+    4: PenaltyCategory.PENALTY,
+    5: PenaltyCategory.WARNING,
+    6: PenaltyCategory.DISQUALIFICATION,
+    7: PenaltyCategory.PENALTY,
+    8: PenaltyCategory.WARNING,
+    9: PenaltyCategory.WARNING,
+    10: PenaltyCategory.LAP_INVALIDATED,
+    11: PenaltyCategory.LAP_INVALIDATED,
+    12: PenaltyCategory.LAP_INVALIDATED,
+    13: PenaltyCategory.LAP_INVALIDATED,
+    14: PenaltyCategory.LAP_INVALIDATED,
+    15: PenaltyCategory.LAP_INVALIDATED,
+    16: PenaltyCategory.RETIREMENT,
+    17: PenaltyCategory.WARNING,
 }
 
 
@@ -127,21 +129,21 @@ def describe_penalty(
     """Return decoded names, category, optional penalty_seconds, and a one-line summary."""
     penalty = PENALTY_TYPES.get(penalty_type, f"unknown_{penalty_type}")
     infringement = INFRINGEMENT_TYPES.get(infringement_type, f"unknown_{infringement_type}")
-    category = _CATEGORIES.get(penalty_type, "other")
+    category = _CATEGORIES.get(penalty_type, PenaltyCategory.OTHER)
 
     out: dict[str, Any] = {
-        "penalty": penalty,
+        "penalty": str(penalty),
         "infringement": infringement,
-        "category": category,
+        "category": str(category),
     }
-    if penalty_type == 4 and time_s != NOT_APPLICABLE and time_s > 0:
+    if penalty == PenaltyKind.TIME_PENALTY and time_s != NOT_APPLICABLE and time_s > 0:
         out["penalty_seconds"] = int(time_s)
     if places_gained not in (0, NOT_APPLICABLE):
         out["places_gained"] = int(places_gained)
 
     if "penalty_seconds" in out:
         head = f"{out['penalty_seconds']} second time penalty"
-    elif category == "warning" and penalty == "warning":
+    elif category == PenaltyCategory.WARNING and penalty == PenaltyKind.WARNING:
         head = "Warning (no time penalty)"
     else:
         head = _humanize(penalty).capitalize()

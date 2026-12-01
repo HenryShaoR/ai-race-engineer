@@ -9,6 +9,8 @@ FUEL_KG_PER_L = 0.75
 KELVIN = 273.15
 KPA_PER_PSI = 6.894757
 INT32_MAX = 2**31 - 1
+MS_PER_S = 1000.0
+KPH_PER_MPS = 3.6
 # Canonical corner order; every supported game orders its wheel arrays FL, FR, RL, RR.
 CORNERS = ("fl", "fr", "rl", "rr")
 
@@ -27,10 +29,22 @@ def kelvin_to_c(kelvin: float) -> float | None:
     return round(v - KELVIN, 1) if math.isfinite(v) and v > 1.0 else None
 
 
+def ms_to_s(ms: float) -> float:
+    return ms / MS_PER_S
+
+
+def mps_to_kph(mps: float) -> float:
+    return mps * KPH_PER_MPS
+
+
+def kph_to_mps(kph: float) -> float:
+    return kph / KPH_PER_MPS
+
+
 def seconds_to_ms(seconds: float) -> int | None:
     """Seconds to ms; zero, negative and non-finite values mean "no time"."""
     v = float(seconds)
-    return int(round(v * 1000.0)) if math.isfinite(v) and v > 0.0 else None
+    return int(round(v * MS_PER_S)) if math.isfinite(v) and v > 0.0 else None
 
 
 def lap_ms(value: int) -> int | None:

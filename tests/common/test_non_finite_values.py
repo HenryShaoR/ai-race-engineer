@@ -7,16 +7,16 @@ import math
 import unittest
 
 from racing.app.agent.voice.events import to_llm_json
-from racing.sampler.decoders.field_map import FieldSpec, _within_bounds
+from racing.sampler.decoders.field_map import FieldSpec
 
 
 class NonFiniteValueTests(unittest.TestCase):
     def test_bounds_reject_non_finite_floats(self) -> None:
         spec = FieldSpec("graphics", lambda _p, _c: None, min_val=0.0)
-        self.assertFalse(_within_bounds(math.inf, spec))
-        self.assertFalse(_within_bounds(math.nan, spec))
-        self.assertFalse(_within_bounds(-math.inf, FieldSpec("graphics", lambda _p, _c: None)))
-        self.assertTrue(_within_bounds(1234.5, spec))
+        self.assertFalse(spec.accepts(math.inf))
+        self.assertFalse(spec.accepts(math.nan))
+        self.assertFalse(FieldSpec("graphics", lambda _p, _c: None).accepts(-math.inf))
+        self.assertTrue(spec.accepts(1234.5))
 
     def test_llm_json_replaces_non_finite_with_null(self) -> None:
         payload = {

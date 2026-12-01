@@ -152,6 +152,12 @@ class ManagedProcess:
         clean = code == 0 or self._stop_requested
         self._set_state(ProcState.EXITED if clean else ProcState.CRASHED)
 
+    async def wait(self) -> int | None:
+        """Wait until the process has exited and its output is read; its exit code (None if never started)."""
+        if self._watch is not None:
+            await self._watch
+        return self.exit_code
+
     async def stop(self) -> None:
         """Interrupt, then terminate, then kill; returns once the process has exited."""
         proc, watch = self._proc, self._watch

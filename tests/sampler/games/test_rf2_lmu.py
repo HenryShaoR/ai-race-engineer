@@ -31,15 +31,15 @@ from racing.sampler.games.rf2.structs import (
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
 from tests.support.rf2 import (
-    _lmu_cars,
-    _write_rf2_race,
     car,
     decode_rf2,
     info,
     lmu_block,
+    lmu_cars,
     rf2_blocks,
     rf2_snapshot,
     tel,
+    write_rf2_race,
 )
 from tests.support.structs import fill_struct
 
@@ -172,7 +172,7 @@ def test_rf2_capabilities() -> None:
 
 
 def test_lmu_builtin_single_block() -> None:
-    vehicles, telems = _lmu_cars()
+    vehicles, telems = lmu_cars()
     data = lmu_block(info(mTrackName="Bahrain Outer Circuit", mSessionTimeRemaining=61.7,
                           mTrackLimitsStepsPerPoint=4, mTrackLimitsStepsPerPenalty=20), vehicles, telems,
                      player_idx=1)
@@ -194,7 +194,7 @@ def test_lmu_player_telemetry_from_player_index() -> None:
 
 
 def test_lmu_decoder_reads_the_rf2_plugin_blocks_too() -> None:
-    vehicles, telems = _lmu_cars()
+    vehicles, telems = lmu_cars()
     f = LMU_PLUGIN_SPEC.build_decoder().decode(rf2_snapshot(*rf2_blocks(info(), vehicles, telems), 1.0, 1))
     assert f.session.game_id == "lmu" and f.fuel.virtual_energy_pct == 96.6
 
@@ -229,7 +229,7 @@ def test_lmu_config_source(tmp_path: Path) -> None:
 
 def test_rf2_replay_through_sampler_and_tools(tmp_path: Path) -> None:
     rec = tmp_path / "rf2.rec"
-    _write_rf2_race(rec)
+    write_rf2_race(rec)
     conn = connect_db(tmp_path / "t.db")
     apply_migrations(conn)
     try:

@@ -210,6 +210,11 @@ class AccBroadcastBuffer(TelemetryBuffer):
             self._thread = threading.Thread(target=self._loop, name="acc-broadcast", daemon=True)
             self._thread.start()
 
+    @property
+    def is_running(self) -> bool:
+        """True while the background receive thread is alive."""
+        return self._thread is not None and self._thread.is_alive()
+
     def close(self) -> None:
         self._stop_event.set()
         if self._thread is not None:

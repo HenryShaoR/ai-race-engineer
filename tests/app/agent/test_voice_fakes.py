@@ -9,7 +9,6 @@ import json
 import sys
 import tempfile
 import unittest
-from collections import deque
 from pathlib import Path
 
 from racing.app.agent import DEFAULT_SYSTEM_PROMPT, RaceEngineerAgent, build_system_prompt
@@ -17,13 +16,10 @@ from racing.app.agent.audio import (
     AudioDeviceInfo,
     AudioFormat,
     AudioFrame,
-    AudioInputStream,
     AudioIO,
     AudioPlayer,
-    KeyboardBackend,
     MemoryAudioOutputStream,
     PushToTalk,
-    key_name_to_vk,
     list_output_devices,
 )
 from racing.app.agent.audio.cli import main as ptt_cli
@@ -46,47 +42,7 @@ from racing.app.harness.records import EventRecord
 from racing.common.canonical import Provenance
 from racing.common.config import AudioConfig, PushToTalkConfig
 from racing.common.db import apply_migrations, connect_db
-
-
-class _FakeAudioInputStream(AudioInputStream):
-    def __init__(self, fmt: AudioFormat = AudioFormat()) -> None:
-        self.fmt = fmt
-        self.started = False
-        self.stopped = False
-        self._chunks: deque[bytes] = deque()
-
-    def push_chunk(self, pcm: bytes) -> None:
-        self._chunks.append(pcm)
-
-    def start(self) -> None:
-        self.started = True
-
-    def read_available(self) -> bytes:
-        if not self._chunks:
-            return b""
-        data = b"".join(self._chunks)
-        self._chunks.clear()
-        return data
-
-    def stop(self) -> None:
-        self.stopped = True
-
-
-class _FakeKeyboardBackend(KeyboardBackend):
-    def __init__(self) -> None:
-        self.held_vks: set[int] = set()
-
-    def press(self, key_name: str) -> None:
-        self.held_vks.add(key_name_to_vk(key_name))
-
-    def release(self, key_name: str) -> None:
-        self.held_vks.discard(key_name_to_vk(key_name))
-
-    def is_key_down(self, vk: int) -> bool:
-        return int(vk) in self.held_vks
-
-    def pressed_vks(self) -> set[int]:
-        return set(self.held_vks)
+from tests.support.voice import FakeAudioInputStream, FakeKeyboardBackend
 
 
 def _seed_synthetic_race_db(db_path: Path, *, now_s: float = 100.0) -> None:
@@ -213,7 +169,7 @@ class AudioPlayerAndAudioIOTests(unittest.TestCase):
             self.assertIsInstance(dev, AudioDeviceInfo)
 
     def test_audio_io_lifecycle_capture_and_playback(self) -> None:
-        in_stream = _FakeAudioInputStream()
+        in_stream = FakeAudioInputStream()
         out_stream = MemoryAudioOutputStream()
         audio_io = AudioIO(
             AudioConfig(sample_rate_hz=16000, channels=1),
@@ -300,7 +256,7 @@ class FakeVoiceBackendAndAgentTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "v1_race.db"
             _seed_synthetic_race_db(db_path, now_s=now_s)
 
-            in_stream = _FakeAudioInputStream()
+            in_stream = FakeAudioInputStream()
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(input_stream=in_stream, output_stream=out_stream)
 
@@ -395,8 +351,8 @@ class FakeVoiceBackendAndAgentTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "v1_ptt_loop.db"
             _seed_synthetic_race_db(db_path, now_s=now_s)
 
-            kb = _FakeKeyboardBackend()
-            in_stream = _FakeAudioInputStream()
+            kb = FakeKeyboardBackend()
+            in_stream = FakeAudioInputStream()
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(input_stream=in_stream, output_stream=out_stream)
 

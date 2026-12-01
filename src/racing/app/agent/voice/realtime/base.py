@@ -90,6 +90,15 @@ class RealtimeBackend(VoiceBackend):
         return self.turns.history
 
     @property
+    def api_key(self) -> str | None:
+        return self._api_key
+
+    @property
+    def is_started(self) -> bool:
+        """Return True after start() completes and before stop()."""
+        return self._started
+
+    @property
     def ptt_enabled(self) -> bool:
         """Return True for push-to-talk (manual boundaries), False for server-VAD always-on."""
         return self._ptt_enabled
@@ -429,9 +438,6 @@ class RealtimeBackend(VoiceBackend):
             await self._inject_context_text(SAY_PROMPT.format(text=text), respond=True)
             return await turn_future
 
-    def _format_proactive_event_prompt(self, event: EventRecord) -> str:
-        return format_proactive_event_prompt(event, self._harness)
-
     async def event_turn(self, event: EventRecord, *, respond: bool) -> Turn | None:
         """Inject a telemetry event silently or prompt the model to announce it."""
         if not self._started:
@@ -445,7 +451,7 @@ class RealtimeBackend(VoiceBackend):
 
         async with self._turn_lock:
             await self._maybe_resync()
-            prompt_text = self._format_proactive_event_prompt(event)
+            prompt_text = format_proactive_event_prompt(event, self._harness)
             logger.debug("Starting proactive event_turn [%s]", event.type)
             turn_future = self.turns.begin(
                 accepting=True, source=TurnSource.EVENT, optional=is_optional_event(event)

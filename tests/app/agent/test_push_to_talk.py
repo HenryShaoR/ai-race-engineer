@@ -32,7 +32,7 @@ from racing.app.agent.audio import (
     save_wav,
     vk_to_key_name,
 )
-from racing.app.agent.audio.cli import _build_parser as ptt_build_parser
+from racing.app.agent.audio.cli import build_parser as ptt_build_parser
 from racing.app.agent.audio.cli import main as ptt_cli
 from racing.common.config import (
     CONFIG_PATH,

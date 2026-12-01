@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
 
 from racing.common.canonical import CanonicalFrame, NativeCode, Provenance
 from racing.common.events.catalog import EventType
 from racing.common.laps import build_lap_entry
+from racing.common.units import MS_PER_S
 from racing.sampler.completed_lap import extract_completed_lap
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent, EventRule
+
+
+class _FastestLap(NamedTuple):
+    """The session's fastest lap as it stood from ``game_time_s`` on."""
+
+    game_time_s: float | None
+    lap_ms: int
 
 
 class LapRule(EventRule):
@@ -17,20 +25,20 @@ class LapRule(EventRule):
 
     def __init__(self) -> None:
         self._laps: list[dict[str, Any]] = []
-        self._fastest_history: list[tuple[float | None, int]] = []
+        self._fastest_history: list[_FastestLap] = []
         self._saw_other_car_lap: bool = False
         self._pending_player_ftlp_ms: int | None = None
         self._pending_player_ftlp_ts: float | None = None
 
     def _current_session_fastest_ms(self) -> int | None:
-        return self._fastest_history[-1][1] if self._fastest_history else None
+        return self._fastest_history[-1].lap_ms if self._fastest_history else None
 
     def _record_session_fastest(self, lap_ms: int | None, game_time_s: float | None) -> None:
         if lap_ms is None or lap_ms <= 0:
             return
         curr = self._current_session_fastest_ms()
         if curr is None or lap_ms < curr:
-            self._fastest_history.append((game_time_s, int(lap_ms)))
+            self._fastest_history.append(_FastestLap(game_time_s, int(lap_ms)))
 
     def reset(self) -> None:
         self._laps.clear()
@@ -47,7 +55,9 @@ class LapRule(EventRule):
             entry for entry in self._laps
             if entry["completed_game_time_s"] is not None and entry["completed_game_time_s"] <= to_game_time_s
         ]
-        self._fastest_history = [(gt, ms) for gt, ms in self._fastest_history if gt is not None and gt <= to_game_time_s]
+        self._fastest_history = [
+            f for f in self._fastest_history if f.game_time_s is not None and f.game_time_s <= to_game_time_s
+        ]
         self._pending_player_ftlp_ms = None
         self._pending_player_ftlp_ts = None
 
@@ -126,7 +136,7 @@ class LapRule(EventRule):
             raw_s = ev.payload.get("lap_time_s")
             if not isinstance(raw_s, (int, float)) or raw_s <= 0:
                 continue
-            ftlp_ms = int(round(float(raw_s) * 1000.0))
+            ftlp_ms = int(round(float(raw_s) * MS_PER_S))
             if ev.payload.get("is_player") is True:
                 self._pending_player_ftlp_ms = ftlp_ms
                 self._pending_player_ftlp_ts = frame.timestamp_s

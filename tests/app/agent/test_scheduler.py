@@ -6,7 +6,6 @@ import asyncio
 import tempfile
 import unittest
 import wave
-from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -20,13 +19,10 @@ from racing.app.agent.audio import (
     STANDARD_CALLOUT_FILES,
     AudioFormat,
     AudioFrame,
-    AudioInputStream,
     AudioIO,
     CalloutLibrary,
-    KeyboardBackend,
     MemoryAudioOutputStream,
     PushToTalk,
-    key_name_to_vk,
     load_wav_frame,
     save_wav,
     synthesize_alert_tone,
@@ -34,102 +30,13 @@ from racing.app.agent.audio import (
 from racing.app.agent.voice import (
     FakeVoiceBackend,
     ScriptedTurn,
-    Turn,
     synthesize_tone_pcm,
 )
 from racing.app.harness import LocalHarness
 from racing.app.harness.records import EventRecord
 from racing.common.config import PushToTalkConfig, load_config
 from tests.support.fakes import FakeClock
-
-
-class _FakeAudioInputStream(AudioInputStream):
-    def __init__(self, fmt: AudioFormat = AudioFormat()) -> None:
-        self.fmt = fmt
-        self.started = False
-        self.stopped = False
-        self._chunks: deque[bytes] = deque()
-
-    def push_chunk(self, pcm: bytes) -> None:
-        self._chunks.append(pcm)
-
-    def start(self) -> None:
-        self.started = True
-
-    def read_available(self) -> bytes:
-        if not self._chunks:
-            return b""
-        data = b"".join(self._chunks)
-        self._chunks.clear()
-        return data
-
-    def stop(self) -> None:
-        self.stopped = True
-
-
-class _FakeKeyboardBackend(KeyboardBackend):
-    def __init__(self) -> None:
-        self.held_vks: set[int] = set()
-
-    def press(self, key_name: str) -> None:
-        self.held_vks.add(key_name_to_vk(key_name))
-
-    def release(self, key_name: str) -> None:
-        self.held_vks.discard(key_name_to_vk(key_name))
-
-    def is_key_down(self, vk: int) -> bool:
-        return int(vk) in self.held_vks
-
-    def pressed_vks(self) -> set[int]:
-        return set(self.held_vks)
-
-
-class _RecordingBackend(FakeVoiceBackend):
-    """FakeVoiceBackend allowing configurable async event_turn delay for preemption tests."""
-
-    def __init__(
-        self,
-        harness,
-        audio_io: AudioIO,
-        *,
-        event_delay_s: float = 0.0,
-        event_chunks: int = 3,
-        **kwargs,
-    ) -> None:
-        super().__init__(harness, audio_io, **kwargs)
-        self.event_delay_s = float(event_delay_s)
-        self.event_chunks = int(event_chunks)
-        self.spoken_order: list[str] = []
-
-    async def driver_turn(self, audio_clip: bytes) -> Turn:
-        turn = await super().driver_turn(audio_clip)
-        if not turn.cancelled:
-            self.spoken_order.append(f"driver:{turn.text_out}")
-        return turn
-
-    async def event_turn(self, event: EventRecord, *, respond: bool) -> Turn | None:
-        if not respond:
-            return await super().event_turn(event, respond=False)
-
-        self._cancelled = False
-        self._cancel_evt = asyncio.Event()
-        total_pcm = synthesize_tone_pcm(90, sample_rate_hz=self._sample_rate_hz, freq_hz=520.0)
-        played_pcm, was_cancelled = await self._stream_pcm(
-            total_pcm,
-            chunk_count=self.event_chunks,
-            chunk_delay_s=self.event_delay_s,
-        )
-        turn = Turn(
-            text_in=f"[event:{event.type}]",
-            text_out=f"LLM event {event.type}",
-            audio_out=played_pcm or None,
-            cancelled=was_cancelled,
-        )
-        self.history.append(turn)
-        self._cancel_evt = None
-        if not was_cancelled:
-            self.spoken_order.append(f"proactive:{event.type}")
-        return turn
+from tests.support.voice import FakeAudioInputStream, FakeKeyboardBackend
 
 
 def _event(
@@ -212,16 +119,17 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
     async def test_priority_ordering_and_fixed_callout_preempts_proactive_llm(self) -> None:
         clock = FakeClock(100.0)
         with tempfile.TemporaryDirectory() as tmp:
-            in_stream = _FakeAudioInputStream()
+            in_stream = FakeAudioInputStream()
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(input_stream=in_stream, output_stream=out_stream)
 
             with LocalHarness.from_db(Path(tmp) / "p1.db", clock=clock) as harness:
-                backend = _RecordingBackend(
+                backend = FakeVoiceBackend(
                     harness,
                     audio_io,
-                    event_delay_s=0.04,
-                    event_chunks=4,
+                    event_audio_ms=90,
+                    event_chunk_count=4,
+                    event_chunk_delay_s=0.04,
                     scripted_turns=[ScriptedTurn(reply="Driver reply.", audio_duration_ms=60)],
                 )
                 spoken: list[str] = []
@@ -285,13 +193,15 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
         clock = FakeClock(100.0)
         with tempfile.TemporaryDirectory() as tmp:
             audio_io = AudioIO(
-                input_stream=_FakeAudioInputStream(),
+                input_stream=FakeAudioInputStream(),
                 output_stream=MemoryAudioOutputStream(),
             )
             with LocalHarness.from_db(Path(tmp) / "p2.db", clock=clock) as harness:
-                backend = _RecordingBackend(
+                backend = FakeVoiceBackend(
                     harness,
                     audio_io,
+                    event_audio_ms=90,
+                    event_chunk_count=3,
                     scripted_turns=[
                         ScriptedTurn(
                             reply="First answer.",
@@ -354,13 +264,15 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(
-                input_stream=_FakeAudioInputStream(),
+                input_stream=FakeAudioInputStream(),
                 output_stream=out_stream,
             )
             with LocalHarness.from_db(Path(tmp) / "p3.db", clock=clock) as harness:
-                backend = _RecordingBackend(
+                backend = FakeVoiceBackend(
                     harness,
                     audio_io,
+                    event_audio_ms=90,
+                    event_chunk_count=3,
                     scripted_turns=[ScriptedTurn(reply="Box this lap.", audio_duration_ms=40)],
                 )
                 spoken: list[str] = []
@@ -430,8 +342,8 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
     async def test_agent_run_ptt_tap_and_callout_integration(self) -> None:
         clock = FakeClock(100.0)
         with tempfile.TemporaryDirectory() as tmp:
-            kb = _FakeKeyboardBackend()
-            in_stream = _FakeAudioInputStream()
+            kb = FakeKeyboardBackend()
+            in_stream = FakeAudioInputStream()
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(input_stream=in_stream, output_stream=out_stream)
             ptt = PushToTalk(
@@ -449,7 +361,7 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
             )
 
             with LocalHarness.from_db(Path(tmp) / "p4.db", clock=clock) as harness:
-                backend = _RecordingBackend(harness, audio_io)
+                backend = FakeVoiceBackend(harness, audio_io, event_audio_ms=90, event_chunk_count=3)
                 agent = RaceEngineerAgent(
                     harness=harness,
                     backend=backend,
@@ -490,13 +402,15 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(
-                input_stream=_FakeAudioInputStream(),
+                input_stream=FakeAudioInputStream(),
                 output_stream=out_stream,
             )
             with LocalHarness.from_db(Path(tmp) / "p5.db", clock=clock) as harness:
-                backend = _RecordingBackend(
+                backend = FakeVoiceBackend(
                     harness,
                     audio_io,
+                    event_audio_ms=90,
+                    event_chunk_count=3,
                     scripted_turns=[ScriptedTurn(reply="Fresh reply.", audio_duration_ms=20)],
                 )
                 scheduler = TurnScheduler(
@@ -522,6 +436,41 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNotNone(fresh_res)
                     assert fresh_res is not None
                     self.assertEqual(fresh_res.text_out, "Fresh reply.")
+                finally:
+                    await scheduler.stop()
+                    await backend.stop()
+
+
+    async def test_a_failing_turn_fails_its_future_and_the_worker_keeps_going(self) -> None:
+        class _FailsOnce(FakeVoiceBackend):
+            def __init__(self, *args, **kwargs) -> None:
+                super().__init__(*args, **kwargs)
+                self.failed = False
+
+            async def text_turn(self, text: str):
+                if not self.failed:
+                    self.failed = True
+                    raise RuntimeError("backend down")
+                return await super().text_turn(text)
+
+        clock = FakeClock(100.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=MemoryAudioOutputStream())
+            with LocalHarness.from_db(Path(tmp) / "p5.db", clock=clock) as harness:
+                backend = _FailsOnce(harness, audio_io)
+                completed: list = []
+                scheduler = TurnScheduler(backend=backend, audio_io=audio_io, clock=clock)
+                scheduler.on_turn_complete = completed.append
+                await backend.start([], "sys")
+                await scheduler.start()
+                try:
+                    with self.assertRaisesRegex(RuntimeError, "backend down"):
+                        await (await scheduler.submit_driver_text("first"))
+                    self.assertEqual(completed, [])
+                    second = await (await scheduler.submit_driver_text("second"))
+                    assert second is not None
+                    self.assertEqual(second.text_out, "Copy 'second'.")
+                    self.assertEqual(completed, [second])
                 finally:
                     await scheduler.stop()
                     await backend.stop()

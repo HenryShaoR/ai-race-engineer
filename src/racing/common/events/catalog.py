@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Mapping
 
-from racing.common.canonical import Provenance, SessionType
+from racing.common.canonical import FlagType, Provenance, SessionType
 
 
 class EventType(StrEnum):
@@ -57,6 +57,12 @@ class EventTypeSpec:
     default_subscribed: dict[SessionType, bool]
     required_capabilities: tuple[str, ...]
     default_ttl_s: float | None
+    # Hazards this all-clear answers: it is never throttled after one of them was spoken.
+    clears: tuple[EventType, ...] = ()
+    # Routine, context-carrying: the model may answer it with silence, and a throttled one is kept as context.
+    optional: bool = False
+    # A flag announced once per lap while shown.
+    once_per_lap_flag: FlagType | None = None
 
 
 def _session_defaults(
@@ -129,6 +135,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         default_subscribed=_session_defaults(race=True, qualifying=True, practice=False),
         required_capabilities=("flags.flag",),
         default_ttl_s=10.0,
+        clears=(EventType.YELLOW_FLAG, EventType.RED_FLAG, EventType.SAFETY_CAR),
     ),
     EventTypeSpec(
         event_type=EventType.BLUE_FLAG,
@@ -140,6 +147,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         default_subscribed=_session_defaults(race=True, qualifying=True, practice=False),
         required_capabilities=("flags.flag",),
         default_ttl_s=10.0,
+        once_per_lap_flag=FlagType.BLUE,
     ),
     EventTypeSpec(
         event_type=EventType.LAST_LAP,
@@ -151,6 +159,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         default_subscribed=_session_defaults(race=True, qualifying=False, practice=False),
         required_capabilities=("flags.flag",),
         default_ttl_s=20.0,
+        once_per_lap_flag=FlagType.WHITE,
     ),
     EventTypeSpec(
         event_type=EventType.BLACK_FLAG,
@@ -162,6 +171,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         default_subscribed=_session_defaults(race=True, qualifying=True, practice=True),
         required_capabilities=("flags.flag",),
         default_ttl_s=30.0,
+        once_per_lap_flag=FlagType.BLACK,
     ),
     EventTypeSpec(
         event_type=EventType.ORANGE_FLAG,
@@ -173,6 +183,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         default_subscribed=_session_defaults(race=True, qualifying=True, practice=True),
         required_capabilities=("flags.flag",),
         default_ttl_s=30.0,
+        once_per_lap_flag=FlagType.ORANGE,
     ),
     EventTypeSpec(
         event_type=EventType.SAFETY_CAR,
@@ -283,6 +294,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         default_subscribed=_session_defaults(race=True, qualifying=True, practice=True),
         required_capabilities=("own_car.current_lap",),
         default_ttl_s=30.0,
+        optional=True,
     ),
     EventTypeSpec(
         event_type=EventType.POSITION_CHANGED,
@@ -294,6 +306,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         default_subscribed=_session_defaults(race=True, qualifying=True, practice=False),
         required_capabilities=("own_car.position",),
         default_ttl_s=20.0,
+        optional=True,
     ),
     EventTypeSpec(
         event_type=EventType.PIT_ENTRY,
@@ -325,6 +338,19 @@ EVENT_CATALOG: dict[EventType, EventTypeSpec] = {spec.event_type: spec for spec 
 def types_with(response: Response) -> frozenset[EventType]:
     return frozenset(t for t, spec in EVENT_CATALOG.items() if spec.response is response)
 
+
+# All-clear event type -> the hazards it answers.
+CLEARED_BY: dict[EventType, frozenset[EventType]] = {
+    t: frozenset(spec.clears) for t, spec in EVENT_CATALOG.items() if spec.clears
+}
+
+# Routine event types the model may answer with silence.
+OPTIONAL_EVENT_TYPES: frozenset[EventType] = frozenset(t for t, spec in EVENT_CATALOG.items() if spec.optional)
+
+# Flag -> the event type announced once per lap while it is shown.
+ONCE_PER_LAP_FLAG_EVENTS: dict[FlagType, EventType] = {
+    spec.once_per_lap_flag: t for t, spec in EVENT_CATALOG.items() if spec.once_per_lap_flag is not None
+}
 
 # Event types the driver cannot unsubscribe from or mute.
 MANDATORY_EVENT_TYPES: frozenset[EventType] = frozenset(t for t, spec in EVENT_CATALOG.items() if not spec.mutable)

@@ -426,7 +426,7 @@ class PushToTalk:
         self._emit_release(clip)
         return clip
 
-    def step(  # noqa: C901, PLR0915
+    def step(
         self,
         now_s: float | None = None,
         pcm_chunk: bytes | None = None,
@@ -434,103 +434,119 @@ class PushToTalk:
         """Advance one PTT polling/capture step; returns CapturedClip when a clip completes."""
         now = self._clock() if now_s is None else float(now_s)
         chunk = self._audio_stream.read_available() if pcm_chunk is None else pcm_chunk
+        self._update_level(chunk)
+        if self.is_always_on:
+            self._step_always_on(chunk)
+            return None
+        pressed, trig_src = self._poll_trigger(now)
+        if self._state == _PttState.IDLE:
+            return self._step_idle(now, chunk, pressed, trig_src)
+        if self._state == _PttState.RECORDING:
+            return self._step_recording(now, chunk, pressed)
+        if self._state == _PttState.TAIL_PADDING:
+            return self._step_tail_padding(now, chunk, pressed, trig_src)
+        return self._step_wait_release(pressed)
+
+    def _update_level(self, chunk: bytes) -> None:
         if chunk:
             dbfs = _pcm_dbfs(chunk)
             self._level_dbfs = dbfs if self._level_dbfs is None else 0.6 * self._level_dbfs + 0.4 * dbfs
 
-        if self.is_always_on:
-            self._state = _PttState.ALWAYS_ON
-            if chunk:
-                self._emit_audio(chunk)
+    def _step_always_on(self, chunk: bytes) -> None:
+        self._state = _PttState.ALWAYS_ON
+        if chunk:
+            self._emit_audio(chunk)
+
+    def _step_idle(self, now: float, chunk: bytes, pressed: bool, trig_src: str) -> None:
+        if pressed:
+            self._begin_capture(now, chunk, trig_src)
+        elif chunk:
+            self._accumulate_pre_roll(chunk)
+
+    def _begin_capture(self, now: float, chunk: bytes, trig_src: str) -> None:
+        """Start a clip with the pre-roll in front of it, so the first syllable is kept."""
+        pre_bytes = self._pre_roll.snapshot_and_clear()
+        self._pre_roll_bytes_len = len(pre_bytes)
+        self._tail_pad_bytes_len = 0
+        self._pre_roll_actual_ms = (
+            (len(pre_bytes) / self.fmt.bytes_per_second) * 1000.0
+            if self.fmt.bytes_per_second > 0
+            else 0.0
+        )
+        self._clip_buf = bytearray(pre_bytes)
+        if chunk:
+            self._clip_buf.extend(chunk)
+        if self._clip_buf:
+            self._emit_audio(bytes(self._clip_buf))
+        self._press_ts = now
+        self._active_source = trig_src
+        self._state = _PttState.RECORDING
+        logger.info("PTT pressed (source=%s, pre_roll=%.0fms)", trig_src, self._pre_roll_actual_ms)
+        self._emit_press(trig_src)
+
+    def _accumulate_pre_roll(self, chunk: bytes) -> None:
+        """Keep the idle audio for the next pre-roll and track the ambient noise floor."""
+        self._pre_roll.push(chunk)
+        chunk_dbfs = _pcm_dbfs(chunk)
+        self._ambient_dbfs = (
+            chunk_dbfs if self._ambient_dbfs is None else (0.9 * self._ambient_dbfs + 0.1 * chunk_dbfs)
+        )
+
+    def _append_and_emit(self, chunk: bytes) -> None:
+        if chunk:
+            self._clip_buf.extend(chunk)
+            self._emit_audio(chunk)
+
+    def _step_recording(self, now: float, chunk: bytes, pressed: bool) -> CapturedClip | None:
+        self._append_and_emit(chunk)
+        held_ms = max(0.0, (now - self._press_ts) * 1000.0)
+        if held_ms + 1e-6 >= self.config.max_clip_ms:
+            return self._finalize_at_max_clip(pressed)
+        if pressed:
             return None
+        self._held_ms = held_ms
+        self._release_ts = now
+        if self.config.tail_pad_ms <= 0:
+            self._state = _PttState.IDLE
+            return self._finalize_clip(tail_pad_actual_ms=0.0)
+        logger.debug("PTT released; entering tail padding (%dms)", self.config.tail_pad_ms)
+        self._state = _PttState.TAIL_PADDING
+        return None
 
-        pressed, trig_src = self._poll_trigger(now)
+    def _finalize_at_max_clip(self, pressed: bool) -> CapturedClip | None:
+        logger.warning("PTT reached max_clip_ms (%dms); finalizing clip", self.config.max_clip_ms)
+        self._held_ms = float(self.config.max_clip_ms)
+        clip = self._finalize_clip(tail_pad_actual_ms=0.0)
+        self._state = _PttState.WAIT_RELEASE if pressed else _PttState.IDLE
+        return clip
 
-        if self._state == _PttState.IDLE:
-            if pressed:
-                pre_bytes = self._pre_roll.snapshot_and_clear()
-                self._pre_roll_bytes_len = len(pre_bytes)
-                self._tail_pad_bytes_len = 0
-                self._pre_roll_actual_ms = (
-                    (len(pre_bytes) / self.fmt.bytes_per_second) * 1000.0
-                    if self.fmt.bytes_per_second > 0
-                    else 0.0
-                )
-                self._clip_buf = bytearray(pre_bytes)
-                if chunk:
-                    self._clip_buf.extend(chunk)
-                if self._clip_buf:
-                    self._emit_audio(bytes(self._clip_buf))
-                self._press_ts = now
-                self._active_source = trig_src
-                self._state = _PttState.RECORDING
-                logger.info(
-                    "PTT pressed (source=%s, pre_roll=%.0fms)",
-                    trig_src,
-                    self._pre_roll_actual_ms,
-                )
-                self._emit_press(trig_src)
-                return None
-
-            if chunk:
-                self._pre_roll.push(chunk)
-                chunk_dbfs = _pcm_dbfs(chunk)
-                self._ambient_dbfs = (
-                    chunk_dbfs
-                    if self._ambient_dbfs is None
-                    else (0.9 * self._ambient_dbfs + 0.1 * chunk_dbfs)
-                )
+    def _step_tail_padding(self, now: float, chunk: bytes, pressed: bool, trig_src: str) -> CapturedClip | None:
+        self._append_and_emit(chunk)
+        if pressed:
+            self._resume_from_tail_pad(trig_src)
             return None
+        if chunk:
+            self._tail_pad_bytes_len += len(chunk)
+        tail_elapsed_ms = max(0.0, (now - self._release_ts) * 1000.0)
+        if tail_elapsed_ms + 1e-6 >= self.config.tail_pad_ms:
+            self._state = _PttState.IDLE
+            return self._finalize_clip(tail_pad_actual_ms=tail_elapsed_ms)
+        return None
 
-        if self._state == _PttState.RECORDING:
-            if chunk:
-                self._clip_buf.extend(chunk)
-                self._emit_audio(chunk)
-            held_ms = max(0.0, (now - self._press_ts) * 1000.0)
-            if held_ms + 1e-6 >= self.config.max_clip_ms:
-                logger.warning("PTT reached max_clip_ms (%dms); finalizing clip", self.config.max_clip_ms)
-                self._held_ms = float(self.config.max_clip_ms)
-                clip = self._finalize_clip(tail_pad_actual_ms=0.0)
-                self._state = _PttState.WAIT_RELEASE if pressed else _PttState.IDLE
-                return clip
-            if not pressed:
-                self._held_ms = held_ms
-                self._release_ts = now
-                if self.config.tail_pad_ms <= 0:
-                    self._state = _PttState.IDLE
-                    return self._finalize_clip(tail_pad_actual_ms=0.0)
-                logger.debug("PTT released; entering tail padding (%dms)", self.config.tail_pad_ms)
-                self._state = _PttState.TAIL_PADDING
-            return None
+    def _resume_from_tail_pad(self, trig_src: str) -> None:
+        """A re-press during the tail pad continues the same clip."""
+        self._tail_pad_bytes_len = 0
+        self._active_source = trig_src or self._active_source
+        self._state = _PttState.RECORDING
+        logger.info("PTT re-pressed during tail padding; continuing recording (source=%s)", self._active_source)
+        self._emit_press(self._active_source)
 
-        if self._state == _PttState.TAIL_PADDING:
-            if chunk:
-                self._clip_buf.extend(chunk)
-                self._emit_audio(chunk)
-            if pressed:
-                self._tail_pad_bytes_len = 0
-                self._active_source = trig_src or self._active_source
-                self._state = _PttState.RECORDING
-                logger.info(
-                    "PTT re-pressed during tail padding; continuing recording (source=%s)",
-                    self._active_source,
-                )
-                self._emit_press(self._active_source)
-                return None
-            if chunk:
-                self._tail_pad_bytes_len += len(chunk)
-            tail_elapsed_ms = max(0.0, (now - self._release_ts) * 1000.0)
-            if tail_elapsed_ms + 1e-6 >= self.config.tail_pad_ms:
-                self._state = _PttState.IDLE
-                return self._finalize_clip(tail_pad_actual_ms=tail_elapsed_ms)
-            return None
-
-        # WAIT_RELEASE
+    def _step_wait_release(self, pressed: bool) -> None:
+        """After a clip hit max_clip_ms, wait for the button to be let go before listening again."""
         if not pressed:
             logger.debug("PTT input released after max_clip_ms; returning to IDLE")
             self._pre_roll.clear()
             self._state = _PttState.IDLE
-        return None
 
     # ------------------------------------------------------------------ listeners
 

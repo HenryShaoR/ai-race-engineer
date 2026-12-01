@@ -329,7 +329,7 @@ def _follow_events(args: argparse.Namespace, harness: LocalHarness) -> int:
     return 0
 
 
-def _describe_voice_backend(cfg: Any, *, fake: bool) -> tuple[str, str]:
+def describe_voice_backend(cfg: Any, *, fake: bool) -> tuple[str, str]:
     if fake:
         return "fake", "FakeVoiceBackend"
     strategy = str(cfg.voice.strategy).strip().lower()
@@ -362,7 +362,7 @@ def _describe_voice_backend(cfg: Any, *, fake: bool) -> tuple[str, str]:
 def _run_agent_command(cfg: Any, args: argparse.Namespace, harness: LocalHarness) -> int:
     callouts = CalloutLibrary(cfg.voice.audio.callouts_dir)
     missing_wavs = callouts.missing_wav_files()
-    mode, model_desc = _describe_voice_backend(cfg, fake=args.fake)
+    mode, model_desc = describe_voice_backend(cfg, fake=args.fake)
     logger.info(
         "Starting voice agent (mode=%s, backend=%s, db=%s, ptt_source=%s, key=%s, "
         "wheel_button=%s, input=%s, output=%s, rate=%dHz, log_level=%s)",

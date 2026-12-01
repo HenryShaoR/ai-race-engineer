@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from racing.common.canonical import CanonicalFrame, Provenance, SessionType
-from racing.common.db import UPSERT_HEARTBEAT
+from racing.common.db import CURRENT_STATE_COLUMNS, CURRENT_STATE_KEYS, UPSERT_HEARTBEAT, on_conflict_update
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.sinks.base import WriteBatch
 
@@ -174,15 +174,9 @@ class SessionStore:
         orphaned or cascade-deleted. See IMPLEMENTATION_PLAN.md section 6, "Ownership".
         """
         self.conn.execute(
-            """
-            INSERT INTO current_state (session_id, domain, payload, updated_at, seq)
-            SELECT ?, domain, payload, updated_at, seq
-            FROM current_state WHERE session_id = ?
-            ON CONFLICT (session_id, domain) DO UPDATE SET
-                payload    = excluded.payload,
-                updated_at = excluded.updated_at,
-                seq        = excluded.seq
-            """,
+            "INSERT INTO current_state (session_id, domain, payload, updated_at, seq) "
+            "SELECT ?, domain, payload, updated_at, seq FROM current_state WHERE session_id = ? "
+            + on_conflict_update("current_state", CURRENT_STATE_KEYS, CURRENT_STATE_COLUMNS),
             (target_id, placeholder_id),
         )
         self.conn.execute(

@@ -66,6 +66,11 @@ class TurnBasedBackend(VoiceBackend):
         return [dict(m) for m in self._history]
 
     @property
+    def is_started(self) -> bool:
+        """Return True after start() completes and before stop()."""
+        return self._started
+
+    @property
     def pending_context_count(self) -> int:
         """Number of buffered silent events currently waiting for the next driver turn."""
         return len(self._pending_context)
