@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
 from racing.app.harness.records import ToolResult
 from racing.app.harness.repositories.base import RaceRepository, SampleRecord
@@ -23,7 +23,11 @@ _METRIC_REASONS: dict[str, str] = {
 }
 
 
-_StintPoint = tuple[int | None, int | None, float | None, float]  # lap, tyre age, lap distance, max wear
+class _StintPoint(NamedTuple):
+    lap: int | None
+    tyre_age_laps: int | None
+    lap_distance_m: float | None
+    max_wear_pct: float
 
 
 def _stint_points(samples: list[SampleRecord]) -> list[_StintPoint]:
@@ -38,7 +42,7 @@ def _stint_points(samples: list[SampleRecord]) -> list[_StintPoint]:
         if later is not None and later.replaces(current):
             break
         lap_dist = sample.own_car.lap_distance_m if sample.own_car is not None else None
-        points.append((sample.lap_number, current.age_laps, lap_dist, current.max_wear_pct))
+        points.append(_StintPoint(sample.lap_number, current.age_laps, lap_dist, current.max_wear_pct))
         later = current.known_from(later)
     points.reverse()
     return points
@@ -80,7 +84,7 @@ def _compute_wear_rate(
     if len(points) >= 2:
         lap_span = _lap_span(points[0], points[-1], track_length_m)
         if lap_span is not None and lap_span >= 1.0:
-            delta_wear = max(0.0, points[-1][3] - points[0][3])
+            delta_wear = max(0.0, points[-1].max_wear_pct - points[0].max_wear_pct)
             if delta_wear > 0.0:
                 return round(delta_wear / lap_span, 3)
     if current_age_laps is not None and current_age_laps > 0 and current_max_wear > 0.0:
