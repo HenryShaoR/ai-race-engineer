@@ -41,11 +41,11 @@ REALTIME_MODEL_TO_PROVIDER: dict[str, str] = {
     for provider, models in VALID_REALTIME_MODELS_BY_PROVIDER.items()
     for model in models
 }
-_VALID_PTT_SOURCES = frozenset({"keyboard", "wheel", "both", "none"})
-_VALID_VOICE_STRATEGIES = frozenset({"realtime", "turn_based"})
-_VALID_STT_PROVIDERS = frozenset({"gemini", "openai", "local_whisper"})
-_VALID_LLM_PROVIDERS = frozenset({"gemini", "openai"})
-_VALID_TTS_PROVIDERS = frozenset({"gemini", "openai", "piper"})
+VALID_PTT_SOURCES = frozenset({"keyboard", "wheel", "both", "none"})
+VALID_VOICE_STRATEGIES = frozenset({"realtime", "turn_based"})
+VALID_STT_PROVIDERS = frozenset({"gemini", "openai", "local_whisper"})
+VALID_LLM_PROVIDERS = frozenset({"gemini", "openai"})
+VALID_TTS_PROVIDERS = frozenset({"gemini", "openai", "piper"})
 _VALID_LMU_SOURCES = frozenset({"builtin", "rf2_plugin"})
 _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 DEFAULT_TURN_BASED_LLM_MODEL = "gemini-3.8-flash"
@@ -266,7 +266,7 @@ class PushToTalkConfig:
     """Push-to-talk hotkey, wheel button, and clip-window configuration."""
 
     # keyboard | wheel | both | none (null also means none: always-on microphone)
-    source: str | None = _meta("both", choices=_VALID_PTT_SOURCES)
+    source: str | None = _meta("both", choices=VALID_PTT_SOURCES)
     key_binding: str = "F9"
     wheel_device: str | None = None
     wheel_button: int | None = None
@@ -284,7 +284,7 @@ class PushToTalkConfig:
         self.source = (self.source or "none").strip().lower()
 
     def validate(self) -> None:
-        _one_of(self.source, _VALID_PTT_SOURCES, "push_to_talk.source")
+        _one_of(self.source, VALID_PTT_SOURCES, "push_to_talk.source")
         _check(
             min(self.min_clip_ms, self.pre_roll_ms, self.tail_pad_ms, self.min_speech_ms) >= 0,
             "Push-to-talk durations (min_clip_ms, pre_roll_ms, tail_pad_ms, min_speech_ms) must be >= 0",
@@ -374,7 +374,7 @@ class RealtimeConfig:
 class TurnBasedSTTConfig:
     """Speech-to-text stage configuration for TurnBasedBackend."""
 
-    provider: str = _meta("gemini", choices=_VALID_STT_PROVIDERS)
+    provider: str = _meta("gemini", choices=VALID_STT_PROVIDERS)
     # None: the provider's default model.
     model: str | None = None
     language: str | None = None
@@ -386,14 +386,14 @@ class TurnBasedSTTConfig:
             self.model = DEFAULT_TURN_BASED_STT_MODELS.get(self.provider)
 
     def validate(self) -> None:
-        _one_of(self.provider, _VALID_STT_PROVIDERS, "voice.turn_based.stt.provider")
+        _one_of(self.provider, VALID_STT_PROVIDERS, "voice.turn_based.stt.provider")
 
 
 @dataclass
 class TurnBasedLLMConfig:
     """Streaming LLM stage configuration for TurnBasedBackend."""
 
-    provider: str = _meta("gemini", choices=_VALID_LLM_PROVIDERS)
+    provider: str = _meta("gemini", choices=VALID_LLM_PROVIDERS)
     # None: the provider's default model.
     model: str | None = None
     accepts_audio: bool = False
@@ -411,7 +411,7 @@ class TurnBasedLLMConfig:
             )
 
     def validate(self) -> None:
-        _one_of(self.provider, _VALID_LLM_PROVIDERS, "voice.turn_based.llm.provider")
+        _one_of(self.provider, VALID_LLM_PROVIDERS, "voice.turn_based.llm.provider")
         _check(self.max_output_tokens is None or self.max_output_tokens > 0,
                "voice.turn_based.llm.max_output_tokens must be positive")
 
@@ -420,7 +420,7 @@ class TurnBasedLLMConfig:
 class TurnBasedTTSConfig:
     """Text-to-speech stage configuration for TurnBasedBackend."""
 
-    provider: str = _meta("gemini", choices=_VALID_TTS_PROVIDERS)
+    provider: str = _meta("gemini", choices=VALID_TTS_PROVIDERS)
     # None: the provider's default model.
     model: str | None = None
     voice: str | None = None
@@ -432,7 +432,7 @@ class TurnBasedTTSConfig:
             self.model = DEFAULT_TURN_BASED_TTS_MODELS.get(self.provider)
 
     def validate(self) -> None:
-        _one_of(self.provider, _VALID_TTS_PROVIDERS, "voice.turn_based.tts.provider")
+        _one_of(self.provider, VALID_TTS_PROVIDERS, "voice.turn_based.tts.provider")
 
 
 @dataclass
@@ -468,7 +468,7 @@ class TurnBasedConfig:
 class VoiceConfig:
     """Top-level voice agent configuration."""
 
-    strategy: str = _meta("realtime", choices=_VALID_VOICE_STRATEGIES)
+    strategy: str = _meta("realtime", choices=VALID_VOICE_STRATEGIES)
     providers: VoiceProvidersConfig = field(default_factory=VoiceProvidersConfig)
     push_to_talk: PushToTalkConfig = field(default_factory=PushToTalkConfig)
     realtime: RealtimeConfig = field(default_factory=RealtimeConfig)
@@ -479,7 +479,7 @@ class VoiceConfig:
         self.strategy = self.strategy.strip().lower()
 
     def validate(self) -> None:
-        _one_of(self.strategy, _VALID_VOICE_STRATEGIES, "voice.strategy")
+        _one_of(self.strategy, VALID_VOICE_STRATEGIES, "voice.strategy")
         _check(not (self.push_to_talk.is_always_on and self.strategy != "realtime"),
                "voice.push_to_talk.source='none' (always-on) is only supported when voice.strategy is 'realtime'")
 

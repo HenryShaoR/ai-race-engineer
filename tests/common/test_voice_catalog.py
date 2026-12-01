@@ -8,9 +8,9 @@ from racing.common.voice_catalog import voice_catalog
 
 def test_providers_match_the_config_choices() -> None:
     catalog = voice_catalog()
-    assert set(catalog["stt_models"]) == cfgmod._VALID_STT_PROVIDERS
-    assert set(catalog["llm_models"]) == cfgmod._VALID_LLM_PROVIDERS
-    assert set(catalog["tts_models"]) == cfgmod._VALID_TTS_PROVIDERS
+    assert set(catalog["stt_models"]) == cfgmod.VALID_STT_PROVIDERS
+    assert set(catalog["llm_models"]) == cfgmod.VALID_LLM_PROVIDERS
+    assert set(catalog["tts_models"]) == cfgmod.VALID_TTS_PROVIDERS
     assert {m for ms in catalog["realtime_models"].values() for m in ms} == set(cfgmod.REALTIME_MODEL_TO_PROVIDER)
 
 
