@@ -12,7 +12,7 @@ from racing.app.harness.services.events import EventQueryService
 from racing.app.harness.services.fuel import FuelService
 from racing.app.harness.services.gap import GapService
 from racing.app.harness.services.health import enrich_capabilities, telemetry_health
-from racing.app.harness.services.tyres import TyreService
+from racing.app.harness.services.tyres import TyreService, TyreStatus
 from racing.common.canonical import DomainName, Provenance
 
 if TYPE_CHECKING:
@@ -80,11 +80,11 @@ class RaceSummaryService:
         weather = weather_snap.state if weather_snap is not None else None
         flags = flags_snap.state if flags_snap is not None else None
 
-        tyre_res = self._tyres.get_tyre_status()
+        tyres = self._tyres.tyre_status()
         fuel_res = self._fuel.get_fuel_status()
         gaps_section = self._gaps_section(own_car)
         events_res = self._events.get_recent_events(n=5)
-        tyres, fuel = _data(tyre_res), _data(fuel_res)
+        fuel = _data(fuel_res)
         standings_snap = snapshots.get(DomainName.STANDINGS)
 
         strategy_section = {
@@ -93,9 +93,7 @@ class RaceSummaryService:
             "refueling_allowed": fuel.get("refueling_allowed") if fuel is not None else None,
             "fuel_saving_needed": fuel.get("fuel_saving_needed") if fuel is not None else None,
             "pit_needed_for_fuel": fuel.get("pit_needed_for_fuel") if fuel is not None else None,
-            "estimated_tyre_laps_to_cliff": (
-                tyres["wear_summary"].get("estimated_laps_to_cliff") if tyres is not None else None
-            ),
+            "estimated_tyre_laps_to_cliff": None if isinstance(tyres, ToolResult) else tyres.laps_to_cliff,
             "wing_damage_fl_pct": own_car.wing_damage_fl_pct if own_car is not None else None,
             "wing_damage_fr_pct": own_car.wing_damage_fr_pct if own_car is not None else None,
             "mandatory_pit_done": own_car.mandatory_pit_done if own_car is not None else None,
@@ -122,7 +120,7 @@ class RaceSummaryService:
                 "best_lap_time_ms": own_car.best_lap_time_ms if own_car is not None else None,
             },
             "position_and_gaps": gaps_section,
-            "tyres": _tyre_section(tyre_res),
+            "tyres": _tyre_section(tyres),
             "fuel": _fuel_section(fuel_res),
             "ers": self._ers_section(),
             "conditions": {
@@ -187,15 +185,14 @@ def _data(res: ToolResult) -> dict[str, Any] | None:
     return res.data if res.available and res.data is not None else None
 
 
-def _tyre_section(res: ToolResult) -> dict[str, Any]:
-    data = _data(res)
-    if data is None:
-        return {"available": False, "reason": res.reason}
+def _tyre_section(tyres: TyreStatus | ToolResult) -> dict[str, Any]:
+    if isinstance(tyres, ToolResult):
+        return {"available": False, "reason": tyres.reason}
     return {
         "available": True,
-        "compound": data["compound"],
-        "age_laps": data["age_laps"],
-        "wear_summary": data["wear_summary"],
+        "compound": tyres.compound,
+        "age_laps": tyres.age_laps,
+        "wear_summary": tyres.wear_summary,
     }
 
 

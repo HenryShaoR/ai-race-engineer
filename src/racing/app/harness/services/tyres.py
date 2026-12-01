@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Callable, NamedTuple
+from dataclasses import dataclass
+from typing import Any, Callable, Mapping, NamedTuple
 
 from racing.app.harness.records import ToolResult
 from racing.app.harness.repositories.base import RaceRepository, SampleRecord
-from racing.app.harness.services.health import enrich_capabilities, telemetry_health
+from racing.app.harness.services.base import TelemetryService
 from racing.common.canonical import DomainName, Provenance, TyreCorner, TyresState
 from racing.common.games import LOW_DEG_MIN_LAPS, MODERATE_DEG_MIN_LAPS, rules_for
 from racing.common.tyre_sets import TyreSet
+from racing.common.units import CORNERS
 
-_CORNERS: tuple[str, ...] = ("fl", "fr", "rl", "rr")
 _METRIC_REASONS: dict[str, str] = {
     "wear_pct": "Game does not expose tyre wear percentage",
     "surface_temp_c": "Game does not expose tyre surface temperature",
@@ -92,7 +93,57 @@ def _compute_wear_rate(
     return None
 
 
-class TyreService:
+_TYRE_UNITS = {
+    "wear": "%",
+    "temp": "C",
+    "pressure": "psi",
+    "brake_temp": "C",
+    "brake_pad": "mm",
+    "wear_rate": "%/lap",
+}
+
+
+@dataclass(frozen=True)
+class TyreStatus:
+    """The tyre set on the car, each corner's metrics and the wear outlook."""
+
+    session_id: int
+    lap: int | None
+    compound: str | None
+    actual_compound: str | None
+    visual_compound: str | None
+    age_laps: int | None
+    corners: dict[str, dict[str, Any]]
+    wear_summary: dict[str, Any]  # most worn corner, rate and laps to the cliff, or why not available
+    telemetry: dict[str, Any]
+
+    @property
+    def laps_to_cliff(self) -> float | None:
+        return self.wear_summary.get("estimated_laps_to_cliff")
+
+    def to_tool_result(self) -> ToolResult:
+        data = {
+            "session_id": self.session_id,
+            "lap": self.lap,
+            "compound": self.compound,
+            "actual_compound": self.actual_compound,
+            "visual_compound": self.visual_compound,
+            "age_laps": self.age_laps,
+            "corners": self.corners,
+            "wear_summary": self.wear_summary,
+            "units": dict(_TYRE_UNITS),
+            "telemetry": self.telemetry,
+        }
+        return ToolResult.ok(data, data_age=self.telemetry["data_age_s"])
+
+
+def _exposes_tyres(caps: Mapping[str, Provenance]) -> bool:
+    """Any tyre field available (a session that lists none is not ruled out)."""
+    tyre_fields = [k for k in caps if k.startswith("tyres.")]
+    return not tyre_fields or any(caps[k] != Provenance.UNAVAILABLE for k in tyre_fields)
+
+
+class TyreService(TelemetryService):
     """Computes semantic tyre status, wear rate, and estimated laps to cliff."""
 
     def __init__(
@@ -103,87 +154,49 @@ class TyreService:
         stale_threshold_s: float = 5.0,
         wear_cliff_pct: float | None = None,
     ) -> None:
-        self._repo = repo
-        self._clock = clock
-        self._stale_threshold_s = float(stale_threshold_s)
+        super().__init__(repo, clock=clock, stale_threshold_s=stale_threshold_s)
         # None -> per-game cliff from racing.common.games
         self._wear_cliff_override = float(wear_cliff_pct) if wear_cliff_pct is not None else None
 
-    def get_tyre_status(self) -> ToolResult:
-        """Return four-corner tyre conditions, trend, and estimated laps to cliff."""
-        session = self._repo.active_session()
-        if session is None:
-            return ToolResult.unavailable("No active telemetry session")
-
-        now = self._clock()
-        tyres_snap = self._repo.current(DomainName.TYRES, session.id)
-        if tyres_snap is None or tyres_snap.state is None:
-            health = telemetry_health(self._repo, now, self._stale_threshold_s)
-            return ToolResult.unavailable(
-                "Tyre telemetry is unavailable for this session",
-                data_age=health["data_age_s"],
-            )
-
-        caps = enrich_capabilities(session.capabilities)
-        tyre_fields = [k for k in caps if k.startswith("tyres.")]
-        if tyre_fields and all(caps[k] == Provenance.UNAVAILABLE for k in tyre_fields):
-            health = telemetry_health(
-                self._repo, now, self._stale_threshold_s, tyres_snap.updated_at
-            )
-            return ToolResult.unavailable(
-                "Game does not expose tyre telemetry",
-                data_age=health["data_age_s"],
-            )
-
-        tyres: TyresState = tyres_snap.state
+    def tyre_status(self) -> TyreStatus | ToolResult:
+        """Four-corner tyre conditions and wear outlook, or why they are unavailable."""
+        read = self._read(
+            DomainName.TYRES,
+            capability=_exposes_tyres,
+            unsupported="Game does not expose tyre telemetry",
+            missing="Tyre telemetry is unavailable for this session",
+        )
+        if isinstance(read, ToolResult):
+            return read
+        session, caps = read.session, read.caps
+        tyres: TyresState = read.state
         own_snap = self._repo.current(DomainName.OWN_CAR, session.id)
-        current_lap = (
-            own_snap.state.current_lap
-            if own_snap is not None and own_snap.state is not None
-            else None
-        )
-        health = telemetry_health(
-            self._repo, now, self._stale_threshold_s, tyres_snap.updated_at
-        )
+        current_lap = own_snap.state.current_lap if own_snap is not None and own_snap.state is not None else None
 
         corners_out: dict[str, dict[str, Any]] = {}
         available_wears: dict[str, float] = {}
-        for corner_name in _CORNERS:
+        for corner_name in CORNERS:
             corners_out[corner_name], wear = _corner(getattr(tyres, corner_name), corner_name, caps)
             if wear is not None:
                 available_wears[corner_name] = wear
-        if available_wears:
-            wear_summary = self._wear_summary(session, tyres, available_wears)
-        else:
-            wear_capable = any(
-                caps.get(f"tyres.{c}.wear_pct", Provenance.UNAVAILABLE) != Provenance.UNAVAILABLE for c in _CORNERS
-            )
-            wear_summary = {
-                "available": False,
-                "provenance": Provenance.NATIVE.value if wear_capable else Provenance.UNAVAILABLE.value,
-                "reason": "Tyre wear values not yet received" if wear_capable else _METRIC_REASONS["wear_pct"],
-            }
+        return TyreStatus(
+            session_id=session.id,
+            lap=current_lap,
+            compound=tyres.visual_compound or tyres.compound,
+            actual_compound=tyres.compound,
+            visual_compound=tyres.visual_compound,
+            age_laps=tyres.age_laps,
+            corners=corners_out,
+            wear_summary=(
+                self._wear_summary(session, tyres, available_wears) if available_wears else _no_wear_summary(caps)
+            ),
+            telemetry=read.health,
+        )
 
-        data = {
-            "session_id": session.id,
-            "lap": current_lap,
-            "compound": tyres.visual_compound or tyres.compound,
-            "actual_compound": tyres.compound,
-            "visual_compound": tyres.visual_compound,
-            "age_laps": tyres.age_laps,
-            "corners": corners_out,
-            "wear_summary": wear_summary,
-            "units": {
-                "wear": "%",
-                "temp": "C",
-                "pressure": "psi",
-                "brake_temp": "C",
-                "brake_pad": "mm",
-                "wear_rate": "%/lap",
-            },
-            "telemetry": health,
-        }
-        return ToolResult.ok(data, data_age=health["data_age_s"])
+    def get_tyre_status(self) -> ToolResult:
+        """Return four-corner tyre conditions, trend, and estimated laps to cliff."""
+        status = self.tyre_status()
+        return status if isinstance(status, ToolResult) else status.to_tool_result()
 
     def _wear_summary(self, session: Any, tyres: TyresState, wears: dict[str, float]) -> dict[str, Any]:
         """The most worn corner, its wear rate over the stint and the laps left to the game's wear cliff."""
@@ -218,6 +231,15 @@ class TyreService:
         }
 
 
+def _no_wear_summary(caps: Mapping[str, Provenance]) -> dict[str, Any]:
+    wear_capable = any(caps.get(f"tyres.{c}.wear_pct", Provenance.UNAVAILABLE) != Provenance.UNAVAILABLE for c in CORNERS)
+    return {
+        "available": False,
+        "provenance": Provenance.NATIVE.value if wear_capable else Provenance.UNAVAILABLE.value,
+        "reason": "Tyre wear values not yet received" if wear_capable else _METRIC_REASONS["wear_pct"],
+    }
+
+
 def _trend(stint_laps: float) -> str:
     """Degradation class from how many laps a fresh set lasts to the cliff."""
     if stint_laps > LOW_DEG_MIN_LAPS:
@@ -225,7 +247,7 @@ def _trend(stint_laps: float) -> str:
     return "moderate_deg" if stint_laps >= MODERATE_DEG_MIN_LAPS else "high_deg"
 
 
-def _corner(corner: TyreCorner, name: str, caps: dict[str, Provenance]) -> tuple[dict[str, Any], float | None]:
+def _corner(corner: TyreCorner, name: str, caps: Mapping[str, Provenance]) -> tuple[dict[str, Any], float | None]:
     """One corner's metrics (a value, or why it is unavailable) and its wear if known."""
     out: dict[str, Any] = {}
     wear: float | None = None

@@ -1,7 +1,7 @@
 """TelemetryService: what every harness service shares.
 
 ``_read`` is the guard each tool starts with: an active session, a game that provides the
-field, a domain snapshot that holds it. It returns the state with the session, the effective
+field (a capability name, or a test over the capabilities), a domain snapshot that holds it. It returns the state with the session, the effective
 capabilities and the telemetry health, or the ToolResult saying why the data is unavailable.
 """
 
@@ -47,7 +47,7 @@ class TelemetryService:
         self,
         domain: DomainName,
         *,
-        capability: str,
+        capability: str | Callable[[dict[str, Provenance]], bool],
         unsupported: str,
         missing: str,
         ready: Callable[[Any], bool] = lambda _state: True,
@@ -57,7 +57,10 @@ class TelemetryService:
             return ToolResult.unavailable("No active telemetry session")
         now = self._clock()
         caps = enrich_capabilities(session.capabilities)
-        if caps.get(capability, Provenance.UNAVAILABLE) == Provenance.UNAVAILABLE:
+        provided = (
+            capability(caps) if callable(capability) else caps.get(capability, Provenance.UNAVAILABLE) != Provenance.UNAVAILABLE
+        )
+        if not provided:
             return ToolResult.unavailable(unsupported, data_age=self._health(now)["data_age_s"])
         snap = self._repo.current(domain, session.id)
         if snap is None or snap.state is None or not ready(snap.state):
