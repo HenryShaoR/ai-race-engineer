@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from racing.app.harness.records import ToolResult
@@ -100,19 +101,101 @@ def _resolve_player_entry(
     return sorted_entries[0] if sorted_entries else None
 
 
+@dataclass(frozen=True)
+class LeaderboardEntry:
+    """One car on the leaderboard, with native or derived gaps."""
+
+    position: int
+    car_index: int
+    driver_name: str | None
+    current_lap: int
+    gap_to_leader_s: float | None
+    gap_to_leader_provenance: str
+    gap_to_car_ahead_s: float | None
+    gap_to_car_ahead_provenance: str
+    last_lap_ms: int | None
+    best_lap_ms: int | None
+    tyre_compound: str | None
+    in_pits: bool | None
+    pit_stops: int | None
+    is_player: bool
+
+
+@dataclass(frozen=True)
+class Leaderboard:
+    session_id: int
+    total_cars: int
+    player_position: int | None
+    entries: tuple[LeaderboardEntry, ...]
+    telemetry: dict[str, Any]
+
+    def to_tool_result(self) -> ToolResult:
+        return ToolResult.ok(
+            {
+                "session_id": self.session_id,
+                "total_cars": self.total_cars,
+                "player_position": self.player_position,
+                "entries": [asdict(e) for e in self.entries],
+                "units": {"gap": "s", "lap_time": "ms"},
+                "telemetry": self.telemetry,
+            },
+            data_age=self.telemetry["data_age_s"],
+        )
+
+
+@dataclass(frozen=True)
+class _StandingsView:
+    """The standings ordered by position, the player's entry and what gap derivation needs."""
+
+    session_id: int
+    health: dict[str, Any]
+    entries: list[DriverStanding]
+    player: DriverStanding | None
+    track_length_m: float | None
+    ref_speed_mps: float | None
+
+    def gap_between(self, ahead: DriverStanding, behind: DriverStanding) -> tuple[float | None, Provenance]:
+        return _derive_gap_between(ahead, behind, self.entries, self.track_length_m, self.ref_speed_mps)
+
+    def gap_to_leader(self, entry: DriverStanding) -> tuple[float | None, Provenance]:
+        if entry.position == 1:
+            return 0.0, Provenance.NATIVE
+        if entry.gap_to_leader_s is not None:
+            return round(float(entry.gap_to_leader_s), 3), Provenance.NATIVE
+        return self.gap_between(self.entries[0], entry)
+
+    def gap_to_car_ahead(self, entry: DriverStanding, ahead: DriverStanding | None) -> tuple[float | None, Provenance]:
+        if entry.position == 1 or ahead is None:
+            return 0.0, Provenance.NATIVE
+        if entry.gap_to_car_ahead_s is not None:
+            return round(float(entry.gap_to_car_ahead_s), 3), Provenance.NATIVE
+        return self.gap_between(ahead, entry)
+
+    def leaderboard_entry(self, entry: DriverStanding, ahead: DriverStanding | None) -> LeaderboardEntry:
+        gap_leader, gap_leader_prov = self.gap_to_leader(entry)
+        gap_ahead, gap_ahead_prov = self.gap_to_car_ahead(entry, ahead)
+        return LeaderboardEntry(
+            position=entry.position,
+            car_index=entry.car_index,
+            driver_name=entry.driver_name,
+            current_lap=entry.current_lap,
+            gap_to_leader_s=gap_leader,
+            gap_to_leader_provenance=gap_leader_prov.value,
+            gap_to_car_ahead_s=gap_ahead,
+            gap_to_car_ahead_provenance=gap_ahead_prov.value,
+            last_lap_ms=entry.last_lap_ms,
+            best_lap_ms=entry.best_lap_ms,
+            tyre_compound=entry.tyre_compound,
+            in_pits=entry.in_pits,
+            pit_stops=entry.pit_stops,
+            is_player=self.player is not None and entry.car_index == self.player.car_index,
+        )
+
+
 class GapService(TelemetryService):
     """Computes leaderboard slices and relative gaps/pace between player and target cars."""
 
-    def get_leaderboard(
-        self,
-        *,
-        top_n: int = 10,
-        around_player: int = 2,
-    ) -> ToolResult:
-        """Return ordered standings for the top N cars plus a window around the player."""
-        if top_n <= 0 or around_player < 0:
-            raise ValueError("top_n must be positive and around_player must be non-negative")
-
+    def _standings(self) -> _StandingsView | ToolResult:
         read = self._read(
             DomainName.STANDINGS,
             capability="standings.entries",
@@ -122,87 +205,46 @@ class GapService(TelemetryService):
         )
         if isinstance(read, ToolResult):
             return read
-        session, health = read.session, read.health
         standings: StandingsState = read.state
-        own_snap = self._repo.current(DomainName.OWN_CAR, session.id)
-        sess_snap = self._repo.current(DomainName.SESSION, session.id)
+        own_snap = self._repo.current(DomainName.OWN_CAR, read.session.id)
+        sess_snap = self._repo.current(DomainName.SESSION, read.session.id)
         own_car = own_snap.state if own_snap is not None else None
         sess_state = sess_snap.state if sess_snap is not None else None
-        track_length_m = sess_state.track_length_m if sess_state is not None else None
-        ref_speed_mps = _resolve_reference_speed_mps(standings, own_car, sess_state)
-
-        sorted_entries = sorted(standings.entries, key=lambda e: (e.position, e.car_index))
-        player = _resolve_player_entry(sorted_entries, standings, own_car)
-        leader = sorted_entries[0]
-
-        selected: list[DriverStanding] = []
-        for idx, entry in enumerate(sorted_entries):
-            in_top = entry.position <= top_n
-            in_window = (
-                player is not None
-                and abs(entry.position - player.position) <= around_player
-            )
-            if in_top or in_window:
-                selected.append(entry)
-
-        formatted: list[dict[str, Any]] = []
-        pos_lookup = {e.position: e for e in sorted_entries}
-        for entry in selected:
-            if entry.position == 1:
-                gap_leader, gap_leader_prov = 0.0, Provenance.NATIVE
-            elif entry.gap_to_leader_s is not None:
-                gap_leader, gap_leader_prov = (
-                    round(float(entry.gap_to_leader_s), 3),
-                    Provenance.NATIVE,
-                )
-            else:
-                gap_leader, gap_leader_prov = _derive_gap_between(
-                    leader, entry, sorted_entries, track_length_m, ref_speed_mps
-                )
-
-            ahead_car = pos_lookup.get(entry.position - 1)
-            if entry.position == 1 or ahead_car is None:
-                gap_ahead, gap_ahead_prov = 0.0, Provenance.NATIVE
-            elif entry.gap_to_car_ahead_s is not None:
-                gap_ahead, gap_ahead_prov = (
-                    round(float(entry.gap_to_car_ahead_s), 3),
-                    Provenance.NATIVE,
-                )
-            else:
-                gap_ahead, gap_ahead_prov = _derive_gap_between(
-                    ahead_car, entry, sorted_entries, track_length_m, ref_speed_mps
-                )
-
-            formatted.append(
-                {
-                    "position": entry.position,
-                    "car_index": entry.car_index,
-                    "driver_name": entry.driver_name,
-                    "current_lap": entry.current_lap,
-                    "gap_to_leader_s": gap_leader,
-                    "gap_to_leader_provenance": gap_leader_prov.value,
-                    "gap_to_car_ahead_s": gap_ahead,
-                    "gap_to_car_ahead_provenance": gap_ahead_prov.value,
-                    "last_lap_ms": entry.last_lap_ms,
-                    "best_lap_ms": entry.best_lap_ms,
-                    "tyre_compound": entry.tyre_compound,
-                    "in_pits": entry.in_pits,
-                    "pit_stops": entry.pit_stops,
-                    "is_player": player is not None and entry.car_index == player.car_index,
-                }
-            )
-
-        return ToolResult.ok(
-            {
-                "session_id": session.id,
-                "total_cars": len(sorted_entries),
-                "player_position": player.position if player is not None else None,
-                "entries": formatted,
-                "units": {"gap": "s", "lap_time": "ms"},
-                "telemetry": health,
-            },
-            data_age=health["data_age_s"],
+        entries = sorted(standings.entries, key=lambda e: (e.position, e.car_index))
+        return _StandingsView(
+            session_id=read.session.id,
+            health=read.health,
+            entries=entries,
+            player=_resolve_player_entry(entries, standings, own_car),
+            track_length_m=sess_state.track_length_m if sess_state is not None else None,
+            ref_speed_mps=_resolve_reference_speed_mps(standings, own_car, sess_state),
         )
+
+    def leaderboard(self, *, top_n: int = 10, around_player: int = 2) -> Leaderboard | ToolResult:
+        """The top N cars plus a window around the player, or why the standings are unavailable."""
+        if top_n <= 0 or around_player < 0:
+            raise ValueError("top_n must be positive and around_player must be non-negative")
+        view = self._standings()
+        if isinstance(view, ToolResult):
+            return view
+        player = view.player
+        by_position = {e.position: e for e in view.entries}
+        selected = [
+            e for e in view.entries
+            if e.position <= top_n or (player is not None and abs(e.position - player.position) <= around_player)
+        ]
+        return Leaderboard(
+            session_id=view.session_id,
+            total_cars=len(view.entries),
+            player_position=player.position if player is not None else None,
+            entries=tuple(view.leaderboard_entry(e, by_position.get(e.position - 1)) for e in selected),
+            telemetry=view.health,
+        )
+
+    def get_leaderboard(self, *, top_n: int = 10, around_player: int = 2) -> ToolResult:
+        """Return ordered standings for the top N cars plus a window around the player."""
+        board = self.leaderboard(top_n=top_n, around_player=around_player)
+        return board if isinstance(board, ToolResult) else board.to_tool_result()
 
     def get_gap_to(
         self,
@@ -211,34 +253,18 @@ class GapService(TelemetryService):
         car_index: int | None = None,
     ) -> ToolResult:
         """Return gap and recent lap-pace comparison to a specific car or relative slot."""
-        read = self._read(
-            DomainName.STANDINGS,
-            capability="standings.entries",
-            unsupported="Game does not expose standings telemetry",
-            missing="No standings telemetry received yet",
-            ready=lambda s: bool(s.entries),
-        )
-        if isinstance(read, ToolResult):
-            return read
-        session, health = read.session, read.health
-        standings: StandingsState = read.state
-        own_snap = self._repo.current(DomainName.OWN_CAR, session.id)
-        sess_snap = self._repo.current(DomainName.SESSION, session.id)
-        own_car = own_snap.state if own_snap is not None else None
-        sess_state = sess_snap.state if sess_snap is not None else None
-        track_length_m = sess_state.track_length_m if sess_state is not None else None
-        ref_speed_mps = _resolve_reference_speed_mps(standings, own_car, sess_state)
-
-        sorted_entries = sorted(standings.entries, key=lambda e: (e.position, e.car_index))
-        player = _resolve_player_entry(sorted_entries, standings, own_car)
+        view = self._standings()
+        if isinstance(view, ToolResult):
+            return view
+        health, player = view.health, view.player
         if player is None:
             return ToolResult.unavailable(
                 "Player car could not be identified in standings",
                 data_age=health["data_age_s"],
             )
-        found = _find_target(sorted_entries, player, target, car_index)
+        found = _find_target(view.entries, player, target, car_index)
         if isinstance(found, str):
-            return _no_car_result(found, session.id, player, health)
+            return _no_car_result(found, view.session_id, player, health)
         if found is None:
             return ToolResult.unavailable(
                 f"Could not find target car matching '{target}'",
@@ -249,15 +275,15 @@ class GapService(TelemetryService):
             direction, gap_s, gap_prov = "self", 0.0, Provenance.NATIVE
         elif found.position < player.position:
             direction = "ahead"
-            gap_s, gap_prov = _derive_gap_between(found, player, sorted_entries, track_length_m, ref_speed_mps)
+            gap_s, gap_prov = view.gap_between(found, player)
         else:
             direction = "behind"
-            gap_s, gap_prov = _derive_gap_between(player, found, sorted_entries, track_length_m, ref_speed_mps)
+            gap_s, gap_prov = view.gap_between(player, found)
         pace_delta_s, pace_trend = _pace(player, found)
 
         return ToolResult.ok(
             {
-                "session_id": session.id,
+                "session_id": view.session_id,
                 "direction": direction,
                 "player": _car_view(player),
                 "target": {**_car_view(found), "in_pits": found.in_pits},
@@ -271,7 +297,6 @@ class GapService(TelemetryService):
             },
             data_age=health["data_age_s"],
         )
-
 
 
 _AHEAD = ("ahead", "car_ahead", "front")
