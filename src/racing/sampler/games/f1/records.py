@@ -100,3 +100,15 @@ CAR_TELEMETRY_2 = CarRecord("CarTelemetry2", "<BBHBBHBB", [
     "overtake_available", "overtake_active", "overtake_activation_distance",
     "regulations_2026", "driving_wrong_way",
 ])
+
+# Session History (packet 11): a summary naming the laps of the car's bests, then its laps.
+SESSION_HISTORY_SUMMARY = CarRecord("SessionHistorySummary", "<7B", [
+    "car_idx", "num_laps", "num_tyre_stints",
+    "best_lap_time_lap_num", "best_sector1_lap_num", "best_sector2_lap_num", "best_sector3_lap_num",
+])
+LAP_HISTORY = CarRecord("LapHistory", "<IHBHBHBB", [
+    "lap_time_in_ms",
+    "sector1_ms_part", "sector1_minutes_part", "sector2_ms_part", "sector2_minutes_part",
+    "sector3_ms_part", "sector3_minutes_part", "lap_valid_bit_flags",
+])
+MAX_LAPS_IN_HISTORY = 100

@@ -38,7 +38,7 @@ from racing.sampler.games.f1.f1_26 import (
     PACKET_CAR_TELEMETRY_2,
     F126Spec,
 )
-from racing.sampler.games.f1.records import wheels
+from racing.sampler.games.f1.records import LAP_HISTORY, MAX_LAPS_IN_HISTORY, SESSION_HISTORY_SUMMARY, wheels
 
 
 class F1PacketWriter:
@@ -223,11 +223,11 @@ class F1PacketWriter:
     ) -> bytes:
         """Build a PacketSessionHistoryData payload (1460 B): ``laps`` are (lap, S1, S2, S3) in ms."""
         header = self.pack_header(packet_id=PACKET_SESSION_HISTORY, session_uid=session_uid)
-        body = bytearray(struct.pack("<7B", car_index, len(laps), 0, best_lap, *best_sector_laps))
-        for lap_ms, *sectors in laps[:100]:
+        body = bytearray(SESSION_HISTORY_SUMMARY.pack(car_index, len(laps), 0, best_lap, *best_sector_laps))
+        for lap_ms, *sectors in laps[:MAX_LAPS_IN_HISTORY]:
             split = [part for ms in sectors for part in (ms % 60_000, ms // 60_000)]
-            body.extend(struct.pack("<IHBHBHBB", lap_ms, *split, 0x0F))
-        body.extend(bytes(14 * (100 - min(len(laps), 100)) + 8 * 3))
+            body.extend(LAP_HISTORY.pack(lap_ms, *split, 0x0F))
+        body.extend(bytes(LAP_HISTORY.size * (MAX_LAPS_IN_HISTORY - min(len(laps), MAX_LAPS_IN_HISTORY)) + 8 * 3))
         return header + bytes(body)
 
     def pack_participants_packet(

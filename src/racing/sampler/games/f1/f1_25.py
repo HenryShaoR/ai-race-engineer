@@ -27,7 +27,7 @@ from racing.sampler.decoders.components.game_clock import GameClock, SlotTiming
 from racing.sampler.decoders.field_map import VIEW_KEY, FieldMapDecoder, FieldSpec
 from racing.sampler.decoders.overrides import FrameOverride
 from racing.sampler.game_spec import GameSpec
-from racing.sampler.games.f1.history import BestTimes, parse_session_history
+from racing.sampler.games.f1.history import BestTimes, CarBests
 from racing.sampler.games.f1.penalties import describe_penalty
 from racing.sampler.games.f1.records import (
     CAR_DAMAGE,
@@ -36,6 +36,9 @@ from racing.sampler.games.f1.records import (
     CAR_TELEMETRY_25,
     F1_WHEELS,
     LAP_DATA,
+    LAP_HISTORY,
+    MAX_LAPS_IN_HISTORY,
+    SESSION_HISTORY_SUMMARY,
     CarRecord,
 )
 
@@ -431,6 +434,25 @@ class F125Spec(GameSpec):
         hdr, cars = self._parse_car_array(payload, self.car_damage)
         return {"header": hdr, "cars": cars}
 
+    def parse_session_history_packet(self, payload: bytes) -> CarBests:
+        """One car's best lap and sectors, read from the laps the packet names as its bests."""
+        offset = F1_HEADER_STRUCT.size
+        summary = SESSION_HISTORY_SUMMARY.unpack_from(payload, offset)
+        offset += SESSION_HISTORY_SUMMARY.size
+        held = min(summary.num_laps, MAX_LAPS_IN_HISTORY, (len(payload) - offset) // LAP_HISTORY.size)
+
+        def lap(number: int) -> Any | None:
+            return LAP_HISTORY.unpack_from(payload, offset + (number - 1) * LAP_HISTORY.size) if 1 <= number <= held else None
+
+        def sector(n: int) -> int | None:
+            row = lap(getattr(summary, f"best_sector{n}_lap_num"))
+            ms = _combine_ms(getattr(row, f"sector{n}_ms_part"), getattr(row, f"sector{n}_minutes_part")) if row else 0
+            return ms or None  # 0: not set yet
+
+        best = lap(summary.best_lap_time_lap_num)
+        return CarBests(int(summary.car_idx), (int(best.lap_time_in_ms) or None) if best else None,
+                        (sector(1), sector(2), sector(3)))
+
     @staticmethod
     def _player_car(parsed: dict[str, Any]) -> Any | None:
         idx = parsed["header"].player_car_index
@@ -508,7 +530,7 @@ class F125Spec(GameSpec):
             "f1.car_telemetry": self.parse_car_telemetry_packet,
             "f1.car_status": self.parse_car_status_packet,
             "f1.car_damage": self.parse_car_damage_packet,
-            "f1.session_history": parse_session_history,
+            "f1.session_history": self.parse_session_history_packet,
         }
 
     def build_field_map(self) -> dict[str, FieldSpec]:

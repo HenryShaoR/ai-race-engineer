@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from racing.sampler.buffers.base import RawSlot, RawSnapshot
-from racing.sampler.games.f1.f1_25 import F1_25_SPEC, F1_HEADER_STRUCT
-from racing.sampler.games.f1.history import HEADER_SIZE, PACKET_SIZE, BestTimes, CarBests, parse_session_history
+from racing.sampler.games.f1.f1_25 import F1_25_SPEC
+from racing.sampler.games.f1.history import BestTimes, CarBests
 from tests.support.f1_packets import F1_25_PACKETS
+
+parse_session_history = F1_25_SPEC.parse_session_history_packet
 
 LAPS = [(95_000, 30_500, 34_000, 30_500), (93_900, 29_800, 33_900, 30_200), (0, 61_234, 0, 0)]
 
 
 def test_reads_the_laps_the_packet_names_as_the_bests() -> None:
     packet = F1_25_PACKETS.pack_session_history_packet(car_index=3, laps=LAPS[:2], best_lap=2, best_sector_laps=(2, 2, 2))
-    assert len(packet) == PACKET_SIZE == 1460 and HEADER_SIZE == F1_HEADER_STRUCT.size
+    assert len(packet) == 1460  # the spec's size for the packet
     assert parse_session_history(packet) == CarBests(3, 93_900, (29_800, 33_900, 30_200))
     mixed = F1_25_PACKETS.pack_session_history_packet(car_index=0, laps=LAPS[:2], best_lap=2, best_sector_laps=(2, 1, 2))
     assert parse_session_history(mixed).best_sectors_ms == (29_800, 34_000, 30_200)
