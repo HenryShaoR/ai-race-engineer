@@ -93,7 +93,7 @@ def _derive_burn_from_samples(
     return None
 
 
-def _derive_energy_per_lap(boundary: list[SampleRecord]) -> tuple[float | None, int]:
+def derive_energy_per_lap(boundary: list[SampleRecord]) -> tuple[float | None, int]:
     """Virtual energy (% points) used per completed lap, from each lap's first and last sample.
 
     Laps where energy rose (a pit refill) or that touched the pits are skipped, the lap in
@@ -239,7 +239,7 @@ class FuelService(TelemetryService):
         if level is None:
             return {"available": False, "reason": "No virtual energy telemetry received yet",
                     "limiting_resource": None}
-        per_lap, sample_laps = _derive_energy_per_lap(self._repo.lap_boundary_samples(session_id=session.id))
+        per_lap, sample_laps = derive_energy_per_lap(self._repo.lap_boundary_samples(session_id=session.id))
         remaining = round(float(level) / per_lap, 2) if per_lap else None
         margin = (
             round(remaining - race_laps_remaining, 2)

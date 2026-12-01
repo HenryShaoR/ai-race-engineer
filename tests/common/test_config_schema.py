@@ -7,8 +7,8 @@ from typing import get_type_hints
 
 from racing.common import config as cfgmod
 from racing.common.config import AppConfig
-from racing.common.config_schema import _unwrap_optional as unwrap
 from racing.common.config_schema import config_schema, get_path, mask_secrets, secret_paths
+from racing.common.config_schema import unwrap_optional as unwrap
 
 
 def _leaf_paths(cls: type, prefix: str = "") -> set[str]:

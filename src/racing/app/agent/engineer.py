@@ -24,7 +24,7 @@ from racing.common.games import get_game_prompt
 logger = logging.getLogger("racing.app.agent.engineer")
 
 
-def _collect_outcome(fut: asyncio.Future[object]) -> None:
+def collect_outcome(fut: asyncio.Future[object]) -> None:
     if not fut.cancelled():
         fut.exception()
 
@@ -515,7 +515,7 @@ class RaceEngineerAgent:
             fut = await self.scheduler.submit_driver_turn(clip_bytes)
             # Nobody awaits this turn: collect its outcome so a failure (already logged by the
             # scheduler) is not reported again as "Future exception was never retrieved".
-            fut.add_done_callback(_collect_outcome)
+            fut.add_done_callback(collect_outcome)
 
     async def _release_if_ptt_up(self) -> None:
         """Catch a release whose clip was discarded (too short or silent): the scheduler still holds PTT."""

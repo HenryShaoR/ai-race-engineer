@@ -42,6 +42,18 @@ class FieldSpec:
     min_val: float | None = None
     max_val: float | None = None
 
+    def accepts(self, value: Any) -> bool:
+        """False for a number outside the bounds, or NaN/inf; anything else is accepted."""
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            return True
+        # Games expose float sentinels (e.g. AC's sessionTimeLeft is +inf in untimed sessions);
+        # NaN/inf compare oddly against bounds and are not representable in strict JSON.
+        if isinstance(value, float) and not math.isfinite(value):
+            return False
+        if self.min_val is not None and value < self.min_val:
+            return False
+        return self.max_val is None or value <= self.max_val
+
 
 def view_field(fn: Callable[[Any], Any]) -> ExtractorFn:
     """Extractor reading the tick's parsed view instead of the raw slot bytes."""
@@ -86,20 +98,6 @@ def _set_field_path(frame: CanonicalFrame, path: str, value: Any, game_id: str) 
     for part in parts[1:-1]:
         target = getattr(target, part)
     setattr(target, parts[-1], value)
-
-
-def _within_bounds(value: Any, spec: FieldSpec) -> bool:
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
-        return True
-    # Games expose float sentinels (e.g. AC's sessionTimeLeft is +inf in untimed sessions);
-    # NaN/inf compare oddly against bounds and are not representable in strict JSON.
-    if isinstance(value, float) and not math.isfinite(value):
-        return False
-    if spec.min_val is not None and value < spec.min_val:
-        return False
-    if spec.max_val is not None and value > spec.max_val:
-        return False
-    return True
 
 
 class FieldMapDecoder(GameDecoder):
@@ -252,7 +250,7 @@ class FieldMapDecoder(GameDecoder):
                     value = spec.transform(value)
             except Exception:
                 continue
-            if value is None or not _within_bounds(value, spec):
+            if value is None or not spec.accepts(value):
                 continue
             _set_field_path(frame, field_path, value, self.game_id)
             updated_domains.add(field_path.split(".")[0])

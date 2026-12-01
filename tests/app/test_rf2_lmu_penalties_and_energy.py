@@ -9,7 +9,7 @@ import pytest
 
 from racing.app.harness import LocalHarness
 from racing.app.harness.services.fuel import (
-    _derive_energy_per_lap,
+    derive_energy_per_lap,
 )
 from racing.common.db import apply_migrations, connect_db
 from racing.common.games import get_game_prompt, rules_for
@@ -140,8 +140,8 @@ def test_energy_per_lap_skips_refills_pit_laps_and_the_current_lap() -> None:
         _sample(7, 4, 100.0), _sample(8, 4, 98.6),  # 1.4
         _sample(9, 5, 98.6), _sample(10, 5, 98.0),  # in progress
     ]
-    assert _derive_energy_per_lap(boundary) == (1.45, 2)
-    assert _derive_energy_per_lap([_sample(1, 1, 100.0)]) == (None, 0)
+    assert derive_energy_per_lap(boundary) == (1.45, 2)
+    assert derive_energy_per_lap([_sample(1, 1, 100.0)]) == (None, 0)
 
 
 # ------------------------------------------------------------------------------ end to end (LMU)

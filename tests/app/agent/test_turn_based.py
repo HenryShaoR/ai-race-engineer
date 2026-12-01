@@ -46,7 +46,7 @@ from racing.app.agent.voice import (
 from racing.app.agent.voice.base import AudioFrame
 from racing.app.harness import LocalHarness
 from racing.app.harness.records import EventRecord
-from racing.cli.harness import _describe_voice_backend
+from racing.cli.harness import describe_voice_backend
 from racing.common.canonical import (
     DriverStanding,
     FuelState,
@@ -1274,7 +1274,7 @@ class Level2AudioInTests(unittest.IsolatedAsyncioTestCase):
                 encoding="utf-8",
             )
             cfg = load_config(cfg_path)
-            mode, desc = _describe_voice_backend(cfg, fake=False)
+            mode, desc = describe_voice_backend(cfg, fake=False)
             self.assertEqual(mode, "turn_based")
             self.assertIn("level=2", desc)
             self.assertIn("stt=skipped(audio-in)", desc)
@@ -1582,7 +1582,7 @@ class Level3AudioOutTests(unittest.IsolatedAsyncioTestCase):
             )
             cfg = load_config(cfg_path)
             self.assertEqual(cfg.voice.turn_based.llm.voice, "cedar")
-            mode, desc = _describe_voice_backend(cfg, fake=False)
+            mode, desc = describe_voice_backend(cfg, fake=False)
             self.assertEqual(mode, "turn_based")
             self.assertIn("level=3", desc)
             self.assertIn("stt=skipped(audio-in)", desc)

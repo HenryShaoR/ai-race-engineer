@@ -9,7 +9,7 @@ from unittest import mock
 
 import pytest
 
-from racing.app.agent.engineer import _collect_outcome
+from racing.app.agent.engineer import collect_outcome
 from racing.app.agent.voice.turn_based.backend import TurnBasedBackend
 from racing.app.agent.voice.turn_based.providers.stt import LocalWhisperSTT
 
@@ -61,7 +61,7 @@ def test_a_failed_warm_up_is_logged_and_the_engineer_still_starts(caplog: pytest
 def test_an_unawaited_turn_failure_is_collected() -> None:
     async def main() -> None:
         fut: asyncio.Future[object] = asyncio.get_running_loop().create_future()
-        fut.add_done_callback(_collect_outcome)
+        fut.add_done_callback(collect_outcome)
         fut.set_exception(RuntimeError("stt failed"))
         await asyncio.sleep(0)
         assert fut.done()  # retrieved: no "Future exception was never retrieved" at shutdown
