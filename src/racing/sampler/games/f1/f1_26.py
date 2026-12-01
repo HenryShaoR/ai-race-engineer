@@ -22,8 +22,8 @@ PACKET_CAR_TELEMETRY_2 = 16
 MAX_ACTIVE_AERO_ZONES = 8
 MAX_DRS_ZONES = 4
 
-_ACTIVE_AERO_ZONE_STRUCT = struct.Struct("<ff")  # 8 bytes
-_DRS_ZONE_STRUCT = struct.Struct("<ff")  # 8 bytes
+ACTIVE_AERO_ZONE_STRUCT = struct.Struct("<ff")  # 8 bytes
+DRS_ZONE_STRUCT = struct.Struct("<ff")  # 8 bytes
 
 
 class F126Spec(F125Spec):

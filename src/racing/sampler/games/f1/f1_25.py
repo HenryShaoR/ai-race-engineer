@@ -58,14 +58,14 @@ PACKET_CAR_DAMAGE = 10
 PACKET_SESSION_HISTORY = 11
 
 F1_HEADER_STRUCT = struct.Struct("<HBBBBBQfIIBB")  # 29 bytes
-_SESSION_CORE_STRUCT = struct.Struct("<BbbBHBbBHHBBBBBB")  # 19 bytes
-_MARSHAL_ZONE_STRUCT = struct.Struct("<fb")  # 5 bytes
-_WEATHER_SAMPLE_STRUCT = struct.Struct("<BBBbbbbB")  # 8 bytes
-_SESSION_POST_WEATHER_STRUCT = struct.Struct("<BBIII14BI33B12Bff")  # 85 bytes -> total 753 bytes
+SESSION_CORE_STRUCT = struct.Struct("<BbbBHBbBHHBBBBBB")  # 19 bytes
+MARSHAL_ZONE_STRUCT = struct.Struct("<fb")  # 5 bytes
+WEATHER_SAMPLE_STRUCT = struct.Struct("<BBBbbbbB")  # 8 bytes
+SESSION_POST_WEATHER_STRUCT = struct.Struct("<BBIII14BI33B12Bff")  # 85 bytes -> total 753 bytes
 
 _SESSION_HEADER_OFFSET = F1_HEADER_STRUCT.size
-_MARSHAL_OFFSET = _SESSION_HEADER_OFFSET + _SESSION_CORE_STRUCT.size
-_SAFETY_CAR_OFFSET = _MARSHAL_OFFSET + MAX_MARSHAL_ZONES * _MARSHAL_ZONE_STRUCT.size
+_MARSHAL_OFFSET = _SESSION_HEADER_OFFSET + SESSION_CORE_STRUCT.size
+_SAFETY_CAR_OFFSET = _MARSHAL_OFFSET + MAX_MARSHAL_ZONES * MARSHAL_ZONE_STRUCT.size
 
 _TRACK_NAMES: dict[int, str] = {
     0: "Melbourne",
@@ -349,7 +349,7 @@ class F125Spec(GameSpec):
 
     def parse_session_packet(self, payload: bytes) -> dict[str, Any]:
         hdr = parse_f1_header(payload)
-        core = _SESSION_CORE_STRUCT.unpack_from(payload, _SESSION_HEADER_OFFSET)
+        core = SESSION_CORE_STRUCT.unpack_from(payload, _SESSION_HEADER_OFFSET)
         weather_id = core[0]
         track_temp = float(core[1])
         air_temp = float(core[2])
@@ -362,16 +362,16 @@ class F125Spec(GameSpec):
 
         zones: list[tuple[float, FlagType]] = []
         for idx in range(num_zones):
-            offset = _MARSHAL_OFFSET + idx * _MARSHAL_ZONE_STRUCT.size
-            zone_start, zone_flag_id = _MARSHAL_ZONE_STRUCT.unpack_from(payload, offset)
+            offset = _MARSHAL_OFFSET + idx * MARSHAL_ZONE_STRUCT.size
+            zone_start, zone_flag_id = MARSHAL_ZONE_STRUCT.unpack_from(payload, offset)
             zones.append((float(zone_start), _ZONE_FLAGS.get(int(zone_flag_id), FlagType.NONE)))
 
         sc_raw = int(payload[_SAFETY_CAR_OFFSET]) if len(payload) > _SAFETY_CAR_OFFSET else 0
         rain_chance_pct: float | None = None
-        if len(payload) >= _SAFETY_CAR_OFFSET + 3 + _WEATHER_SAMPLE_STRUCT.size:
+        if len(payload) >= _SAFETY_CAR_OFFSET + 3 + WEATHER_SAMPLE_STRUCT.size:
             num_samples = int(payload[_SAFETY_CAR_OFFSET + 2])
             if num_samples > 0:
-                sample = _WEATHER_SAMPLE_STRUCT.unpack_from(payload, _SAFETY_CAR_OFFSET + 3)
+                sample = WEATHER_SAMPLE_STRUCT.unpack_from(payload, _SAFETY_CAR_OFFSET + 3)
                 rain_chance_pct = float(sample[7])
 
         return {
