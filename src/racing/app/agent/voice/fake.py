@@ -66,13 +66,21 @@ class FakeVoiceBackend(VoiceBackend):
         scripted_turns: Sequence[ScriptedTurn] | None = None,
         sample_rate_hz: int = 16000,
         always_on_turn_bytes: int = 3200,
+        event_audio_ms: int = 80,
+        event_chunk_count: int = 1,
+        event_chunk_delay_s: float = 0.0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        """``event_*`` shape how a proactive event's reply is played: its length and the chunks it
+        streams in (several slow chunks leave time to interrupt it)."""
         self._harness = harness
         self._audio_io = audio_io
         self._script = deque(scripted_turns or ())
         self._sample_rate_hz = int(sample_rate_hz)
         self._always_on_turn_bytes = max(2, int(always_on_turn_bytes))
+        self._event_audio_ms = int(event_audio_ms)
+        self._event_chunk_count = max(1, int(event_chunk_count))
+        self._event_chunk_delay_s = float(event_chunk_delay_s)
         self._clock = clock
         self.started: bool = False
         self.stopped: bool = False
@@ -275,11 +283,11 @@ class FakeVoiceBackend(VoiceBackend):
         self._cancelled = False
         self._cancel_evt = asyncio.Event()
         text_out = f"Event {event.type}: {event.payload}"
-        total_pcm = synthesize_tone_pcm(80, sample_rate_hz=self._sample_rate_hz, freq_hz=660.0)
+        total_pcm = synthesize_tone_pcm(self._event_audio_ms, sample_rate_hz=self._sample_rate_hz, freq_hz=660.0)
         played_pcm, was_cancelled = await self._stream_pcm(
             total_pcm,
-            chunk_count=1,
-            chunk_delay_s=0.0,
+            chunk_count=self._event_chunk_count,
+            chunk_delay_s=self._event_chunk_delay_s,
         )
         turn = event_turn(event, text_out=text_out, audio_out=played_pcm, cancelled=was_cancelled)
         self.history.append(turn)

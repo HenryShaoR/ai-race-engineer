@@ -45,33 +45,6 @@ from tests.support.fakes import FakeClock
 from tests.support.voice import FakeAudioInputStream, FakeKeyboardBackend, FakeWebSocketTransport
 
 
-class _SlowProactiveBackend(FakeVoiceBackend):
-    """FakeVoiceBackend variant whose proactive LLM turns stream across slow chunks for barge-in tests."""
-
-    async def event_turn(self, event: EventRecord, *, respond: bool) -> Turn | None:
-        if not respond:
-            self.pending_context.append(event)
-            return None
-
-        self._cancelled = False
-        self._cancel_evt = asyncio.Event()
-        total_pcm = synthesize_tone_pcm(120, sample_rate_hz=self._sample_rate_hz, freq_hz=660.0)
-        played_pcm, was_cancelled = await self._stream_pcm(
-            total_pcm,
-            chunk_count=6,
-            chunk_delay_s=0.03,
-        )
-        turn = Turn(
-            text_in=f"[event:{event.type}]",
-            text_out=f"Event {event.type}: {event.payload}",
-            audio_out=played_pcm,
-            cancelled=was_cancelled,
-        )
-        self.history.append(turn)
-        self._cancel_evt = None
-        return turn
-
-
 def _write_wav(path: Path, *, sample_rate_hz: int = 24000, duration_ms: int = 40) -> None:
     n_samples = max(1, int(round((duration_ms / 1000.0) * sample_rate_hz)))
     t = np.arange(n_samples, dtype=np.float32) / float(sample_rate_hz)
@@ -928,10 +901,13 @@ class AgentV4EndToEndTests(unittest.IsolatedAsyncioTestCase):
             )
 
             with LocalHarness.from_db(db_path, clock=lambda: now_s, initial_cursor=0) as harness:
-                backend = _SlowProactiveBackend(
+                backend = FakeVoiceBackend(
                     harness,
                     audio_io,
                     scripted_turns=[ScriptedTurn(reply="Copy driver.", audio_duration_ms=40)],
+                    event_audio_ms=120,
+                    event_chunk_count=6,
+                    event_chunk_delay_s=0.03,
                 )
                 agent = RaceEngineerAgent(
                     harness=harness,
@@ -2216,7 +2192,9 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
                     input_stream=FakeAudioInputStream(),
                     output_stream=MemoryAudioOutputStream(),
                 )
-                backend = _SlowProactiveBackend(harness, audio_io)
+                backend = FakeVoiceBackend(
+                    harness, audio_io, event_audio_ms=120, event_chunk_count=6, event_chunk_delay_s=0.03
+                )
                 agent = RaceEngineerAgent(
                     harness=harness,
                     backend=backend,

@@ -30,7 +30,6 @@ from racing.app.agent.audio import (
 from racing.app.agent.voice import (
     FakeVoiceBackend,
     ScriptedTurn,
-    Turn,
     synthesize_tone_pcm,
 )
 from racing.app.harness import LocalHarness
@@ -38,54 +37,6 @@ from racing.app.harness.records import EventRecord
 from racing.common.config import PushToTalkConfig, load_config
 from tests.support.fakes import FakeClock
 from tests.support.voice import FakeAudioInputStream, FakeKeyboardBackend
-
-
-class _RecordingBackend(FakeVoiceBackend):
-    """FakeVoiceBackend allowing configurable async event_turn delay for preemption tests."""
-
-    def __init__(
-        self,
-        harness,
-        audio_io: AudioIO,
-        *,
-        event_delay_s: float = 0.0,
-        event_chunks: int = 3,
-        **kwargs,
-    ) -> None:
-        super().__init__(harness, audio_io, **kwargs)
-        self.event_delay_s = float(event_delay_s)
-        self.event_chunks = int(event_chunks)
-        self.spoken_order: list[str] = []
-
-    async def driver_turn(self, audio_clip: bytes) -> Turn:
-        turn = await super().driver_turn(audio_clip)
-        if not turn.cancelled:
-            self.spoken_order.append(f"driver:{turn.text_out}")
-        return turn
-
-    async def event_turn(self, event: EventRecord, *, respond: bool) -> Turn | None:
-        if not respond:
-            return await super().event_turn(event, respond=False)
-
-        self._cancelled = False
-        self._cancel_evt = asyncio.Event()
-        total_pcm = synthesize_tone_pcm(90, sample_rate_hz=self._sample_rate_hz, freq_hz=520.0)
-        played_pcm, was_cancelled = await self._stream_pcm(
-            total_pcm,
-            chunk_count=self.event_chunks,
-            chunk_delay_s=self.event_delay_s,
-        )
-        turn = Turn(
-            text_in=f"[event:{event.type}]",
-            text_out=f"LLM event {event.type}",
-            audio_out=played_pcm or None,
-            cancelled=was_cancelled,
-        )
-        self.history.append(turn)
-        self._cancel_evt = None
-        if not was_cancelled:
-            self.spoken_order.append(f"proactive:{event.type}")
-        return turn
 
 
 def _event(
@@ -173,11 +124,12 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
             audio_io = AudioIO(input_stream=in_stream, output_stream=out_stream)
 
             with LocalHarness.from_db(Path(tmp) / "p1.db", clock=clock) as harness:
-                backend = _RecordingBackend(
+                backend = FakeVoiceBackend(
                     harness,
                     audio_io,
-                    event_delay_s=0.04,
-                    event_chunks=4,
+                    event_audio_ms=90,
+                    event_chunk_count=4,
+                    event_chunk_delay_s=0.04,
                     scripted_turns=[ScriptedTurn(reply="Driver reply.", audio_duration_ms=60)],
                 )
                 spoken: list[str] = []
@@ -245,9 +197,11 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
                 output_stream=MemoryAudioOutputStream(),
             )
             with LocalHarness.from_db(Path(tmp) / "p2.db", clock=clock) as harness:
-                backend = _RecordingBackend(
+                backend = FakeVoiceBackend(
                     harness,
                     audio_io,
+                    event_audio_ms=90,
+                    event_chunk_count=3,
                     scripted_turns=[
                         ScriptedTurn(
                             reply="First answer.",
@@ -314,9 +268,11 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
                 output_stream=out_stream,
             )
             with LocalHarness.from_db(Path(tmp) / "p3.db", clock=clock) as harness:
-                backend = _RecordingBackend(
+                backend = FakeVoiceBackend(
                     harness,
                     audio_io,
+                    event_audio_ms=90,
+                    event_chunk_count=3,
                     scripted_turns=[ScriptedTurn(reply="Box this lap.", audio_duration_ms=40)],
                 )
                 spoken: list[str] = []
@@ -405,7 +361,7 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
             )
 
             with LocalHarness.from_db(Path(tmp) / "p4.db", clock=clock) as harness:
-                backend = _RecordingBackend(harness, audio_io)
+                backend = FakeVoiceBackend(harness, audio_io, event_audio_ms=90, event_chunk_count=3)
                 agent = RaceEngineerAgent(
                     harness=harness,
                     backend=backend,
@@ -450,9 +406,11 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
                 output_stream=out_stream,
             )
             with LocalHarness.from_db(Path(tmp) / "p5.db", clock=clock) as harness:
-                backend = _RecordingBackend(
+                backend = FakeVoiceBackend(
                     harness,
                     audio_io,
+                    event_audio_ms=90,
+                    event_chunk_count=3,
                     scripted_turns=[ScriptedTurn(reply="Fresh reply.", audio_duration_ms=20)],
                 )
                 scheduler = TurnScheduler(

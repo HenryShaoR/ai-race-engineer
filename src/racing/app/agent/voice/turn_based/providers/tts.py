@@ -190,7 +190,8 @@ class PiperTTS(TTS):
         self.sample_rate_hz = int(sample_rate_hz)
         self._voice_obj: Any = None
 
-    def _resolve_model_paths(self) -> tuple[str, str | None]:
+    def resolve_model_paths(self) -> tuple[str, str | None]:
+        """The voice's .onnx model and its JSON config, from a stem, the .onnx or the .onnx.json path."""
         if not self.model or not str(self.model).strip():
             raise RuntimeError(
                 "voice.turn_based.tts.model (path to .onnx Piper voice model) is required for provider='piper'."
@@ -223,7 +224,7 @@ class PiperTTS(TTS):
         return model_path, config_path
 
     def _synthesize_sync(self, text: str) -> AudioFrame:
-        model_path, config_path = self._resolve_model_paths()
+        model_path, config_path = self.resolve_model_paths()
         try:
             from piper.voice import PiperVoice
 

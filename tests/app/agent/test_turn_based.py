@@ -913,9 +913,11 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
 
         fake_mod = types.SimpleNamespace(WhisperModel=_FakeWhisperModel)
         pcm = synthesize_tone_pcm(40)
-        gpu = mock.patch(f"{LocalWhisperSTT.__module__}._cuda_device_count", return_value=1)
-        with mock.patch.dict("sys.modules", {"faster_whisper": fake_mod}), gpu:
-            stt = LocalWhisperSTT(model="medium")
+        def one_gpu() -> int:
+            return 1
+
+        with mock.patch.dict("sys.modules", {"faster_whisper": fake_mod}):
+            stt = LocalWhisperSTT(model="medium", cuda_device_count=one_gpu)
             self.assertEqual(await stt.transcribe(pcm), "box this lap")
             self.assertEqual(
                 constructed,
@@ -925,14 +927,14 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(constructed), 2)
 
             constructed.clear()
-            stt_lang = LocalWhisperSTT(model="large-v3", language="en")
+            stt_lang = LocalWhisperSTT(model="large-v3", language="en", cuda_device_count=one_gpu)
             self.assertEqual(await stt_lang.transcribe(pcm), "box this lap")
             self.assertEqual(
                 constructed,
                 [("large-v3", "cuda", "float16"), ("large-v3", "cpu", "int8")],
             )
 
-            stt_cuda = LocalWhisperSTT(model="base", device="cuda")
+            stt_cuda = LocalWhisperSTT(model="base", device="cuda", cuda_device_count=one_gpu)
             with self.assertRaises(RuntimeError) as ctx:
                 await stt_cuda.transcribe(pcm)
             self.assertIn("cublas64_12.dll", str(ctx.exception))
@@ -948,7 +950,6 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
                 return [], {}
 
         fake_mod = types.SimpleNamespace(WhisperModel=_FakeWhisperModel)
-        module = LocalWhisperSTT.__module__
         cases = [
             # (model, GPUs, expected device, compute type)
             ("base", 1, "cpu", "int8"),  # small models keep the GPU free for the game
@@ -962,8 +963,8 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
         with mock.patch.dict("sys.modules", {"faster_whisper": fake_mod}):
             for model, gpus, device, compute in cases:
                 constructed.clear()
-                with mock.patch(f"{module}._cuda_device_count", return_value=gpus):
-                    await LocalWhisperSTT(model=model).transcribe(synthesize_tone_pcm(40))
+                stt = LocalWhisperSTT(model=model, cuda_device_count=lambda gpus=gpus: gpus)
+                await stt.transcribe(synthesize_tone_pcm(40))
                 self.assertEqual(constructed, [(model, device, compute)], model)
 
             constructed.clear()
@@ -985,19 +986,19 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
             alt_json.write_text("{}", encoding="utf-8")
 
             self.assertEqual(
-                PiperTTS(model=str(stem))._resolve_model_paths(),
+                PiperTTS(model=str(stem)).resolve_model_paths(),
                 (str(onnx_file), str(json_file)),
             )
             self.assertEqual(
-                PiperTTS(model=str(onnx_file))._resolve_model_paths(),
+                PiperTTS(model=str(onnx_file)).resolve_model_paths(),
                 (str(onnx_file), str(json_file)),
             )
             self.assertEqual(
-                PiperTTS(model=str(json_file))._resolve_model_paths(),
+                PiperTTS(model=str(json_file)).resolve_model_paths(),
                 (str(onnx_file), str(json_file)),
             )
             self.assertEqual(
-                PiperTTS(model=str(alt_onnx))._resolve_model_paths(),
+                PiperTTS(model=str(alt_onnx)).resolve_model_paths(),
                 (str(alt_onnx), str(alt_json)),
             )
 

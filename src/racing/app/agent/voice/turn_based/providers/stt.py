@@ -7,7 +7,7 @@ import base64
 import logging
 import os
 import site
-from typing import Any
+from typing import Any, Callable
 
 import aiohttp
 import numpy as np
@@ -165,13 +165,13 @@ def _cuda_device_count() -> int:
         return 0
 
 
-def _auto_device(model_name: str) -> tuple[str, str]:
+def _auto_device(model_name: str, cuda_devices: int) -> tuple[str, str]:
     """Pick (device, compute_type) for device='auto'.
 
     Small models stay on the CPU: they load fast, keep up in real time, and leave the GPU
     to the game. Medium and larger use CUDA (float16) when a GPU is visible.
     """
-    if _wants_gpu(model_name) and _cuda_device_count() > 0:
+    if _wants_gpu(model_name) and cuda_devices > 0:
         return "cuda", "float16"
     return "cpu", "int8"
 _NVIDIA_DLL_HANDLES: list[Any] = []
@@ -229,8 +229,10 @@ class LocalWhisperSTT(STT):
         language: str | None = None,
         device: str = "auto",
         compute_type: str = "default",
+        cuda_device_count: Callable[[], int] = _cuda_device_count,
     ) -> None:
         self.model_name = model or "base"
+        self._cuda_device_count = cuda_device_count
         self.language = language
         self.device = device
         self.compute_type = compute_type
@@ -272,7 +274,7 @@ class LocalWhisperSTT(STT):
         device, compute_type = self.device, self.compute_type
         if device == "auto":
             _register_nvidia_dll_dirs()  # before ctranslate2 looks for a GPU
-            device, auto_compute = _auto_device(self.model_name)
+            device, auto_compute = _auto_device(self.model_name, self._cuda_device_count())
             if compute_type == "default":
                 compute_type = auto_compute
             if device == "cpu" and _wants_gpu(self.model_name):
