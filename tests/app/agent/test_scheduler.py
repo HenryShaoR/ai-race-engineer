@@ -527,5 +527,40 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
                     await backend.stop()
 
 
+    async def test_a_failing_turn_fails_its_future_and_the_worker_keeps_going(self) -> None:
+        class _FailsOnce(FakeVoiceBackend):
+            def __init__(self, *args, **kwargs) -> None:
+                super().__init__(*args, **kwargs)
+                self.failed = False
+
+            async def text_turn(self, text: str):
+                if not self.failed:
+                    self.failed = True
+                    raise RuntimeError("backend down")
+                return await super().text_turn(text)
+
+        clock = FakeClock(100.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=MemoryAudioOutputStream())
+            with LocalHarness.from_db(Path(tmp) / "p5.db", clock=clock) as harness:
+                backend = _FailsOnce(harness, audio_io)
+                completed: list = []
+                scheduler = TurnScheduler(backend=backend, audio_io=audio_io, clock=clock)
+                scheduler.on_turn_complete = completed.append
+                await backend.start([], "sys")
+                await scheduler.start()
+                try:
+                    with self.assertRaisesRegex(RuntimeError, "backend down"):
+                        await (await scheduler.submit_driver_text("first"))
+                    self.assertEqual(completed, [])
+                    second = await (await scheduler.submit_driver_text("second"))
+                    assert second is not None
+                    self.assertEqual(second.text_out, "Copy 'second'.")
+                    self.assertEqual(completed, [second])
+                finally:
+                    await scheduler.stop()
+                    await backend.stop()
+
+
 if __name__ == "__main__":
     unittest.main()
