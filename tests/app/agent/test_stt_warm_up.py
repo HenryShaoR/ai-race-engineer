@@ -54,7 +54,7 @@ def test_a_failed_warm_up_is_logged_and_the_engineer_still_starts(caplog: pytest
     backend = _backend(stt)
     with caplog.at_level(logging.ERROR):
         asyncio.run(backend.start([], "prompt"))
-    assert backend._started
+    assert backend.is_started
     assert "Speech-to-text is not ready" in caplog.text
 
 

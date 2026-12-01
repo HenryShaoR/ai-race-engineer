@@ -8,7 +8,6 @@ import sys
 import tempfile
 import unittest
 import wave
-from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -16,13 +15,10 @@ import numpy as np
 from racing.app.agent import EventAction, EventPolicy, RaceEngineerAgent
 from racing.app.agent.audio import (
     AudioFormat,
-    AudioInputStream,
     AudioIO,
     CalloutLibrary,
-    KeyboardBackend,
     MemoryAudioOutputStream,
     PushToTalk,
-    key_name_to_vk,
 )
 from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES
 from racing.app.agent.voice import (
@@ -30,9 +26,9 @@ from racing.app.agent.voice import (
     GeminiLiveBackend,
     ScriptedTurn,
     Turn,
-    WebSocketTransport,
     synthesize_tone_pcm,
 )
+from racing.app.agent.voice.events import format_proactive_event_prompt
 from racing.app.agent.voice.realtime.transport import redact_ws_url
 from racing.app.harness import LocalHarness
 from racing.app.harness.records import EventRecord
@@ -46,88 +42,7 @@ from racing.sampler.buffers.replay import RecordingWriter
 from racing.sampler.games.f1.auto import F1_25_SPEC
 from tests.support.f1_packets import F1_25_PACKETS
 from tests.support.fakes import FakeClock
-
-
-class _FakeAudioInputStream(AudioInputStream):
-    def __init__(self, fmt: AudioFormat = AudioFormat()) -> None:
-        self.fmt = fmt
-        self.started = False
-        self.stopped = False
-        self._chunks: deque[bytes] = deque()
-
-    def push_chunk(self, pcm: bytes) -> None:
-        self._chunks.append(pcm)
-
-    def start(self) -> None:
-        self.started = True
-
-    def read_available(self) -> bytes:
-        if not self._chunks:
-            return b""
-        data = b"".join(self._chunks)
-        self._chunks.clear()
-        return data
-
-    def stop(self) -> None:
-        self.stopped = True
-
-
-class _FakeKeyboardBackend(KeyboardBackend):
-    def __init__(self) -> None:
-        self.held_vks: set[int] = set()
-
-    def press(self, key_name: str) -> None:
-        self.held_vks.add(key_name_to_vk(key_name))
-
-    def release(self, key_name: str) -> None:
-        self.held_vks.discard(key_name_to_vk(key_name))
-
-    def is_key_down(self, vk: int) -> bool:
-        return int(vk) in self.held_vks
-
-    def pressed_vks(self) -> set[int]:
-        return set(self.held_vks)
-
-
-class _FakeWebSocketTransport(WebSocketTransport):
-    def __init__(self, on_send=None) -> None:
-        self._connected = False
-        self.closed = False
-        self.url: str = ""
-        self.headers: dict[str, str] = {}
-        self.sent: list[dict[str, object]] = []
-        self._incoming: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
-        self._on_send = on_send
-
-    @property
-    def connected(self) -> bool:
-        return self._connected and not self.closed
-
-    async def connect(self, url: str, headers=None) -> None:
-        self.url = url
-        self.headers = dict(headers or {})
-        self._connected = True
-        self.closed = False
-
-    def push_incoming(self, msg: dict[str, object] | None) -> None:
-        self._incoming.put_nowait(msg)
-
-    async def send_json(self, payload) -> None:
-        item = dict(payload)
-        self.sent.append(item)
-        if self._on_send is not None:
-            res = self._on_send(item, self)
-            if asyncio.iscoroutine(res):
-                await res
-
-    async def receive_json(self) -> dict[str, object] | None:
-        return await self._incoming.get()
-
-    async def close(self) -> None:
-        if not self.closed:
-            self.closed = True
-            self._connected = False
-            self._incoming.put_nowait(None)
+from tests.support.voice import FakeAudioInputStream, FakeKeyboardBackend, FakeWebSocketTransport
 
 
 class _SlowProactiveBackend(FakeVoiceBackend):
@@ -935,7 +850,7 @@ class AgentV4EndToEndTests(unittest.IsolatedAsyncioTestCase):
                 payload={"from": "dry", "to": "light_rain"},
             )
 
-            in_stream = _FakeAudioInputStream()
+            in_stream = FakeAudioInputStream()
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(input_stream=in_stream, output_stream=out_stream)
 
@@ -994,8 +909,8 @@ class AgentV4EndToEndTests(unittest.IsolatedAsyncioTestCase):
                 payload={"penalty": "track_limits_warning"},
             )
 
-            kb = _FakeKeyboardBackend()
-            in_stream = _FakeAudioInputStream()
+            kb = FakeKeyboardBackend()
+            in_stream = FakeAudioInputStream()
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(input_stream=in_stream, output_stream=out_stream)
             ptt = PushToTalk(
@@ -1080,19 +995,19 @@ class AgentV4EndToEndTests(unittest.IsolatedAsyncioTestCase):
                 payload={"rewound_to_lap": 14},
             )
 
-            transports: list[_FakeWebSocketTransport] = []
+            transports: list[FakeWebSocketTransport] = []
 
-            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+            def _on_send(msg: dict[str, object], ws: FakeWebSocketTransport) -> None:
                 if "setup" in msg:
                     ws.push_incoming({"setupComplete": {}})
 
-            def _make_transport() -> _FakeWebSocketTransport:
-                ws = _FakeWebSocketTransport(on_send=_on_send)
+            def _make_transport() -> FakeWebSocketTransport:
+                ws = FakeWebSocketTransport(on_send=_on_send)
                 transports.append(ws)
                 return ws
 
             out_stream = MemoryAudioOutputStream()
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             with LocalHarness.from_db(db_path, clock=clock) as harness:
                 backend = GeminiLiveBackend(
@@ -1197,12 +1112,12 @@ class LoggingTests(unittest.IsolatedAsyncioTestCase):
                 payload={"rewound_to_lap": 14},
             )
 
-            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+            def _on_send(msg: dict[str, object], ws: FakeWebSocketTransport) -> None:
                 if "setup" in msg:
                     ws.push_incoming({"setupComplete": {}})
 
             out_stream = MemoryAudioOutputStream()
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             with LocalHarness.from_db(db_path, clock=clock, initial_cursor=0) as harness:
                 backend = GeminiLiveBackend(
@@ -1214,7 +1129,7 @@ class LoggingTests(unittest.IsolatedAsyncioTestCase):
                     audio_io,
                     api_key=secret_key,
                     ptt_enabled=True,
-                    transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                    transport_factory=lambda: FakeWebSocketTransport(on_send=_on_send),
                     clock=clock,
                 )
                 agent = RaceEngineerAgent(
@@ -1248,15 +1163,16 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
 
             # 1. Pre-session radio check persists cleanly with nullable session_id
             with LocalHarness.from_db(db_path, clock=clock) as harness_empty:
+                audio_io_empty = AudioIO(input_stream=FakeAudioInputStream(), output_stream=MemoryAudioOutputStream())
                 backend_empty = FakeVoiceBackend(
                     harness_empty,
-                    AudioIO(input_stream=_FakeAudioInputStream(), output_stream=MemoryAudioOutputStream()),
+                    audio_io_empty,
                     scripted_turns=[ScriptedTurn(transcript="radio check", reply="Loud and clear.")],
                 )
                 async with RaceEngineerAgent(
                     harness=harness_empty,
                     backend=backend_empty,
-                    audio_io=backend_empty._audio_io,
+                    audio_io=audio_io_empty,
                     clock=clock,
                 ) as pre_agent:
                     await pre_agent.on_driver_clip(synthesize_tone_pcm(60))
@@ -1273,7 +1189,7 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
             sid = _seed_v4_race_db(db_path, now_s=clock.now)
             with LocalHarness.from_db(db_path, clock=clock) as harness:
                 out_stream = MemoryAudioOutputStream()
-                audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+                audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
                 backend = FakeVoiceBackend(
                     harness,
                     audio_io,
@@ -1343,19 +1259,19 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "conv_resync.db"
             _seed_v4_race_db(db_path, now_s=clock.now)
 
-            transports: list[_FakeWebSocketTransport] = []
+            transports: list[FakeWebSocketTransport] = []
 
-            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+            def _on_send(msg: dict[str, object], ws: FakeWebSocketTransport) -> None:
                 if "setup" in msg:
                     ws.push_incoming({"setupComplete": {}})
 
-            def _make_transport() -> _FakeWebSocketTransport:
-                ws = _FakeWebSocketTransport(on_send=_on_send)
+            def _make_transport() -> FakeWebSocketTransport:
+                ws = FakeWebSocketTransport(on_send=_on_send)
                 transports.append(ws)
                 return ws
 
             out_stream = MemoryAudioOutputStream()
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             with LocalHarness.from_db(db_path, clock=clock) as harness:
                 backend = GeminiLiveBackend(
@@ -1396,7 +1312,7 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
 
             client_msgs: list[tuple[bool, str]] = []
 
-            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+            def _on_send(msg: dict[str, object], ws: FakeWebSocketTransport) -> None:
                 if "setup" in msg:
                     ws.push_incoming({"setupComplete": {}})
                 elif "clientContent" in msg:
@@ -1425,7 +1341,7 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                         )
 
             out_stream = MemoryAudioOutputStream()
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             with LocalHarness.from_db(db_path, clock=clock) as harness:
                 backend = GeminiLiveBackend(
@@ -1437,7 +1353,7 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                     audio_io,
                     api_key="AIza-test",
                     ptt_enabled=True,
-                    transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                    transport_factory=lambda: FakeWebSocketTransport(on_send=_on_send),
                     clock=clock,
                 )
                 agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
@@ -1528,7 +1444,7 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
 
             prompts_sent: list[str] = []
 
-            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+            def _on_send(msg: dict[str, object], ws: FakeWebSocketTransport) -> None:
                 if "setup" in msg:
                     ws.push_incoming({"setupComplete": {}})
                 elif "clientContent" in msg:
@@ -1555,7 +1471,7 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                         )
 
             out_stream = MemoryAudioOutputStream()
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             with LocalHarness.from_db(db_path, clock=clock) as harness:
                 backend = GeminiLiveBackend(
@@ -1567,7 +1483,7 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                     audio_io,
                     api_key="AIza-test",
                     ptt_enabled=True,
-                    transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                    transport_factory=lambda: FakeWebSocketTransport(on_send=_on_send),
                     clock=clock,
                 )
                 agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
@@ -1610,12 +1526,12 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "repress_ptt.db"
             _seed_v4_race_db(db_path, now_s=clock.now)
 
-            transports: list[_FakeWebSocketTransport] = []
+            transports: list[FakeWebSocketTransport] = []
             turn1_activity_ended = asyncio.Event()
             pcm_turn1 = synthesize_tone_pcm(40, sample_rate_hz=24000, freq_hz=440.0)
             pcm_turn2 = synthesize_tone_pcm(60, sample_rate_hz=24000, freq_hz=880.0)
 
-            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+            def _on_send(msg: dict[str, object], ws: FakeWebSocketTransport) -> None:
                 if "setup" in msg:
                     ws.push_incoming({"setupComplete": {}})
                 elif "realtimeInput" in msg:
@@ -1644,13 +1560,13 @@ class ConversationPersistenceTests(unittest.IsolatedAsyncioTestCase):
                                 }
                             )
 
-            def _make_transport() -> _FakeWebSocketTransport:
-                ws = _FakeWebSocketTransport(on_send=_on_send)
+            def _make_transport() -> FakeWebSocketTransport:
+                ws = FakeWebSocketTransport(on_send=_on_send)
                 transports.append(ws)
                 return ws
 
             out_stream = MemoryAudioOutputStream(AudioFormat(sample_rate_hz=24000, channels=1))
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
             clip_pcm = synthesize_tone_pcm(80, sample_rate_hz=16000)
 
             with LocalHarness.from_db(db_path, clock=clock) as harness:
@@ -1764,9 +1680,9 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
             with LocalHarness.from_db(db_path, clock=clock) as h26:
                 self.assertEqual(h26.active_game_id(), "f1_26")
                 out_stream = MemoryAudioOutputStream()
-                audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+                audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
-                def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                def _on_send(msg: dict[str, object], ws: FakeWebSocketTransport) -> None:
                     if "setup" in msg:
                         ws.push_incoming({"setupComplete": {}})
 
@@ -1779,7 +1695,7 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                     audio_io,
                     api_key="AIza-test",
                     ptt_enabled=True,
-                    transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                    transport_factory=lambda: FakeWebSocketTransport(on_send=_on_send),
                     clock=clock,
                 )
                 agent = RaceEngineerAgent(harness=h26, backend=backend, audio_io=audio_io, clock=clock)
@@ -1787,26 +1703,28 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("Straight Mode", agent.system_prompt)
                     self.assertIn("Boost mode", agent.system_prompt)
 
-                    pmen_prompt = backend._format_proactive_event_prompt(
+                    pmen_prompt = format_proactive_event_prompt(
                         _event(
                             "drs_state_changed",
                             lap=4,
                             created_at=clock.now,
                             valid_until=clock.now + 15.0,
                             payload={"enabled": False, "native_code": "partial_straight_mode_started", "reason": 2},
-                        )
+                        ),
+                        h26,
                     )
                     self.assertIn("Partial Straight Mode enabled", pmen_prompt)
                     self.assertIn("Straight Mode terminology", pmen_prompt)
 
-                    oven_prompt = backend._format_proactive_event_prompt(
+                    oven_prompt = format_proactive_event_prompt(
                         _event(
                             "drs_state_changed",
                             lap=4,
                             created_at=clock.now,
                             valid_until=clock.now + 15.0,
                             payload={"enabled": True, "native_code": "overtake_mode_enabled"},
-                        )
+                        ),
+                        h26,
                     )
                     self.assertIn("Overtake Mode enabled", oven_prompt)
 
@@ -1856,9 +1774,9 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(h.active_game_id(), "f1_26")
 
                     out_stream = MemoryAudioOutputStream()
-                    audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+                    audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
-                    def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+                    def _on_send(msg: dict[str, object], ws: FakeWebSocketTransport) -> None:
                         if "setup" in msg:
                             ws.push_incoming({"setupComplete": {}})
 
@@ -1871,7 +1789,7 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                         audio_io,
                         api_key="AIza-test",
                         ptt_enabled=True,
-                        transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                        transport_factory=lambda: FakeWebSocketTransport(on_send=_on_send),
                         clock=clock,
                     )
                     agent = RaceEngineerAgent(harness=h, backend=backend, audio_io=audio_io, clock=clock)
@@ -2029,33 +1947,15 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                         )
 
                 with LocalHarness.from_db(conn, clock=clock) as h:
-                    out_stream = MemoryAudioOutputStream()
-                    audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
-
-                    def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
-                        if "setup" in msg:
-                            ws.push_incoming({"setupComplete": {}})
-
-                    backend = GeminiLiveBackend(
-                        RealtimeConfig(
-                            model="gemini-3.8-live",
-                            voice="Orus",
-                        ),
-                        h,
-                        audio_io,
-                        api_key="AIza-test",
-                        ptt_enabled=True,
-                        transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
-                        clock=clock,
-                    )
-                    entry_prompt = backend._format_proactive_event_prompt(
+                    entry_prompt = format_proactive_event_prompt(
                         _event(
                             "pit_entry",
                             lap=10,
                             created_at=clock.now,
                             valid_until=clock.now + 25.0,
                             payload={"lap": 10, "position": 5, "laps_remaining": 10},
-                        )
+                        ),
+                        h,
                     )
                     self.assertIn("[PROACTIVE RADIO CALL", entry_prompt)
                     self.assertIn("entered the pit lane", entry_prompt)
@@ -2063,7 +1963,7 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn('"Hamilton"', entry_prompt)
                     self.assertIn('"pit_stops":1', entry_prompt)
 
-                    exit_prompt = backend._format_proactive_event_prompt(
+                    exit_prompt = format_proactive_event_prompt(
                         _event(
                             "pit_exit",
                             lap=11,
@@ -2078,7 +1978,8 @@ class GamePromptTests(unittest.IsolatedAsyncioTestCase):
                                 "tyre_changed": True,
                                 "tyres": {"compound": "hard", "age_laps": 0},
                             },
-                        )
+                        ),
+                        h,
                     )
                     self.assertIn("[PROACTIVE RADIO CALL", exit_prompt)
                     self.assertIn("exited the pit lane", exit_prompt)
@@ -2180,7 +2081,7 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
             _seed_v4_race_db(db_path, now_s=clock.now)
             pcm_out = synthesize_tone_pcm(60, sample_rate_hz=24000, freq_hz=520.0)
 
-            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+            def _on_send(msg: dict[str, object], ws: FakeWebSocketTransport) -> None:
                 if "setup" in msg:
                     ws.push_incoming({"setupComplete": {}})
                 elif "realtimeInput" in msg:
@@ -2229,7 +2130,7 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
                     )
 
             out_stream = MemoryAudioOutputStream(AudioFormat(sample_rate_hz=16000, channels=1))
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             with LocalHarness.from_db(db_path, clock=clock) as harness:
                 backend = GeminiLiveBackend(
@@ -2241,7 +2142,7 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
                     audio_io,
                     api_key="AIza-test",
                     ptt_enabled=True,
-                    transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                    transport_factory=lambda: FakeWebSocketTransport(on_send=_on_send),
                     clock=clock,
                 )
                 agent = RaceEngineerAgent(harness=harness, backend=backend, audio_io=audio_io, clock=clock)
@@ -2258,7 +2159,7 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "gemini_followup_timeout.db"
             _seed_v4_race_db(db_path, now_s=clock.now)
 
-            def _on_send(msg: dict[str, object], ws: _FakeWebSocketTransport) -> None:
+            def _on_send(msg: dict[str, object], ws: FakeWebSocketTransport) -> None:
                 if "setup" in msg:
                     ws.push_incoming({"setupComplete": {}})
                 elif "realtimeInput" in msg:
@@ -2281,7 +2182,7 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
                     ws.push_incoming({"serverContent": {"turnComplete": True}})
 
             out_stream = MemoryAudioOutputStream(AudioFormat(sample_rate_hz=16000, channels=1))
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             with LocalHarness.from_db(db_path, clock=clock) as harness:
                 backend = GeminiLiveBackend(
@@ -2293,7 +2194,7 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
                     audio_io,
                     api_key="AIza-test",
                     ptt_enabled=True,
-                    transport_factory=lambda: _FakeWebSocketTransport(on_send=_on_send),
+                    transport_factory=lambda: FakeWebSocketTransport(on_send=_on_send),
                     clock=clock,
                 )
                 backend.turns.tool_followup_timeout_s = 0.05
@@ -2312,7 +2213,7 @@ class GeminiToolFollowupTests(unittest.IsolatedAsyncioTestCase):
             harness = LocalHarness.from_db(db_path, clock=clock)
             try:
                 audio_io = AudioIO(
-                    input_stream=_FakeAudioInputStream(),
+                    input_stream=FakeAudioInputStream(),
                     output_stream=MemoryAudioOutputStream(),
                 )
                 backend = _SlowProactiveBackend(harness, audio_io)

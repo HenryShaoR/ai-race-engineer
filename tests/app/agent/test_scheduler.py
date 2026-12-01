@@ -6,7 +6,6 @@ import asyncio
 import tempfile
 import unittest
 import wave
-from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -20,13 +19,10 @@ from racing.app.agent.audio import (
     STANDARD_CALLOUT_FILES,
     AudioFormat,
     AudioFrame,
-    AudioInputStream,
     AudioIO,
     CalloutLibrary,
-    KeyboardBackend,
     MemoryAudioOutputStream,
     PushToTalk,
-    key_name_to_vk,
     load_wav_frame,
     save_wav,
     synthesize_alert_tone,
@@ -41,47 +37,7 @@ from racing.app.harness import LocalHarness
 from racing.app.harness.records import EventRecord
 from racing.common.config import PushToTalkConfig, load_config
 from tests.support.fakes import FakeClock
-
-
-class _FakeAudioInputStream(AudioInputStream):
-    def __init__(self, fmt: AudioFormat = AudioFormat()) -> None:
-        self.fmt = fmt
-        self.started = False
-        self.stopped = False
-        self._chunks: deque[bytes] = deque()
-
-    def push_chunk(self, pcm: bytes) -> None:
-        self._chunks.append(pcm)
-
-    def start(self) -> None:
-        self.started = True
-
-    def read_available(self) -> bytes:
-        if not self._chunks:
-            return b""
-        data = b"".join(self._chunks)
-        self._chunks.clear()
-        return data
-
-    def stop(self) -> None:
-        self.stopped = True
-
-
-class _FakeKeyboardBackend(KeyboardBackend):
-    def __init__(self) -> None:
-        self.held_vks: set[int] = set()
-
-    def press(self, key_name: str) -> None:
-        self.held_vks.add(key_name_to_vk(key_name))
-
-    def release(self, key_name: str) -> None:
-        self.held_vks.discard(key_name_to_vk(key_name))
-
-    def is_key_down(self, vk: int) -> bool:
-        return int(vk) in self.held_vks
-
-    def pressed_vks(self) -> set[int]:
-        return set(self.held_vks)
+from tests.support.voice import FakeAudioInputStream, FakeKeyboardBackend
 
 
 class _RecordingBackend(FakeVoiceBackend):
@@ -212,7 +168,7 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
     async def test_priority_ordering_and_fixed_callout_preempts_proactive_llm(self) -> None:
         clock = FakeClock(100.0)
         with tempfile.TemporaryDirectory() as tmp:
-            in_stream = _FakeAudioInputStream()
+            in_stream = FakeAudioInputStream()
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(input_stream=in_stream, output_stream=out_stream)
 
@@ -285,7 +241,7 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
         clock = FakeClock(100.0)
         with tempfile.TemporaryDirectory() as tmp:
             audio_io = AudioIO(
-                input_stream=_FakeAudioInputStream(),
+                input_stream=FakeAudioInputStream(),
                 output_stream=MemoryAudioOutputStream(),
             )
             with LocalHarness.from_db(Path(tmp) / "p2.db", clock=clock) as harness:
@@ -354,7 +310,7 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(
-                input_stream=_FakeAudioInputStream(),
+                input_stream=FakeAudioInputStream(),
                 output_stream=out_stream,
             )
             with LocalHarness.from_db(Path(tmp) / "p3.db", clock=clock) as harness:
@@ -430,8 +386,8 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
     async def test_agent_run_ptt_tap_and_callout_integration(self) -> None:
         clock = FakeClock(100.0)
         with tempfile.TemporaryDirectory() as tmp:
-            kb = _FakeKeyboardBackend()
-            in_stream = _FakeAudioInputStream()
+            kb = FakeKeyboardBackend()
+            in_stream = FakeAudioInputStream()
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(input_stream=in_stream, output_stream=out_stream)
             ptt = PushToTalk(
@@ -490,7 +446,7 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out_stream = MemoryAudioOutputStream()
             audio_io = AudioIO(
-                input_stream=_FakeAudioInputStream(),
+                input_stream=FakeAudioInputStream(),
                 output_stream=out_stream,
             )
             with LocalHarness.from_db(Path(tmp) / "p5.db", clock=clock) as harness:
@@ -541,7 +497,7 @@ class TurnSchedulerTests(unittest.IsolatedAsyncioTestCase):
 
         clock = FakeClock(100.0)
         with tempfile.TemporaryDirectory() as tmp:
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=MemoryAudioOutputStream())
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=MemoryAudioOutputStream())
             with LocalHarness.from_db(Path(tmp) / "p5.db", clock=clock) as harness:
                 backend = _FailsOnce(harness, audio_io)
                 completed: list = []

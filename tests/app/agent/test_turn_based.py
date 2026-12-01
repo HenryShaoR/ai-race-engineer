@@ -15,7 +15,6 @@ from unittest import mock
 from racing.app.agent import EventAction, RaceEngineerAgent
 from racing.app.agent.audio import (
     AudioFormat,
-    AudioInputStream,
     AudioIO,
     MemoryAudioOutputStream,
 )
@@ -63,20 +62,7 @@ from racing.common.config import TurnBasedConfig, load_config
 from racing.common.db import apply_migrations, connect_db
 from tests.support.fakes import FakeClock
 from tests.support.paths import REPO_ROOT
-
-
-class _FakeAudioInputStream(AudioInputStream):
-    def __init__(self, sample_rate_hz: int = 16000) -> None:
-        self.fmt = AudioFormat(sample_rate_hz=sample_rate_hz, channels=1)
-
-    def start(self) -> None:
-        pass
-
-    def read_available(self) -> bytes:
-        return b""
-
-    def stop(self) -> None:
-        pass
+from tests.support.voice import FakeAudioInputStream
 
 
 def _seed_v5_race_db(db_path: Path, *, now_s: float = 100.0) -> int:
@@ -211,7 +197,7 @@ class VoicePipelineTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "val.db"
             _seed_v5_race_db(db_path)
             audio_io = AudioIO(
-                input_stream=_FakeAudioInputStream(),
+                input_stream=FakeAudioInputStream(),
                 output_stream=MemoryAudioOutputStream(),
             )
             with LocalHarness.from_db(db_path) as harness:
@@ -237,7 +223,7 @@ class VoicePipelineTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "lvl1.db"
             _seed_v5_race_db(db_path)
             out_stream = MemoryAudioOutputStream()
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             tts_saw_first_before_second = asyncio.Event()
             second_delta_can_send = asyncio.Event()
@@ -312,7 +298,7 @@ class VoicePipelineTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "empty_stt.db"
             _seed_v5_race_db(db_path)
             audio_io = AudioIO(
-                input_stream=_FakeAudioInputStream(),
+                input_stream=FakeAudioInputStream(),
                 output_stream=MemoryAudioOutputStream(),
             )
             with LocalHarness.from_db(db_path) as harness:
@@ -340,7 +326,7 @@ class VoicePipelineTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "lvl2_3.db"
             _seed_v5_race_db(db_path)
             out2 = MemoryAudioOutputStream()
-            audio2 = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out2)
+            audio2 = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out2)
 
             with LocalHarness.from_db(db_path) as harness:
                 # Level 2: accepts_audio=True, emits_audio=False, stt=None, history_stt populates transcript
@@ -373,7 +359,7 @@ class VoicePipelineTests(unittest.IsolatedAsyncioTestCase):
 
                 # Level 3: accepts_audio=True, emits_audio=True, stt=None, tts=None
                 out3 = MemoryAudioOutputStream()
-                audio3 = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out3)
+                audio3 = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out3)
                 direct_pcm = synthesize_tone_pcm(80, sample_rate_hz=16000)
                 llm3 = FakeLLMClient(
                     responses=[
@@ -408,7 +394,7 @@ class VoicePipelineTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "cancel.db"
             _seed_v5_race_db(db_path)
             out_stream = MemoryAudioOutputStream()
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             class _SlowLLM(LLMClient):
                 accepts_audio = False
@@ -459,7 +445,7 @@ class TurnBasedBackendTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "tb_compaction.db"
             _seed_v5_race_db(db_path, now_s=clock.now)
             audio_io = AudioIO(
-                input_stream=_FakeAudioInputStream(),
+                input_stream=FakeAudioInputStream(),
                 output_stream=MemoryAudioOutputStream(),
             )
             with LocalHarness.from_db(db_path, clock=clock) as harness:
@@ -565,7 +551,7 @@ class TurnBasedBackendTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "tb_agent.db"
             _seed_v5_race_db(db_path, now_s=clock.now)
             out_stream = MemoryAudioOutputStream()
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             with LocalHarness.from_db(db_path, clock=clock, initial_cursor=0) as harness:
                 llm = FakeLLMClient(
@@ -816,7 +802,7 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
             _seed_v5_race_db(db_path)
             with LocalHarness.from_db(db_path) as harness:
                 audio_io = AudioIO(
-                    input_stream=_FakeAudioInputStream(),
+                    input_stream=FakeAudioInputStream(),
                     output_stream=MemoryAudioOutputStream(),
                 )
                 pipeline = VoicePipeline(
@@ -1081,7 +1067,7 @@ class TurnBasedConfigAndFactoryTests(unittest.TestCase):
 
             audio_io = AudioIO(
                 cfg.voice.audio,
-                input_stream=_FakeAudioInputStream(),
+                input_stream=FakeAudioInputStream(),
                 output_stream=MemoryAudioOutputStream(),
             )
             with LocalHarness.from_db(tmp_path / "empty.db") as harness:
@@ -1124,7 +1110,7 @@ class Level2AudioInTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "gemini_l2.db"
             _seed_v5_race_db(db_path, now_s=clock.now)
             out_stream = MemoryAudioOutputStream()
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             llm_sess = _FakeHttpSession(
                 [
@@ -1210,7 +1196,7 @@ class Level2AudioInTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "openai_l2.db"
             _seed_v5_race_db(db_path, now_s=clock.now)
             out_stream = MemoryAudioOutputStream()
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             llm_sess = _FakeHttpSession(
                 [
@@ -1295,7 +1281,7 @@ class Level2AudioInTests(unittest.IsolatedAsyncioTestCase):
 
             audio_io = AudioIO(
                 cfg.voice.audio,
-                input_stream=_FakeAudioInputStream(),
+                input_stream=FakeAudioInputStream(),
                 output_stream=MemoryAudioOutputStream(),
             )
             with LocalHarness.from_db(tmp_path / "empty.db") as harness:
@@ -1329,7 +1315,7 @@ class Level2AudioInTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "l2_robust.db"
             _seed_v5_race_db(db_path, now_s=clock.now)
             out_stream = MemoryAudioOutputStream()
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             class _SlowHangSTT(STT):
                 async def transcribe(self, audio: bytes, *, sample_rate_hz: int = 16000) -> str:
@@ -1395,7 +1381,7 @@ class Level3AudioOutTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "openai_l3.db"
             _seed_v5_race_db(db_path, now_s=clock.now)
             out_stream = MemoryAudioOutputStream(AudioFormat(sample_rate_hz=24000, channels=1))
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             pcm_r1_24k = synthesize_tone_pcm(60, sample_rate_hz=24000, freq_hz=440.0)
             # Split across odd byte boundary to verify PCM16 carryover alignment
@@ -1480,7 +1466,7 @@ class Level3AudioOutTests(unittest.IsolatedAsyncioTestCase):
             db_path = Path(tmp) / "l3_events_cancel.db"
             _seed_v5_race_db(db_path, now_s=clock.now)
             out_stream = MemoryAudioOutputStream(AudioFormat(sample_rate_hz=24000, channels=1))
-            audio_io = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_stream)
+            audio_io = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_stream)
 
             pcm_ev = synthesize_tone_pcm(40, sample_rate_hz=24000, freq_hz=520.0)
             b64_ev = base64.b64encode(pcm_ev).decode("ascii")
@@ -1547,7 +1533,7 @@ class Level3AudioOutTests(unittest.IsolatedAsyncioTestCase):
                     yield TextDelta("never.")
 
             out_cancel = MemoryAudioOutputStream(AudioFormat(sample_rate_hz=24000, channels=1))
-            audio_cancel = AudioIO(input_stream=_FakeAudioInputStream(), output_stream=out_cancel)
+            audio_cancel = AudioIO(input_stream=FakeAudioInputStream(), output_stream=out_cancel)
             with LocalHarness.from_db(db_path, clock=clock) as harness:
                 p_cancel = VoicePipeline(
                     stt=None,
@@ -1604,7 +1590,7 @@ class Level3AudioOutTests(unittest.IsolatedAsyncioTestCase):
 
             audio_io = AudioIO(
                 cfg.voice.audio,
-                input_stream=_FakeAudioInputStream(),
+                input_stream=FakeAudioInputStream(),
                 output_stream=MemoryAudioOutputStream(),
             )
             with LocalHarness.from_db(tmp_path / "empty.db") as harness:
