@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -143,6 +144,62 @@ class Leaderboard:
         )
 
 
+_GAP_UNITS = {"gap": "s", "pace_delta": "s"}
+
+
+@dataclass(frozen=True)
+class GapReading:
+    """The gap from the player to one car, or that there is no car there (the player leads or is last)."""
+
+    session_id: int
+    player: DriverStanding
+    target: DriverStanding | None  # None: no car in that direction
+    direction: str
+    gap_s: float | None
+    gap_provenance: Provenance
+    telemetry: dict[str, Any]
+
+    @property
+    def target_view(self) -> dict[str, Any] | None:
+        """The target car as the tools show it, or None when there is no car there."""
+        return {**_car_view(self.target), "in_pits": self.target.in_pits} if self.target is not None else None
+
+    def to_tool_result(self) -> ToolResult:
+        data = self._no_car_data() if self.target is None else self._car_data(self.target)
+        return ToolResult.ok(
+            {"session_id": self.session_id, **data, "units": dict(_GAP_UNITS), "telemetry": self.telemetry},
+            data_age=self.telemetry["data_age_s"],
+        )
+
+    def _car_data(self, target: DriverStanding) -> dict[str, Any]:
+        pace_delta_s, pace_trend = _pace(self.player, target)
+        return {
+            "direction": self.direction,
+            "player": _car_view(self.player),
+            "target": self.target_view,
+            "gap_s": self.gap_s,
+            "gap_provenance": self.gap_provenance.value,
+            "laps_delta": target.current_lap - self.player.current_lap,
+            "pace_delta_last_lap_s": pace_delta_s,
+            "pace_trend": pace_trend,
+        }
+
+    def _no_car_data(self) -> dict[str, Any]:
+        leading = self.direction == "ahead"
+        return {
+            "player_position": self.player.position,
+            "is_leader" if leading else "is_last": True,
+            "direction": self.direction,
+            "gap_s": self.gap_s,
+            "gap_provenance": self.gap_provenance.value,
+            "message": (
+                "Player is currently leading the race (P1); no car ahead."
+                if leading
+                else "No car behind player in current standings."
+            ),
+        }
+
+
 @dataclass(frozen=True)
 class _StandingsView:
     """The standings ordered by position, the player's entry and what gap derivation needs."""
@@ -246,57 +303,37 @@ class GapService(TelemetryService):
         board = self.leaderboard(top_n=top_n, around_player=around_player)
         return board if isinstance(board, ToolResult) else board.to_tool_result()
 
-    def get_gap_to(
-        self,
-        *,
-        target: str = "ahead",
-        car_index: int | None = None,
-    ) -> ToolResult:
-        """Return gap and recent lap-pace comparison to a specific car or relative slot."""
+    def gap_to(self, *, target: str = "ahead", car_index: int | None = None) -> GapReading | ToolResult:
+        """The gap to a specific car or relative slot, or why it cannot be measured."""
         view = self._standings()
         if isinstance(view, ToolResult):
             return view
-        health, player = view.health, view.player
+        player = view.player
         if player is None:
             return ToolResult.unavailable(
-                "Player car could not be identified in standings",
-                data_age=health["data_age_s"],
+                "Player car could not be identified in standings", data_age=view.health["data_age_s"]
             )
         found = _find_target(view.entries, player, target, car_index)
-        if isinstance(found, str):
-            return _no_car_result(found, view.session_id, player, health)
         if found is None:
             return ToolResult.unavailable(
-                f"Could not find target car matching '{target}'",
-                data_age=health["data_age_s"],
+                f"Could not find target car matching '{target}'", data_age=view.health["data_age_s"]
             )
-
+        reading = functools.partial(GapReading, view.session_id, player, telemetry=view.health)
+        if found == "leader":
+            return reading(None, "ahead", 0.0, Provenance.NATIVE)
+        if found == "last":
+            return reading(None, "behind", None, Provenance.UNAVAILABLE)
+        assert isinstance(found, DriverStanding)
         if found.car_index == player.car_index:
-            direction, gap_s, gap_prov = "self", 0.0, Provenance.NATIVE
-        elif found.position < player.position:
-            direction = "ahead"
-            gap_s, gap_prov = view.gap_between(found, player)
-        else:
-            direction = "behind"
-            gap_s, gap_prov = view.gap_between(player, found)
-        pace_delta_s, pace_trend = _pace(player, found)
+            return reading(found, "self", 0.0, Provenance.NATIVE)
+        if found.position < player.position:
+            return reading(found, "ahead", *view.gap_between(found, player))
+        return reading(found, "behind", *view.gap_between(player, found))
 
-        return ToolResult.ok(
-            {
-                "session_id": view.session_id,
-                "direction": direction,
-                "player": _car_view(player),
-                "target": {**_car_view(found), "in_pits": found.in_pits},
-                "gap_s": gap_s,
-                "gap_provenance": gap_prov.value,
-                "laps_delta": found.current_lap - player.current_lap,
-                "pace_delta_last_lap_s": pace_delta_s,
-                "pace_trend": pace_trend,
-                "units": {"gap": "s", "pace_delta": "s"},
-                "telemetry": health,
-            },
-            data_age=health["data_age_s"],
-        )
+    def get_gap_to(self, *, target: str = "ahead", car_index: int | None = None) -> ToolResult:
+        """Return gap and recent lap-pace comparison to a specific car or relative slot."""
+        reading = self.gap_to(target=target, car_index=car_index)
+        return reading if isinstance(reading, ToolResult) else reading.to_tool_result()
 
 
 _AHEAD = ("ahead", "car_ahead", "front")
@@ -330,30 +367,6 @@ def _find_target(
         wanted_pos = int(pos_match.group(1))
         return _first(entries, lambda e: e.position == wanted_pos)
     return _first(entries, lambda e: bool(e.driver_name) and target_norm in e.driver_name.lower())
-
-
-def _no_car_result(which: str, session_id: int, player: DriverStanding, health: dict[str, Any]) -> ToolResult:
-    if which == "leader":
-        data: dict[str, Any] = {
-            "is_leader": True,
-            "direction": "ahead",
-            "gap_s": 0.0,
-            "gap_provenance": Provenance.NATIVE.value,
-            "message": "Player is currently leading the race (P1); no car ahead.",
-        }
-    else:
-        data = {
-            "is_last": True,
-            "direction": "behind",
-            "gap_s": None,
-            "gap_provenance": Provenance.UNAVAILABLE.value,
-            "message": "No car behind player in current standings.",
-        }
-    return ToolResult.ok(
-        {"session_id": session_id, "player_position": player.position, **data,
-         "units": {"gap": "s", "pace_delta": "s"}, "telemetry": health},
-        data_age=health["data_age_s"],
-    )
 
 
 def _pace(player: DriverStanding, target: DriverStanding) -> tuple[float | None, str | None]:

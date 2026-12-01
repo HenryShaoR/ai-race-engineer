@@ -10,7 +10,7 @@ from racing.app.harness.repositories.base import RaceRepository
 from racing.app.harness.services.ers import ErsService
 from racing.app.harness.services.events import EventQueryService
 from racing.app.harness.services.fuel import FuelService, FuelStatus
-from racing.app.harness.services.gap import GapService
+from racing.app.harness.services.gap import GapReading, GapService
 from racing.app.harness.services.health import enrich_capabilities, telemetry_health
 from racing.app.harness.services.tyres import TyreService, TyreStatus
 from racing.common.canonical import DomainName, Provenance
@@ -158,24 +158,20 @@ class RaceSummaryService:
 
     def _gaps_section(self, own_car: Any) -> dict[str, Any]:
         position = own_car.position if own_car is not None else None
-        ahead_res = self._gaps.get_gap_to(target="ahead")
-        behind_res = self._gaps.get_gap_to(target="behind")
-        leader_res = self._gaps.get_gap_to(target="leader")
-        if not (ahead_res.available or behind_res.available or leader_res.available):
-            return {
-                "available": False,
-                "position": position,
-                "reason": ahead_res.reason or "Standings telemetry unavailable",
-            }
-        ahead, behind, leader = _data(ahead_res), _data(behind_res), _data(leader_res)
+        ahead = self._gaps.gap_to(target="ahead")
+        behind = self._gaps.gap_to(target="behind")
+        leader = self._gaps.gap_to(target="leader")
+        if all(isinstance(r, ToolResult) for r in (ahead, behind, leader)):
+            reason = ahead.reason if isinstance(ahead, ToolResult) else None
+            return {"available": False, "position": position, "reason": reason or "Standings telemetry unavailable"}
         return {
             "available": True,
             "position": position,
-            "gap_to_leader_s": leader.get("gap_s") if leader is not None else None,
-            "gap_ahead_s": ahead.get("gap_s") if ahead is not None else None,
-            "car_ahead": ahead.get("target") if ahead is not None else None,
-            "gap_behind_s": behind.get("gap_s") if behind is not None else None,
-            "car_behind": behind.get("target") if behind is not None else None,
+            "gap_to_leader_s": leader.gap_s if isinstance(leader, GapReading) else None,
+            "gap_ahead_s": ahead.gap_s if isinstance(ahead, GapReading) else None,
+            "car_ahead": ahead.target_view if isinstance(ahead, GapReading) else None,
+            "gap_behind_s": behind.gap_s if isinstance(behind, GapReading) else None,
+            "car_behind": behind.target_view if isinstance(behind, GapReading) else None,
         }
 
 
