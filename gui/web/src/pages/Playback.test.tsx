@@ -12,6 +12,9 @@ const frames = Array.from({ length: 21 }, (_, i) => ({
   t: 100 + i * 5, domains: { own_car: { speed_kph: 100 + i, current_lap: 1, lap_distance_m: i * 100 } },
 }));
 
+/** The speed stat, whose number and unit are separate elements. */
+const speed = (text: string) => screen.getByText((_, el) => el?.className === "stat-value" && el.textContent === text);
+
 const fetchMock = vi.fn();
 beforeEach(() => {
   fetchMock.mockReset();
@@ -37,10 +40,10 @@ function renderPlayback() {
 describe("Playback", () => {
   it("shows the session at the start, then wherever the progress bar is moved", async () => {
     renderPlayback();
-    await waitFor(() => expect(screen.getByText("100 km/h")).toBeTruthy());
+    await waitFor(() => expect(speed("100 km/h")).toBeTruthy());
     expect(screen.getByText("0:00 / 1:40")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Playback position"), { target: { value: "152" } });
-    await waitFor(() => expect(screen.getByText("110 km/h")).toBeTruthy()); // the frame at 150 s
+    await waitFor(() => expect(speed("110 km/h")).toBeTruthy()); // the frame at 150 s
     expect(screen.getByText("0:52 / 1:40")).toBeTruthy();
   });
 
@@ -48,12 +51,12 @@ describe("Playback", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       renderPlayback();
-      await waitFor(() => expect(screen.getByText("Play")).toBeTruthy());
+      await waitFor(() => expect(screen.getByRole("button", { name: "Play" })).toBeTruthy());
       fireEvent.change(screen.getByLabelText("Playback speed"), { target: { value: "16" } });
-      fireEvent.click(screen.getByText("Play"));
+      fireEvent.click(screen.getByRole("button", { name: "Play" }));
       await act(async () => { await vi.advanceTimersByTimeAsync(8000); }); // 8 s at 16x covers the 100 s session
-      await waitFor(() => expect(screen.getByText("Replay")).toBeTruthy());
-      expect(screen.getByText("120 km/h")).toBeTruthy(); // the last frame
+      await waitFor(() => expect(screen.getByRole("button", { name: "Replay" })).toBeTruthy());
+      expect(speed("120 km/h")).toBeTruthy(); // the last frame
     } finally {
       vi.useRealTimers();
     }

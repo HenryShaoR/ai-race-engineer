@@ -1,6 +1,6 @@
 import {
-  emptyDraft, getPath, isDirty, type LeafNode, movedKeysFix, orderGameSections, parseInput, setInFile, setValue,
-  shownValue, toRequest, unsetValue,
+  emptyDraft, getPath, isDirty, type LeafNode, movedKeysFix, nodeAt, orderGameSections, parseInput, revertPath,
+  type SectionNode, setInFile, setValue, shownValue, tabOf, toRequest, unsetValue,
 } from "./configForm";
 
 const port: LeafNode = { type: "int", nullable: false, default: 20777 };
@@ -21,6 +21,22 @@ describe("config draft", () => {
     draft = unsetValue(setValue(draft, "voice.audio.channels", 2), "voice.audio");
     expect(toRequest(draft)).toEqual({ set: { "voice.strategy": "realtime" }, unset: ["voice.audio"] });
     expect(isDirty(emptyDraft)).toBe(false);
+  });
+
+  it("reverts one pending change and leaves the rest", () => {
+    const draft = unsetValue(setValue(setValue(emptyDraft, "log_level", "DEBUG"), "voice.strategy", "realtime"), "gui.port");
+    expect(toRequest(revertPath(draft, "voice.strategy"))).toEqual({ set: { log_level: "DEBUG" }, unset: ["gui.port"] });
+    expect(toRequest(revertPath(draft, "gui.port"))).toEqual({ set: { log_level: "DEBUG", "voice.strategy": "realtime" }, unset: [] });
+  });
+
+  it("finds a key's schema node and its tab", () => {
+    const root: SectionNode = { type: "object", doc: "", fields: {
+      log_level: { type: "str", nullable: false }, gui: { type: "object", doc: "", fields: { port: port } },
+    } };
+    expect(nodeAt(root, "gui.port")).toBe(port);
+    expect(nodeAt(root, "gui.nope.deeper")).toBeUndefined();
+    expect(tabOf("gui.port")).toBe("gui");
+    expect(tabOf("log_level")).toBe("general");
   });
 
   it("setting a section replaces edits inside it, and shows through to its fields", () => {

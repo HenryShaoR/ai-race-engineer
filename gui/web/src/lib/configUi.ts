@@ -106,6 +106,7 @@ export const HINTS: Record<string, UiHint> = {
   "gui.port": { label: "Port", help: null },
   "gui.allow_remote": { label: "Allow other devices", help: "There is no login: only on a network you trust." },
   "gui.open_browser": { label: "Open the browser on start", help: null },
+  "gui.autostart": { label: "Start the sampler and engineer", help: "With racing-gui, on the live game." },
   "gui.recordings_dir": { label: "Recordings folder", help: "Where replays are picked from." },
   "gui.replay_db_path": { label: "Replay database", help: null, advanced: true },
 

@@ -87,10 +87,34 @@ def _add_static(app: web.Application, settings: GuiSettings) -> None:
     app.router.add_get("/{tail:.*}", spa)
 
 
+async def autostart(gui: GuiContext) -> None:
+    """Start the sampler on the live game, then the engineer, as their Start buttons would.
+
+    Skipped when config.yaml does not load (both would refuse to start); a process that fails to
+    start is logged and left for the Processes page, it does not stop the GUI."""
+    if gui.settings.config_error:
+        logger.warning("Not starting the sampler and engineer: config.yaml does not load")
+        return
+    gui.db.switch("live")
+    starts = (
+        ("sampler", gui.supervisor.sampler_argv(gui.db.path),
+         {"db_profile": "live", "mode": "live", "replay": None, "speed": 1.0}),
+        ("agent", gui.supervisor.agent_argv(gui.db.path), {"db_profile": "live", "fake": False}),
+    )
+    for name, argv, meta in starts:
+        try:
+            await gui.supervisor.get(name).start(argv, **meta)
+            logger.info("Started the %s", "engineer" if name == "agent" else name)
+        except Exception:
+            logger.exception("Could not start the %s", name)
+
+
 async def _background(app: web.Application) -> AsyncIterator[None]:
     gui = app[GUI]
     gui.hub.add_tick_callback(gui.supervisor.flush_logs)
     task = asyncio.create_task(gui.hub.run(), name="live-hub")
+    if gui.settings.autostart:
+        await autostart(gui)
     yield
     task.cancel()
     with contextlib.suppress(asyncio.CancelledError):

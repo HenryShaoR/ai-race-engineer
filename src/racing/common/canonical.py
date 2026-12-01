@@ -99,6 +99,8 @@ class DriverStanding(Serde):
     tyre_compound: str | None = None
     pit_stops: int | None = None
     sector: int | None = None
+    # The car's best time in each sector this session, where the game reports it (F1).
+    best_sectors_ms: tuple[int | None, int | None, int | None] | None = None
 
 
 @dataclass

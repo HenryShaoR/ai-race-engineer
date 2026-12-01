@@ -26,6 +26,8 @@ class GuiSettings:
     dev: bool = False
     # Set when config.yaml failed to load; the GUI then runs on defaults and shows the error.
     config_error: str | None = None
+    # Start the sampler and the engineer with the server (off unless the config or caller asks).
+    autostart: bool = False
     extra_origins: tuple[str, ...] = field(default_factory=tuple)
 
     @classmethod
@@ -41,6 +43,7 @@ class GuiSettings:
             busy_timeout_ms=cfg.db.busy_timeout_ms,
             host=cfg.gui.host,
             port=cfg.gui.port,
+            autostart=cfg.gui.autostart,
         )
         for key, value in overrides.items():
             if value is not None:

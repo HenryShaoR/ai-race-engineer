@@ -24,6 +24,7 @@
     "entries": [
      {
       "best_lap_ms": 90000,
+      "best_sectors_ms": null,
       "car_index": 1,
       "current_lap": 3,
       "driver_name": "Driver 1",
@@ -39,6 +40,7 @@
      },
      {
       "best_lap_ms": 89000,
+      "best_sectors_ms": null,
       "car_index": 0,
       "current_lap": 3,
       "driver_name": "Driver 0",
@@ -493,6 +495,7 @@
      "entries": [
       {
        "best_lap_ms": 90000,
+       "best_sectors_ms": null,
        "car_index": 1,
        "current_lap": 1,
        "driver_name": "Driver 1",
@@ -508,6 +511,7 @@
       },
       {
        "best_lap_ms": 89000,
+       "best_sectors_ms": null,
        "car_index": 0,
        "current_lap": 1,
        "driver_name": "Driver 0",
@@ -663,6 +667,7 @@
      "entries": [
       {
        "best_lap_ms": 90000,
+       "best_sectors_ms": null,
        "car_index": 1,
        "current_lap": 3,
        "driver_name": "Driver 1",
@@ -678,6 +683,7 @@
       },
       {
        "best_lap_ms": 89000,
+       "best_sectors_ms": null,
        "car_index": 0,
        "current_lap": 3,
        "driver_name": "Driver 0",
@@ -748,7 +754,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "f3028acad2ee14fc2b8b888a225acc12def550d2167f380997a7a3971a34ce1e"
+  "sha256": "bff3f7f3d6e614b3f782f4c3a17db666c810dc0fca4f4fc1509d33a3c71c3a45"
  },
  "sessions": [
   {

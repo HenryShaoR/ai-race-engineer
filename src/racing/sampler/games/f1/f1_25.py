@@ -27,6 +27,7 @@ from racing.sampler.decoders.components.game_clock import GameClock, SlotTiming
 from racing.sampler.decoders.field_map import VIEW_KEY, FieldMapDecoder, FieldSpec
 from racing.sampler.decoders.overrides import FrameOverride
 from racing.sampler.game_spec import GameSpec
+from racing.sampler.games.f1.history import BestTimes, CarBests
 from racing.sampler.games.f1.penalties import describe_penalty
 from racing.sampler.games.f1.records import (
     CAR_DAMAGE,
@@ -35,6 +36,9 @@ from racing.sampler.games.f1.records import (
     CAR_TELEMETRY_25,
     F1_WHEELS,
     LAP_DATA,
+    LAP_HISTORY,
+    MAX_LAPS_IN_HISTORY,
+    SESSION_HISTORY_SUMMARY,
     CarRecord,
 )
 
@@ -50,6 +54,7 @@ PACKET_PARTICIPANTS = 4
 PACKET_CAR_TELEMETRY = 6
 PACKET_CAR_STATUS = 7
 PACKET_CAR_DAMAGE = 10
+PACKET_SESSION_HISTORY = 11
 
 F1_HEADER_STRUCT = struct.Struct("<HBBBBBQfIIBB")  # 29 bytes
 _SESSION_CORE_STRUCT = struct.Struct("<BbbBHBbBHHBBBBBB")  # 19 bytes
@@ -206,6 +211,20 @@ class F1Packets:
         self._cache: dict[str, tuple[bytes, Any]] = {}
         # Latched from the safety car event's "returning" until the status goes back to none.
         self.safety_car_ending = False
+        # Each car's best lap and sectors: history packets come one car at a time.
+        self.bests = BestTimes()
+
+    def observe_history(self, raw: RawSnapshot) -> None:
+        """Keep the bests of the car whose session history packet is in this snapshot."""
+        # Recordings made before the channel had a name stored it as the generic "f1.packet_11".
+        slot = raw.slots.get(HISTORY) or raw.slots.get(HISTORY_UNNAMED)
+        if slot is None:
+            return
+        try:
+            bests = self.parse(HISTORY, slot.data)
+        except (ValueError, struct.error):
+            return
+        self.bests.record(parse_f1_header(slot.data).session_uid, bests)
 
     def observe_events(self, raw: RawSnapshot) -> None:
         """Track the safety car event: "returning" (in this lap) latches, a new deployment clears."""
@@ -245,6 +264,8 @@ TELEMETRY = "f1.car_telemetry"
 STATUS = "f1.car_status"
 DAMAGE = "f1.car_damage"
 MOTION = "f1.motion"
+HISTORY = "f1.session_history"
+HISTORY_UNNAMED = f"f1.packet_{PACKET_SESSION_HISTORY}"
 
 FieldReader = Callable[[bytes, Mapping[str, Any]], Any]
 
@@ -315,6 +336,7 @@ class F125Spec(GameSpec):
         PACKET_CAR_TELEMETRY: ("f1.car_telemetry", False),
         PACKET_CAR_STATUS: ("f1.car_status", False),
         PACKET_CAR_DAMAGE: ("f1.car_damage", False),
+        PACKET_SESSION_HISTORY: ("f1.session_history", False),
     }
 
     def classify_packet(self, payload: bytes) -> tuple[str, bool]:
@@ -412,6 +434,25 @@ class F125Spec(GameSpec):
         hdr, cars = self._parse_car_array(payload, self.car_damage)
         return {"header": hdr, "cars": cars}
 
+    def parse_session_history_packet(self, payload: bytes) -> CarBests:
+        """One car's best lap and sectors, read from the laps the packet names as its bests."""
+        offset = F1_HEADER_STRUCT.size
+        summary = SESSION_HISTORY_SUMMARY.unpack_from(payload, offset)
+        offset += SESSION_HISTORY_SUMMARY.size
+        held = min(summary.num_laps, MAX_LAPS_IN_HISTORY, (len(payload) - offset) // LAP_HISTORY.size)
+
+        def lap(number: int) -> Any | None:
+            return LAP_HISTORY.unpack_from(payload, offset + (number - 1) * LAP_HISTORY.size) if 1 <= number <= held else None
+
+        def sector(n: int) -> int | None:
+            row = lap(getattr(summary, f"best_sector{n}_lap_num"))
+            ms = _combine_ms(getattr(row, f"sector{n}_ms_part"), getattr(row, f"sector{n}_minutes_part")) if row else 0
+            return ms or None  # 0: not set yet
+
+        best = lap(summary.best_lap_time_lap_num)
+        return CarBests(int(summary.car_idx), (int(best.lap_time_in_ms) or None) if best else None,
+                        (sector(1), sector(2), sector(3)))
+
     @staticmethod
     def _player_car(parsed: dict[str, Any]) -> Any | None:
         idx = parsed["header"].player_car_index
@@ -489,6 +530,7 @@ class F125Spec(GameSpec):
             "f1.car_telemetry": self.parse_car_telemetry_packet,
             "f1.car_status": self.parse_car_status_packet,
             "f1.car_damage": self.parse_car_damage_packet,
+            "f1.session_history": self.parse_session_history_packet,
         }
 
     def build_field_map(self) -> dict[str, FieldSpec]:
@@ -698,6 +740,7 @@ class F1Decoder(FieldMapDecoder):
 
     def prepare(self, raw: RawSnapshot) -> tuple[RawSnapshot, F1Packets]:
         self._packets.observe_events(raw)
+        self._packets.observe_history(raw)
         return raw, self._packets
 
 
@@ -758,7 +801,7 @@ class FlagsOverride(FrameOverride[F1Packets]):
 class StandingsOverride(FrameOverride[F1Packets]):
     """Every classified car from lap data, with names and visual compounds."""
 
-    channels = frozenset({"f1.lap_data", "f1.participants", "f1.car_status"})
+    channels = frozenset({"f1.lap_data", "f1.participants", "f1.car_status", HISTORY, HISTORY_UNNAMED})
     provides = ("standings.player_car_index", "standings.entries")
 
     def apply(self, view: F1Packets, raw: RawSnapshot, frame: CanonicalFrame) -> None:
@@ -780,6 +823,7 @@ class StandingsOverride(FrameOverride[F1Packets]):
             if pos <= 0 or result_status in (0, 1):
                 continue
             raw_sec = int(car.sector)
+            bests = view.bests.get(idx)
             entries.append(
                 DriverStanding(
                     car_index=idx,
@@ -788,7 +832,7 @@ class StandingsOverride(FrameOverride[F1Packets]):
                     current_lap=int(car.current_lap_num),
                     lap_distance_m=float(car.lap_distance),
                     last_lap_ms=int(car.last_lap_time_ms) or None,
-                    best_lap_ms=None,
+                    best_lap_ms=bests.best_lap_ms if bests else None,
                     gap_to_leader_s=(
                         _combine_ms(car.delta_to_race_leader_ms_part, car.delta_to_race_leader_minutes_part) / 1000.0
                         if pos > 1
@@ -803,6 +847,7 @@ class StandingsOverride(FrameOverride[F1Packets]):
                     tyre_compound=compounds.get(idx),
                     pit_stops=int(car.num_pit_stops),
                     sector=(raw_sec + 1) if 0 <= raw_sec <= 2 else None,
+                    best_sectors_ms=bests.best_sectors_ms if bests else None,
                 )
             )
         entries.sort(key=lambda item: item.position)

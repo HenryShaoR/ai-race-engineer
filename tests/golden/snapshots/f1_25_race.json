@@ -24,6 +24,7 @@
     "entries": [
      {
       "best_lap_ms": null,
+      "best_sectors_ms": null,
       "car_index": 0,
       "current_lap": 4,
       "driver_name": "Leclerc",
@@ -39,6 +40,7 @@
      },
      {
       "best_lap_ms": null,
+      "best_sectors_ms": null,
       "car_index": 1,
       "current_lap": 4,
       "driver_name": "Norris",
@@ -54,6 +56,7 @@
      },
      {
       "best_lap_ms": null,
+      "best_sectors_ms": null,
       "car_index": 2,
       "current_lap": 4,
       "driver_name": "Verstappen",
@@ -665,6 +668,7 @@
      "entries": [
       {
        "best_lap_ms": null,
+       "best_sectors_ms": null,
        "car_index": 0,
        "current_lap": 1,
        "driver_name": "Leclerc",
@@ -680,6 +684,7 @@
       },
       {
        "best_lap_ms": null,
+       "best_sectors_ms": null,
        "car_index": 1,
        "current_lap": 1,
        "driver_name": "Norris",
@@ -695,6 +700,7 @@
       },
       {
        "best_lap_ms": null,
+       "best_sectors_ms": null,
        "car_index": 2,
        "current_lap": 1,
        "driver_name": "Verstappen",
@@ -855,6 +861,7 @@
      "entries": [
       {
        "best_lap_ms": null,
+       "best_sectors_ms": null,
        "car_index": 0,
        "current_lap": 4,
        "driver_name": "Leclerc",
@@ -870,6 +877,7 @@
       },
       {
        "best_lap_ms": null,
+       "best_sectors_ms": null,
        "car_index": 1,
        "current_lap": 4,
        "driver_name": "Norris",
@@ -885,6 +893,7 @@
       },
       {
        "best_lap_ms": null,
+       "best_sectors_ms": null,
        "car_index": 2,
        "current_lap": 4,
        "driver_name": "Verstappen",
@@ -955,7 +964,7 @@
    "sector": 2,
    "session_id": 1
   },
-  "sha256": "39d10031d30581a80bf765335ac85e8c53c25a7a401d7db0e427f93cfa83efba"
+  "sha256": "c36e6c5a80b63f216408094a3965fee3a430e7cb5a6b9abcfabf2e6e30ba5df4"
  },
  "sessions": [
   {

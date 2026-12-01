@@ -166,6 +166,8 @@ gui:
   port: 8765
   # Open the GUI in the default browser on start
   open_browser: true
+  # Start the sampler (on the live game) and the engineer when racing-gui starts
+  autostart: true
   # Replays started from the GUI write to this database (keeps them out of db.path's race history)
   replay_db_path: data/gui_replay.db
   # Directory the GUI lists .rec recordings from

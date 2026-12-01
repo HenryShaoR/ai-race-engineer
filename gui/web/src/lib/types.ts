@@ -27,6 +27,8 @@ export interface DriverStanding {
   in_pits: boolean;
   tyre_compound: string | null;
   pit_stops: number | null;
+  /** The car's best time in each sector this session, where the game reports it (F1). */
+  best_sectors_ms?: (number | null)[] | null;
 }
 
 export interface StandingsDomain {
@@ -70,6 +72,8 @@ export interface TyreCorner {
   inner_temp_c: number | null;
   pressure_psi: number | null;
   brake_temp_c: number | null;
+  /** Each corner's compound, from games where one tyre can be changed on its own (AMS2, rF2, LMU). */
+  compound?: string | null;
 }
 
 export interface TyresDomain {

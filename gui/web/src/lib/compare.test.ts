@@ -1,5 +1,8 @@
+import { PRESETS } from "../components/SessionTelemetry";
 import { compareLaps, curve } from "./compare";
 import type { SampleColumns } from "./types";
+
+vi.mock("../components/Chart", () => ({ Chart: () => null })); // uPlot needs a real browser
 
 const cols = (fields: Record<string, (number | null)[]>): SampleColumns => ({
   recorded_at: (Object.values(fields)[0] ?? []).map((_, i) => i), game_time_s: [], lap: [], total: 0, stride: 1, fields,
@@ -28,5 +31,21 @@ describe("lap comparison", () => {
   it("reads the samples' own_car.lap_distance_m too", () => {
     const a = cols({ "own_car.lap_distance_m": [10], "fuel.fuel_in_tank_kg": [5] });
     expect(compareLaps(a, a, [{ title: "Fuel", fields: ["fuel.fuel_in_tank_kg"] }]).x).toEqual([10]);
+  });
+
+  it("compares temperatures, pressures and brakes per corner, as they are", () => {
+    for (const key of ["temps", "pressures", "brakes"] as const) {
+      expect(PRESETS[key].compare.map((c) => c.title.slice(0, 2))).toEqual(["FL", "FR", "RL", "RR"]);
+    }
+    const lap = (fl: number, rr: number) => cols({
+      "own_car.lap_distance_m": [0, 100],
+      "tyres.fl.surface_temp_c": [fl, fl + 2], "tyres.fr.surface_temp_c": [90, 90],
+      "tyres.rl.surface_temp_c": [90, 90], "tyres.rr.surface_temp_c": [rr, rr + 4],
+    });
+    const cmp = compareLaps(lap(80, 100), lap(85, 95), PRESETS.temps.compare);
+    expect(cmp.charts[0].a).toEqual([80, 82]); // FL, not the average of the four
+    expect(cmp.charts[0].b).toEqual([85, 87]);
+    expect(cmp.charts[3].a).toEqual([100, 104]);
+    expect(cmp.charts[3].b).toEqual([95, 99]);
   });
 });

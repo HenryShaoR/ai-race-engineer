@@ -37,6 +37,7 @@
     "entries": [
      {
       "best_lap_ms": 100000,
+      "best_sectors_ms": null,
       "car_index": 7,
       "current_lap": 4,
       "driver_name": "Ana Silva",
@@ -52,6 +53,7 @@
      },
      {
       "best_lap_ms": 100000,
+      "best_sectors_ms": null,
       "car_index": 5,
       "current_lap": 4,
       "driver_name": "Max Driver",
@@ -67,6 +69,7 @@
      },
      {
       "best_lap_ms": 100000,
+      "best_sectors_ms": null,
       "car_index": 9,
       "current_lap": 4,
       "driver_name": "Ben Back",
@@ -427,6 +430,7 @@
      "entries": [
       {
        "best_lap_ms": null,
+       "best_sectors_ms": null,
        "car_index": 7,
        "current_lap": 1,
        "driver_name": "Ana Silva",
@@ -442,6 +446,7 @@
       },
       {
        "best_lap_ms": null,
+       "best_sectors_ms": null,
        "car_index": 5,
        "current_lap": 1,
        "driver_name": "Max Driver",
@@ -457,6 +462,7 @@
       },
       {
        "best_lap_ms": null,
+       "best_sectors_ms": null,
        "car_index": 9,
        "current_lap": 1,
        "driver_name": "Ben Back",
@@ -563,6 +569,7 @@
      "entries": [
       {
        "best_lap_ms": 100000,
+       "best_sectors_ms": null,
        "car_index": 7,
        "current_lap": 4,
        "driver_name": "Ana Silva",
@@ -578,6 +585,7 @@
       },
       {
        "best_lap_ms": 100000,
+       "best_sectors_ms": null,
        "car_index": 5,
        "current_lap": 4,
        "driver_name": "Max Driver",
@@ -593,6 +601,7 @@
       },
       {
        "best_lap_ms": 100000,
+       "best_sectors_ms": null,
        "car_index": 9,
        "current_lap": 4,
        "driver_name": "Ben Back",
@@ -663,7 +672,7 @@
    "sector": 1,
    "session_id": 1
   },
-  "sha256": "147fe43bd42e416c32bb7e55198485ff3ee780d90ec14e914b59eaa35f3ef6c3"
+  "sha256": "289899c1c3169e44718135d34cc0d9e307921486bcbaa2e9775b558bc624954a"
  },
  "sessions": [
   {

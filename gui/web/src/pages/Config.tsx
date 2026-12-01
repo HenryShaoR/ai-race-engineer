@@ -2,15 +2,15 @@
 // processes read the config when they start, so a save offers to restart the affected ones.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FormProvider, SectionBody } from "../components/SchemaForm";
+import { FormProvider, labelFor, SectionBody } from "../components/SchemaForm";
 import { DeviceSelect, PttBindings } from "../components/VoiceSetup";
 import { VoiceTab } from "../components/VoiceTab";
-import { Badge, Card } from "../components/ui";
+import { Badge, Card, PageHeader } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { useGames } from "../lib/games";
 import {
-  type ConfigSchema, type Draft, emptyDraft, isDirty, isSection, movedKeysFix, type SectionNode, setValue,
-  toRequest, unsetValue,
+  type ConfigSchema, type Draft, emptyDraft, isDirty, isSecretMarker, isSection, movedKeysFix, nodeAt, revertPath,
+  type SchemaNode, type SectionNode, setValue, tabOf, toRequest, unsetValue,
 } from "../lib/configForm";
 
 interface ConfigState {
@@ -62,6 +62,69 @@ async function validate(draft: Draft): Promise<ValidationError[]> {
   if (resp.ok) return [];
   const body = await resp.json().catch(() => ({}));
   return body.errors ?? [{ path: null, message: body.error ?? resp.statusText }];
+}
+
+/** A pending value as one short line; secrets are never shown. */
+function shortValue(value: unknown, node: SchemaNode | undefined): string {
+  if (node && !isSection(node) && node.secret) return "••••••";
+  if (isSecretMarker(value)) return "••••••";
+  if (value === null || value === undefined) return "none";
+  if (typeof value === "boolean") return value ? "on" : "off";
+  if (typeof value === "object") return Object.keys(value).length ? JSON.stringify(value) : "on";
+  return String(value);
+}
+
+function ChangesPanel({ schema, draft, errors, saving, onSave, onDiscard, onRevert, onOpen }: {
+  schema: ConfigSchema; draft: Draft; errors: ValidationError[]; saving: boolean;
+  onSave: () => void; onDiscard: () => void; onRevert: (path: string) => void; onOpen: (tab: TabKey) => void;
+}) {
+  const tabTitle = (path: string) => TABS.find((t) => t.key === tabOf(path))?.title ?? "";
+  const changes = [
+    ...Object.entries(draft.edits).map(([path, value]) => ({ path, text: shortValue(value, nodeAt(schema, path)) })),
+    ...draft.unsets.map((path) => {
+      const node = nodeAt(schema, path);
+      const fallback = node && !isSection(node) && node.default !== undefined ? ` (${shortValue(node.default, node)})` : "";
+      return { path, text: `default${fallback}` };
+    }),
+  ].sort((a, b) => a.path.localeCompare(b.path));
+  const general = errors.filter((e) => !e.path);
+  return (
+    <aside className="changes-panel" aria-label="Unsaved changes">
+      <div className="changes-head">
+        <h2>{changes.length ? `${changes.length} unsaved change${changes.length === 1 ? "" : "s"}` : "No unsaved changes"}</h2>
+        {errors.length ? <Badge tone="bad">{errors.length} problem{errors.length === 1 ? "" : "s"}</Badge> : null}
+        <span className="changes-actions">
+          <button disabled={!changes.length || saving} onClick={onDiscard}>Discard</button>
+          <button className="primary" disabled={!changes.length || saving || errors.length > 0} onClick={onSave}>
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </span>
+      </div>
+      {general.length ? <div className="changes-problems">{general.map((e, i) => <p key={i} className="bad-text small">{e.message}</p>)}</div> : null}
+      {changes.length ? (
+        <ul className="changes-list">
+          {changes.map((c) => {
+            const problem = errors.find((e) => e.path === c.path);
+            return (
+              <li key={c.path} className={problem ? "bad" : ""}>
+                <button type="button" className="change-go" title={`Show on the ${tabTitle(c.path)} tab`}
+                        onClick={() => onOpen(tabOf(c.path) as TabKey)}>
+                  <span className="change-label">{labelFor(c.path)} <span className="muted small">· {tabTitle(c.path)}</span></span>
+                  <span className="change-value">{c.text}</span>
+                  {problem ? <span className="bad-text small">{problem.message}</span> : null}
+                </button>
+                <button type="button" className="link" onClick={() => onRevert(c.path)} aria-label={`Undo ${labelFor(c.path)}`}>Undo</button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="muted small changes-empty">
+          Edits are checked as you type. Saving writes config.yaml and offers to restart whatever uses the changed settings.
+        </p>
+      )}
+    </aside>
+  );
 }
 
 function RestartPrompt({ result, onDone }: { result: SaveResult; onDone: () => void }) {
@@ -168,7 +231,6 @@ export function Config() {
   if (!schema || !config) return <div className="page"><p className="muted">Loading…</p></div>;
 
   const fix = config.load_error ? movedKeysFix(config.values) : null;
-  const changes = Object.keys(draft.edits).length + draft.unsets.length;
   const general: SectionNode = {
     type: "object", doc: "", fields: Object.fromEntries(Object.entries(schema.fields).filter(([, node]) => !isSection(node))),
   };
@@ -179,16 +241,9 @@ export function Config() {
                            gamesIndex: schema.games_index, set, unset,
                            choiceLabels: { "sampler.game_id": gameLabels }, extras, widgets }}>
       <div className="page config-page">
-        <div className="savebar">
-          <span className="muted"><code>{config.path}</code>{config.exists ? null : " (not created yet: defaults in use)"}</span>
-          {config.comments_supported ? null : <Badge tone="warn">saving drops comments</Badge>}
-          <span className="savebar-right">
-            {changes ? <span>{changes} unsaved change{changes === 1 ? "" : "s"}</span> : <span className="muted">No changes</span>}
-            {errors.length ? <Badge tone="bad">{errors.length} problem{errors.length === 1 ? "" : "s"}</Badge> : null}
-            <button disabled={!changes || saving} onClick={() => setDraft(emptyDraft)}>Discard</button>
-            <button className="primary" disabled={!changes || saving || errors.length > 0} onClick={() => save(draft)}>Save</button>
-          </span>
-        </div>
+        <PageHeader title="Configuration"
+                    subtitle={<><code>{config.path}</code>{config.exists ? null : " (not created yet: defaults in use)"}</>} />
+        {config.comments_supported ? null : <Badge tone="warn">saving drops comments</Badge>}
         {saved ? <RestartPrompt result={saved} onDone={() => setSaved(null)} /> : null}
         {config.load_error ? (
           <div className="notice bad">
@@ -197,9 +252,10 @@ export function Config() {
             {fix ? <button className="primary" disabled={saving} onClick={() => save(fix)}>Move to sampler.games.f1.udp</button> : null}
           </div>
         ) : null}
-        {errors.length ? (
-          <div className="notice bad">{errors.map((e, i) => <span key={i}>{e.message}</span>)}</div>
-        ) : null}
+        <div className="config-layout">
+        <ChangesPanel schema={schema} draft={draft} errors={errors} saving={saving} onSave={() => save(draft)}
+                      onDiscard={() => setDraft(emptyDraft)} onRevert={(p) => setDraft((d) => revertPath(d, p))} onOpen={setTab} />
+        <div className="config-main">
         <nav className="tabs">
           {TABS.map((t) => {
             const inTab = (p: string) => (t.key === "general" ? !p.includes(".") : p.startsWith(`${t.key}.`));
@@ -221,6 +277,8 @@ export function Config() {
               ? <SectionBody path={tab} node={schema.fields[tab] as SectionNode} />
               : null}
         </section>
+        </div>
+        </div>
       </div>
     </FormProvider>
   );

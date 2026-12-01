@@ -6,6 +6,7 @@ import { SessionDebrief } from "../components/SessionDebrief";
 import { LapCharts, LapSummary, LapTable } from "../components/SessionLaps";
 import { RadioTab, TimelineTab } from "../components/SessionRadio";
 import { TelemetryTab } from "../components/SessionTelemetry";
+import { BackIcon, PlayIcon } from "../components/icons";
 import { Badge, Card, Stat } from "../components/ui";
 import { api, useApi } from "../lib/api";
 import { dateTime, duration, label, num } from "../lib/format";
@@ -48,13 +49,15 @@ function Header({ detail, isHost }: { detail: Detail; isHost: boolean }) {
   const live = useLive((s) => s.session?.id === detail.id && !detail.ended_at);
   return (
     <div className="detail-head">
-      <Link to="/sessions">← Sessions</Link>
-      <h1>{detail.track ?? "Unknown track"}</h1>
-      <span className="muted">{gameName(detail.game_id)} · {label(detail.session_type)} · {dateTime(detail.started_at)}</span>
-      {live ? <Badge tone="good">recording</Badge> : null}
-      <span className="spacer" />
-      <Link className="button primary" to={`/sessions/${detail.id}/playback`}>▶ Play back</Link>
-      {isHost ? <DeleteButton sid={detail.id} /> : null}
+      <div className="page-head-text">
+        <Link className="back-link" to="/sessions"><BackIcon />Sessions</Link>
+        <h1>{detail.track ?? "Unknown track"} {live ? <Badge tone="good" live>recording</Badge> : null}</h1>
+        <span className="muted">{label(detail.session_type)} · {gameName(detail.game_id)} · {dateTime(detail.started_at)}</span>
+      </div>
+      <div className="page-head-actions">
+        {isHost ? <DeleteButton sid={detail.id} /> : null}
+        <Link className="button primary" to={`/sessions/${detail.id}/playback`}><PlayIcon />Play back</Link>
+      </div>
     </div>
   );
 }
