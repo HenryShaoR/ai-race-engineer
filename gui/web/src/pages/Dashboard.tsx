@@ -9,7 +9,7 @@ import { Badge, Card, Empty, Stat } from "../components/ui";
 import { api, useApi } from "../lib/api";
 import { clock, DASH, dateTime, label, lapTime, num } from "../lib/format";
 import { useGameNames } from "../lib/games";
-import { lapSectors, liveSectors } from "../lib/sectors";
+import { bestSectors, lapSectors, liveSectors, personalBests } from "../lib/sectors";
 import { mixedCompounds } from "../lib/tyres";
 import { useNow } from "../lib/useNow";
 import type { FlagType, Lap, PitEstimate, SessionSummary, TrackOutline, TyreCorner } from "../lib/types";
@@ -132,20 +132,27 @@ function Sectors() {
   const laps = useApi<{ items: Lap[] }>(sid ? `/api/sessions/${sid}/laps?after=${car?.last_lap_time_ms ?? 0}` : null);
   // The newest completed lap before the one being driven (a playback has every lap stored already).
   const current = car?.current_lap;
-  const last = laps.data?.items.filter((l) => current == null || l.lap_number < current).at(-1);
+  const completed = (laps.data?.items ?? []).filter((l) => current == null || l.lap_number < current);
+  const last = completed.at(-1);
   const live = liveSectors(car);
   const done = lapSectors(last);
+  // Green: a personal best sector, against the laps before it.
+  const livePb = personalBests(live.map((s) => (s.running ? null : s.ms)), bestSectors(completed), !car?.current_lap_invalid);
+  const lastPb = last
+    ? personalBests(done, bestSectors(completed.filter((l) => l.lap_number < last.lap_number)), last.is_valid)
+    : [false, false, false];
+  const tone = (pb: boolean, running = false) => (running ? "running" : pb ? "pb" : "");
   return (
     <table className="sectors">
       <thead><tr><th /><th>S1</th><th>S2</th><th>S3</th></tr></thead>
       <tbody>
         <tr>
           <th>This lap</th>
-          {live.map((s, i) => <td key={i} className={s.running ? "running" : ""}>{secs(s.ms)}</td>)}
+          {live.map((s, i) => <td key={i} className={tone(livePb[i], s.running)}>{secs(s.ms)}</td>)}
         </tr>
         <tr>
           <th>Last lap{last ? ` (L${last.lap_number})` : ""}</th>
-          {done.map((ms, i) => <td key={i}>{secs(ms)}</td>)}
+          {done.map((ms, i) => <td key={i} className={tone(lastPb[i])}>{secs(ms)}</td>)}
         </tr>
       </tbody>
     </table>
@@ -338,6 +345,9 @@ function StandingsCard() {
   return (
     <Card title="Standings" className="area-standings">
       {entries.length === 0 ? <Empty>No standings from this game yet.</Empty> : (
+        // The wrapper scrolls, not the card: the sticky header then sits at its top edge with
+        // nothing scrolling past above it.
+        <div className="table-wrap">
         <table className="table compact">
           <thead><tr><th>P</th><th>Driver</th><th>Lap</th><th>Last</th><th>Best</th><th>Gap</th><th>Int</th><th /></tr></thead>
           <tbody>
@@ -355,6 +365,7 @@ function StandingsCard() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </Card>
   );

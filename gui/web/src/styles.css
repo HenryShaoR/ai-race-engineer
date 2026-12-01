@@ -173,6 +173,9 @@ main { padding: 24px 28px 40px; width: 100%; max-width: 1720px; margin: 0 auto; 
 .card.scroll { min-height: 0; }
 .card.scroll > :last-child { min-height: 0; overflow: auto; }
 .card:has(> .table) { overflow: auto; }
+/* A card whose table scrolls: the card keeps its title, the wrapper scrolls under a pinned header. */
+.card > .table-wrap { overflow: auto; min-height: 0; flex: 1 1 auto; }
+.card:has(> .table-wrap) { overflow: hidden; }
 
 .banner {
   display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; padding: 12px 16px;
@@ -414,6 +417,7 @@ select option.fastest { color: var(--series-4); font-weight: 600; }
 .sectors td { font-size: 15px; font-weight: 600; padding: 4px 6px; }
 .sectors tbody tr + tr { border-top: 1px solid var(--grid); }
 .sectors td.running { color: var(--accent-text); }
+.sectors td.pb { color: var(--good); }
 
 .track-map { width: 100%; max-width: 300px; display: block; margin: 0 auto; }
 .track-maps { display: flex; gap: 12px; flex-wrap: wrap; }

@@ -24,6 +24,20 @@ export function liveSectors(car: OwnCarDomain | undefined): SectorTime[] {
   ];
 }
 
+/** The best time in each sector over valid laps (null where no lap has one). */
+export function bestSectors(laps: Lap[]): (number | null)[] {
+  return [0, 1, 2].map((i) => {
+    const times = laps.filter((l) => l.is_valid).map((l) => lapSectors(l)[i]).filter((ms): ms is number => ms !== null);
+    return times.length ? Math.min(...times) : null;
+  });
+}
+
+/** Which sectors are personal bests: a finished time that matches or beats the best of the earlier
+ *  laps (the first timed sector of a session is one). Nothing on an invalid lap. */
+export function personalBests(times: (number | null)[], earlierBest: (number | null)[], valid: boolean): boolean[] {
+  return times.map((ms, i) => valid && ms !== null && (earlierBest[i] === null || ms <= (earlierBest[i] as number)));
+}
+
 /** A completed lap's three sector times. */
 export function lapSectors(lap: Lap | undefined): (number | null)[] {
   return lap ? [lap.sector1_ms, lap.sector2_ms, lap.sector3_ms] : [null, null, null];
