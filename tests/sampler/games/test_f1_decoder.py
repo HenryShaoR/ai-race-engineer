@@ -606,3 +606,28 @@ class F1DecoderTests(unittest.TestCase):
             self.assertEqual(summary["sessions"][0]["game_id"], "f1_26")
             self.assertIsNotNone(summary["heartbeat"])
             self.assertEqual(summary["heartbeat"]["game_id"], "f1_26")
+
+    def test_f1_pena_decoder_tags_is_player_without_dropping_ai_penalties(self) -> None:
+        details = bytes([0, 41, 4, 255, 5, 9, 0])  # vehicle_index=4
+        raw_ai = RawEvent(
+            channel="f1.event",
+            data=F1_25_PACKETS.pack_event_packet("PENA", details=details, player_car_index=0),
+            timestamp_s=10.0,
+            seq=1,
+        )
+        ev_ai = F1_25_SPEC.decode_event(raw_ai)
+        self.assertIsNotNone(ev_ai)
+        assert ev_ai is not None
+        self.assertEqual(ev_ai.payload["vehicle_index"], 4)
+        self.assertIs(ev_ai.payload["is_player"], False)
+
+        raw_player = RawEvent(
+            channel="f1.event",
+            data=F1_25_PACKETS.pack_event_packet("PENA", details=details, player_car_index=4),
+            timestamp_s=11.0,
+            seq=2,
+        )
+        ev_player = F1_25_SPEC.decode_event(raw_player)
+        self.assertIsNotNone(ev_player)
+        assert ev_player is not None
+        self.assertIs(ev_player.payload["is_player"], True)

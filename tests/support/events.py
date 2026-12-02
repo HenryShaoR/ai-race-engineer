@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Mapping
 from typing import Any
 
@@ -34,3 +35,7 @@ def event_record(
         payload=dict(payload or {}),
         critical=critical,
     )
+
+
+# An event the agent tests treat as live: valid until 130 s (their clocks start at 100 s).
+fresh_event = functools.partial(event_record, valid_until=130.0)
