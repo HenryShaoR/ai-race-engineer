@@ -53,6 +53,10 @@ Every process calls `common/process.install_graceful_shutdown()` first: a superv
 - **Agent**: `RaceEngineerAgent` talks to the `VoiceBackend` interface only: `start`, `driver_turn`, `event_turn`, `set_system_prompt`, `prewarm`, `maybe_resync` and `model_identity`. It talks to `PushToTalk` through `add_listener`. `EventPolicy.decide` runs, in order: expiry and duplicates, `_quiet`, `_throttled`, `_spoken`.
 - **Voice backends**: `RealtimeBackend` owns the WebSocket session (open, receive loop, reconnect and resync); its `RealtimeTurns` collects the turn in flight from server frames, runs tool calls through `ToolExecutor` and completes the turn. Provider subclasses (OpenAI, Gemini) only map messages. The turn-based `VoicePipeline` runs each turn as a `_TurnRun`: transcribe, think with the tool loop, and synthesize. Its HTTP providers share `BaseAiohttpClient` (a `Vendor` names the config key, error label and auth header); the LLM clients stream through `_SseLLMClient`.
 
+## GUI
+
+- **Roles** (`gui/access.py`): the PC running the GUI (a loopback address) is the `Role.HOST` and may do everything; every other device is a `Role.VIEWER` and sees live and past telemetry only. `AccessPolicy` decides the role per request (`FixedRole` in tests), and `access_middleware` refuses a viewer any `/api/` or `/ws` handler not marked `@viewer_allowed`, so a new route is host-only until it is opened on purpose. Viewers never get the controls, the configuration, the radio (conversation, timeline turns, the Radio card), the engineer's state, process logs or file paths: `/api/status` and the WebSocket hello drop them, and the WebSocket keeps only the `state` and `events` topics. The frontend reads the role from `/api/status` (`useIsHost()`) and hides what a viewer can't use; the server is what enforces it.
+
 ## Config
 
 `common/config.py`: every section is a dataclass. `from_mapping` loads it from YAML through its type hints, rejects unknown keys and calls `validate()`. Settings for one game live under `sampler.games.<id>`.
