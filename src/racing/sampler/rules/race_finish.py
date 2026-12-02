@@ -12,7 +12,7 @@ import logging
 from dataclasses import replace
 
 from racing.common.canonical import CanonicalFrame, SessionType
-from racing.common.events.catalog import EVENT_CATALOG, EventType
+from racing.common.events.catalog import DROPPED_AFTER_FINISH, EVENT_CATALOG, EventType
 from racing.sampler.context import FrameContext
 from racing.sampler.rules.base import EmittedEvent
 
@@ -59,8 +59,8 @@ class RaceFinishFilter:
     def _filter(
         self, ev: EmittedEvent, frame: CanonicalFrame, already_finished: bool, finished_now: bool
     ) -> EmittedEvent | None:
-        if ev.event_type in (EventType.PIT_ENTRY, EventType.PIT_EXIT) and already_finished:
-            return None  # after the flag some games teleport the car to the pit box
+        if ev.event_type in DROPPED_AFTER_FINISH and already_finished:
+            return None
         if ev.event_type != EventType.RACE_FINISHED:
             return ev
         if self._emitted_gt is not None:

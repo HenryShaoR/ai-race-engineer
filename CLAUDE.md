@@ -44,7 +44,7 @@ UPDATE_GOLDEN=1 python -m pytest tests/golden    # regenerate golden snapshots (
   |---|---|
   | Units and conversions | `common/units.py` |
   | Laps remaining | `common/race_math.py` |
-  | Event metadata (priority, TTL, response, mutability, required fields, what an all-clear clears, optional events, once-per-lap flags) | `common/events/catalog.py` |
+  | Event metadata (priority, TTL, response, mutability, required fields, what an all-clear clears, optional events, once-per-lap flags, what happens after the finish) | `common/events/catalog.py` |
   | Upsert SQL (`upsert()` builds them from a column list) | `common/db.py` |
   | Penalty vocabulary (`PenaltyCategory`, `PenaltyKind`) | `common/events/penalties.py` |
   | Gemini schema rules | `common/gemini_schema.py` |

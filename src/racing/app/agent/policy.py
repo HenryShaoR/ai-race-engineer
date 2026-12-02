@@ -15,6 +15,7 @@ from racing.app.harness import EventRecord
 from racing.common.events.catalog import (
     CLEARED_BY,
     OPTIONAL_EVENT_TYPES,
+    QUIET_AFTER_FINISH,
     EventType,
     Response,
     is_mandatory,
@@ -205,12 +206,10 @@ class EventPolicy:
                 silent = "final_lap_silent"
             elif not lap_completed_highlights(payload):
                 silent = "routine_lap"
-        elif kind in (EventType.PIT_ENTRY, EventType.PIT_EXIT) and self._race_finished_seen:
+        elif kind in QUIET_AFTER_FINISH and self._race_finished_seen:
             silent = "post_finish_silent"
         elif kind == EventType.POSITION_CHANGED:
-            if self._race_finished_seen:
-                silent = "post_finish_silent"
-            elif (
+            if (
                 payload.get("after_pit_stop") is True
                 and self._last_pit_exit_ts is not None
                 and (now - self._last_pit_exit_ts) <= self.pit_exit_covers_position_s
