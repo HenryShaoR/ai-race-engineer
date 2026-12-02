@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 from racing.app.agent.audio.io import AudioIO
-from racing.app.agent.voice.base import SAY_PROMPT, Turn, TurnSource, VoiceBackend, _one
+from racing.app.agent.voice.base import SAY_PROMPT, Turn, TurnSource, VoiceBackend, one_chunk
 from racing.app.agent.voice.events import (
     build_race_context_snapshot,
     event_turn,
@@ -216,7 +216,7 @@ class TurnBasedBackend(VoiceBackend):
         async with self._turn_lock:
             start = self._clock()
             played = bytearray()
-            async for frame in tts.synthesize(_one(text)):
+            async for frame in tts.synthesize(one_chunk(text)):
                 if frame.pcm_bytes:
                     played.extend(frame.pcm_bytes)
                     self._audio_io.play(frame)

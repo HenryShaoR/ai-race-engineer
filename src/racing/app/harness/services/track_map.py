@@ -8,8 +8,8 @@ from typing import Any
 from racing.app.harness.records import ToolResult
 from racing.app.harness.services.base import TelemetryService
 from racing.app.harness.services.gap import (
-    _resolve_player_entry,
-    _resolve_reference_speed_mps,
+    resolve_player_entry,
+    resolve_reference_speed_mps,
 )
 from racing.common.canonical import (
     DomainName,
@@ -206,7 +206,7 @@ class TrackMapService(TelemetryService):
             return ToolResult.unavailable("Track length telemetry unavailable for track map",
                                           data_age=health["data_age_s"])
         sorted_entries = sorted(standings.entries, key=lambda e: (e.position, e.car_index))
-        player = _resolve_player_entry(sorted_entries, standings, own_car)
+        player = resolve_player_entry(sorted_entries, standings, own_car)
         if player is None:
             return ToolResult.unavailable("Player car could not be identified in standings",
                                           data_age=health["data_age_s"])
@@ -214,7 +214,7 @@ class TrackMapService(TelemetryService):
         spot = self._player_spot(player, own_car, track_len)
         if spot is None:
             return ToolResult.unavailable("Player track distance unavailable", data_age=health["data_age_s"])
-        ref_speed_mps = _resolve_reference_speed_mps(standings, own_car, sess_state)
+        ref_speed_mps = resolve_reference_speed_mps(standings, own_car, sess_state)
 
         records = [
             rec for entry in sorted_entries

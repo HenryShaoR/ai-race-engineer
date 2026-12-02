@@ -13,7 +13,7 @@ from dataclasses import asdict, fields
 from typing import Any, get_type_hints
 
 from racing.app.harness.records import ConversationTurnRecord, EventRecord
-from racing.app.harness.repositories.sqlite import SqliteRaceRepository, _row_to_conversation_turn
+from racing.app.harness.repositories.sqlite import SqliteRaceRepository, row_to_conversation_turn
 from racing.common.canonical import FuelState, OwnCarState, TyreCorner, TyresState, WeatherState
 
 
@@ -247,4 +247,4 @@ class SqliteHistoryRepository:
             "SELECT * FROM conversation_turns WHERE id > ? AND session_id = ? ORDER BY id ASC LIMIT ?",
             (int(cursor), int(session_id), max(1, int(limit))),
         ).fetchall()
-        return [_row_to_conversation_turn(row) for row in rows]
+        return [row_to_conversation_turn(row) for row in rows]

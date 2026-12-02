@@ -37,7 +37,7 @@ _VALID_BIND_TARGETS = frozenset({"keyboard", "wheel", "any"})
 logger = logging.getLogger("racing.app.agent.ptt")
 
 
-def _pcm_dbfs(pcm_bytes: bytes) -> float:
+def pcm_dbfs(pcm_bytes: bytes) -> float:
     """Compute RMS level in dBFS for 16-bit signed PCM audio."""
     usable = len(pcm_bytes) - (len(pcm_bytes) % 2)
     if usable <= 0:
@@ -66,7 +66,7 @@ def _measure_active_speech(
     peak_dbfs = -120.0
     for offset in range(0, usable, frame_bytes):
         piece = pcm_bytes[offset : min(usable, offset + frame_bytes)]
-        dbfs = _pcm_dbfs(piece)
+        dbfs = pcm_dbfs(piece)
         if dbfs > peak_dbfs:
             peak_dbfs = dbfs
         if dbfs >= threshold_dbfs:
@@ -449,7 +449,7 @@ class PushToTalk:
 
     def _update_level(self, chunk: bytes) -> None:
         if chunk:
-            dbfs = _pcm_dbfs(chunk)
+            dbfs = pcm_dbfs(chunk)
             self._level_dbfs = dbfs if self._level_dbfs is None else 0.6 * self._level_dbfs + 0.4 * dbfs
 
     def _step_always_on(self, chunk: bytes) -> None:
@@ -487,7 +487,7 @@ class PushToTalk:
     def _accumulate_pre_roll(self, chunk: bytes) -> None:
         """Keep the idle audio for the next pre-roll and track the ambient noise floor."""
         self._pre_roll.push(chunk)
-        chunk_dbfs = _pcm_dbfs(chunk)
+        chunk_dbfs = pcm_dbfs(chunk)
         self._ambient_dbfs = (
             chunk_dbfs if self._ambient_dbfs is None else (0.9 * self._ambient_dbfs + 0.1 * chunk_dbfs)
         )

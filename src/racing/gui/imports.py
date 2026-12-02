@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from racing.gui.supervisor import child_env
-from racing.gui.tools import _last_error_line
+from racing.gui.tools import last_error_line
 
 
 class ImportState(StrEnum):
@@ -66,7 +66,7 @@ class RecordingImport:
             proc.terminate()
             await proc.wait()
             raise
-        self.error = _last_error_line(err) if proc.returncode else None
+        self.error = last_error_line(err) if proc.returncode else None
         self.state = ImportState.FAILED if proc.returncode else ImportState.DONE
         self.finished_at = time.time()
 

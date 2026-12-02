@@ -517,12 +517,12 @@ class AppConfig:
 # ---------------------------------------------------------------------- files
 
 
-def _require_yaml_path(path: Path) -> None:
+def require_yaml_path(path: Path) -> None:
     if path.suffix.lower() not in {".yaml", ".yml"}:
         raise ValueError(f"Unsupported config format '{path.suffix}'; only YAML (.yaml/.yml) is supported")
 
 
-def _yaml() -> Any:
+def yaml_module() -> Any:
     try:
         import yaml
     except ImportError as exc:
@@ -531,8 +531,8 @@ def _yaml() -> Any:
 
 
 def _parse_config_file(path: Path) -> dict[str, Any]:
-    _require_yaml_path(path)
-    loaded = _yaml().safe_load(path.read_text(encoding="utf-8"))
+    require_yaml_path(path)
+    loaded = yaml_module().safe_load(path.read_text(encoding="utf-8"))
     return loaded if isinstance(loaded, dict) else {}
 
 
@@ -566,7 +566,7 @@ def update_ptt_config(
     from racing.common.config_file import read_raw, update_config  # config_file builds on this module
 
     path = Path(config_path)
-    _require_yaml_path(path)
+    require_yaml_path(path)
     voice = read_raw(path).get("voice")
     ptt = voice.get("push_to_talk") if isinstance(voice, dict) else None
     current = ptt if isinstance(ptt, dict) else {}

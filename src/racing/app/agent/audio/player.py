@@ -10,12 +10,12 @@ from ctypes import wintypes
 from dataclasses import dataclass
 
 from racing.app.agent.audio.io import (
-    _MMSYSERR_NOERROR,
-    _WAVE_FORMAT_PCM,
-    _WAVE_MAPPER,
-    _WAVEFORMATEX,
-    _WAVEHDR,
-    _WHDR_DONE,
+    MMSYSERR_NOERROR,
+    WAVE_FORMAT_PCM,
+    WAVE_MAPPER,
+    WAVEFORMATEX,
+    WAVEHDR,
+    WHDR_DONE,
     AudioDeviceInfo,
     AudioFormat,
     resample_pcm16_mono,
@@ -104,17 +104,17 @@ def _load_winmm_waveout():
     winmm.waveOutOpen.argtypes = [
         ctypes.POINTER(ctypes.c_void_p),
         wintypes.UINT,
-        ctypes.POINTER(_WAVEFORMATEX),
+        ctypes.POINTER(WAVEFORMATEX),
         ctypes.c_size_t,
         ctypes.c_size_t,
         wintypes.DWORD,
     ]
     winmm.waveOutOpen.restype = wintypes.UINT
-    winmm.waveOutPrepareHeader.argtypes = [ctypes.c_void_p, ctypes.POINTER(_WAVEHDR), wintypes.UINT]
+    winmm.waveOutPrepareHeader.argtypes = [ctypes.c_void_p, ctypes.POINTER(WAVEHDR), wintypes.UINT]
     winmm.waveOutPrepareHeader.restype = wintypes.UINT
-    winmm.waveOutWrite.argtypes = [ctypes.c_void_p, ctypes.POINTER(_WAVEHDR), wintypes.UINT]
+    winmm.waveOutWrite.argtypes = [ctypes.c_void_p, ctypes.POINTER(WAVEHDR), wintypes.UINT]
     winmm.waveOutWrite.restype = wintypes.UINT
-    winmm.waveOutUnprepareHeader.argtypes = [ctypes.c_void_p, ctypes.POINTER(_WAVEHDR), wintypes.UINT]
+    winmm.waveOutUnprepareHeader.argtypes = [ctypes.c_void_p, ctypes.POINTER(WAVEHDR), wintypes.UINT]
     winmm.waveOutUnprepareHeader.restype = wintypes.UINT
     winmm.waveOutReset.argtypes = [ctypes.c_void_p]
     winmm.waveOutReset.restype = wintypes.UINT
@@ -133,7 +133,7 @@ def list_output_devices() -> list[AudioDeviceInfo]:
     caps_size = ctypes.sizeof(_WAVEOUTCAPSW)
     devices: list[AudioDeviceInfo] = []
     for idx in range(count):
-        if int(winmm.waveOutGetDevCapsW(idx, ctypes.byref(caps), caps_size)) == _MMSYSERR_NOERROR:
+        if int(winmm.waveOutGetDevCapsW(idx, ctypes.byref(caps), caps_size)) == MMSYSERR_NOERROR:
             devices.append(
                 AudioDeviceInfo(
                     index=idx,
@@ -157,12 +157,12 @@ class Win32WaveOutStream(AudioOutputStream):
         self.device = device
         self._winmm = _load_winmm_waveout()
         self._handle: ctypes.c_void_p | None = None
-        self._pending: list[tuple[_WAVEHDR, ctypes.Array[ctypes.c_char]]] = []
+        self._pending: list[tuple[WAVEHDR, ctypes.Array[ctypes.c_char]]] = []
         self._lock = threading.Lock()
 
     def _resolve_device_id(self) -> int:
         if not self.device or self.device.strip().lower() == "default":
-            return _WAVE_MAPPER
+            return WAVE_MAPPER
         needle = self.device.strip().lower()
         devices = list_output_devices()
         if needle.isdigit():
@@ -178,10 +178,10 @@ class Win32WaveOutStream(AudioOutputStream):
     def _reclaim_done_locked(self) -> None:
         if self._handle is None or not self._pending:
             return
-        hdr_size = ctypes.sizeof(_WAVEHDR)
-        remaining: list[tuple[_WAVEHDR, ctypes.Array[ctypes.c_char]]] = []
+        hdr_size = ctypes.sizeof(WAVEHDR)
+        remaining: list[tuple[WAVEHDR, ctypes.Array[ctypes.c_char]]] = []
         for hdr, raw_buf in self._pending:
-            if hdr.dwFlags & _WHDR_DONE:
+            if hdr.dwFlags & WHDR_DONE:
                 self._winmm.waveOutUnprepareHeader(self._handle, ctypes.byref(hdr), hdr_size)
             else:
                 remaining.append((hdr, raw_buf))
@@ -192,8 +192,8 @@ class Win32WaveOutStream(AudioOutputStream):
             if self._handle is not None:
                 return
             dev_id = self._resolve_device_id()
-            wfx = _WAVEFORMATEX(
-                wFormatTag=_WAVE_FORMAT_PCM,
+            wfx = WAVEFORMATEX(
+                wFormatTag=WAVE_FORMAT_PCM,
                 nChannels=self.fmt.channels,
                 nSamplesPerSec=self.fmt.sample_rate_hz,
                 nAvgBytesPerSec=self.fmt.bytes_per_second,
@@ -212,7 +212,7 @@ class Win32WaveOutStream(AudioOutputStream):
                     0,
                 )
             )
-            if rc != _MMSYSERR_NOERROR:
+            if rc != MMSYSERR_NOERROR:
                 raise OSError(f"waveOutOpen failed with MMSYSERR code {rc}")
             self._handle = handle
 
@@ -220,19 +220,19 @@ class Win32WaveOutStream(AudioOutputStream):
         if not pcm_bytes:
             return
         self.start()
-        hdr_size = ctypes.sizeof(_WAVEHDR)
+        hdr_size = ctypes.sizeof(WAVEHDR)
         with self._lock:
             if self._handle is None:
                 raise RuntimeError("Audio output stream is closed")
             self._reclaim_done_locked()
             raw_buf = ctypes.create_string_buffer(pcm_bytes, len(pcm_bytes))
-            hdr = _WAVEHDR(
+            hdr = WAVEHDR(
                 lpData=ctypes.addressof(raw_buf),
                 dwBufferLength=len(pcm_bytes),
             )
-            if int(self._winmm.waveOutPrepareHeader(self._handle, ctypes.byref(hdr), hdr_size)) != _MMSYSERR_NOERROR:
+            if int(self._winmm.waveOutPrepareHeader(self._handle, ctypes.byref(hdr), hdr_size)) != MMSYSERR_NOERROR:
                 raise OSError("waveOutPrepareHeader failed")
-            if int(self._winmm.waveOutWrite(self._handle, ctypes.byref(hdr), hdr_size)) != _MMSYSERR_NOERROR:
+            if int(self._winmm.waveOutWrite(self._handle, ctypes.byref(hdr), hdr_size)) != MMSYSERR_NOERROR:
                 self._winmm.waveOutUnprepareHeader(self._handle, ctypes.byref(hdr), hdr_size)
                 raise OSError("waveOutWrite failed")
             self._pending.append((hdr, raw_buf))
@@ -242,7 +242,7 @@ class Win32WaveOutStream(AudioOutputStream):
             if self._handle is None:
                 return
             self._winmm.waveOutReset(self._handle)
-            hdr_size = ctypes.sizeof(_WAVEHDR)
+            hdr_size = ctypes.sizeof(WAVEHDR)
             for hdr, _ in self._pending:
                 self._winmm.waveOutUnprepareHeader(self._handle, ctypes.byref(hdr), hdr_size)
             self._pending.clear()
@@ -252,7 +252,7 @@ class Win32WaveOutStream(AudioOutputStream):
             if self._handle is None:
                 return
             self._winmm.waveOutReset(self._handle)
-            hdr_size = ctypes.sizeof(_WAVEHDR)
+            hdr_size = ctypes.sizeof(WAVEHDR)
             for hdr, _ in self._pending:
                 self._winmm.waveOutUnprepareHeader(self._handle, ctypes.byref(hdr), hdr_size)
             self._pending.clear()

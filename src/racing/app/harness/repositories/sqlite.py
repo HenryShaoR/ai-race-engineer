@@ -507,7 +507,7 @@ class SqliteSubscriptionRepository(SubscriptionRepository):
                 )
 
 
-def _row_to_conversation_turn(row: sqlite3.Row) -> ConversationTurnRecord:
+def row_to_conversation_turn(row: sqlite3.Row) -> ConversationTurnRecord:
     raw_tools = row["tool_calls"]
     parsed_tools = json.loads(raw_tools) if raw_tools else []
     raw_latency = row["latency_ms"]
@@ -604,4 +604,4 @@ class SqliteConversationRepository(ConversationRepository):
                 (lim,),
             ).fetchall()
         rows.reverse()
-        return [_row_to_conversation_turn(row) for row in rows]
+        return [row_to_conversation_turn(row) for row in rows]

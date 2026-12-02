@@ -63,7 +63,7 @@ class Turn:
 SAY_PROMPT = "Voice test from the GUI. Read the following out exactly, word for word, and say nothing else:\n{text}"
 
 
-async def _one(text: str) -> AsyncIterator[str]:
+async def one_chunk(text: str) -> AsyncIterator[str]:
     yield text
 
 

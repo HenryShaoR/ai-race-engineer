@@ -15,7 +15,7 @@ from racing.common.units import kph_to_mps, ms_to_s
 _POS_PATTERN = re.compile(r"^p?(\d+)$", re.IGNORECASE)
 
 
-def _resolve_reference_speed_mps(
+def resolve_reference_speed_mps(
     standings: StandingsState,
     own_car: OwnCarState | None,
     session_state: SessionState | None,
@@ -86,7 +86,7 @@ def _derive_gap_between(
     return None, Provenance.UNAVAILABLE
 
 
-def _resolve_player_entry(
+def resolve_player_entry(
     sorted_entries: list[DriverStanding],
     standings: StandingsState,
     own_car: OwnCarState | None,
@@ -272,9 +272,9 @@ class GapService(TelemetryService):
             session_id=read.session.id,
             health=read.health,
             entries=entries,
-            player=_resolve_player_entry(entries, standings, own_car),
+            player=resolve_player_entry(entries, standings, own_car),
             track_length_m=sess_state.track_length_m if sess_state is not None else None,
-            ref_speed_mps=_resolve_reference_speed_mps(standings, own_car, sess_state),
+            ref_speed_mps=resolve_reference_speed_mps(standings, own_car, sess_state),
         )
 
     def leaderboard(self, *, top_n: int = 10, around_player: int = 2) -> Leaderboard | ToolResult:

@@ -203,6 +203,17 @@ def test_no_object_reads_another_objects_private_attributes() -> None:
     assert found == []
 
 
+def test_modules_import_no_private_names() -> None:
+    """A helper another module needs is part of its module's interface: it has a public name."""
+    found = []
+    for mod in MODULES:
+        for node in ast.walk(mod.tree):
+            if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("racing"):
+                found += [f"{mod.path}:{node.lineno} imports {node.module}.{a.name}"
+                          for a in node.names if a.name.startswith("_") and not a.name.startswith("__")]
+    assert found == []
+
+
 def test_tests_import_no_private_names() -> None:
     """Tests use public names, and never import from another test module."""
     found = []

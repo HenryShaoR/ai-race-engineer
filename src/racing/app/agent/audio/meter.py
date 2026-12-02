@@ -13,7 +13,7 @@ from collections.abc import Callable
 from typing import TextIO
 
 from racing.app.agent.audio.io import AudioInputStream
-from racing.app.agent.audio.ptt import _pcm_dbfs
+from racing.app.agent.audio.ptt import pcm_dbfs
 
 
 class LevelMeter:
@@ -26,7 +26,7 @@ class LevelMeter:
     def feed(self, chunk: bytes) -> None:
         if not chunk:
             return
-        dbfs = _pcm_dbfs(chunk)
+        dbfs = pcm_dbfs(chunk)
         self.level_dbfs = dbfs if self.level_dbfs is None else 0.6 * self.level_dbfs + 0.4 * dbfs
         if self.ambient_dbfs is None:
             self.ambient_dbfs = dbfs
