@@ -207,15 +207,18 @@ export interface Recording {
   mtime: number;
 }
 
+/** The host is the PC running the GUI (full access); every other device is a viewer (telemetry only). */
+export type Role = "host" | "viewer";
+
 export interface Status {
+  role: Role;
   db_profile: "live" | "replay";
-  db_path: string;
-  config_error: string | null;
-  processes: ProcInfo[];
   heartbeat: Heartbeat | null;
   active_session: SessionRow | null;
-  /** This browser runs on the GUI's own PC (the config editor is only offered there). */
-  client_local: boolean;
+  // Only the host gets these.
+  db_path?: string;
+  config_error?: string | null;
+  processes?: ProcInfo[];
 }
 
 // What the running engineer publishes (RaceEngineerAgent.status in racing/app/agent/engineer.py).

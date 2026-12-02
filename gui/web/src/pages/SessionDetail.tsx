@@ -13,7 +13,7 @@ import { dateTime, duration, label, num } from "../lib/format";
 import { useGameNames } from "../lib/games";
 import { analyseLaps } from "../lib/laps";
 import type { ConversationTurn, Lap, SessionDetail as Detail, TimelineItem } from "../lib/types";
-import { useLive } from "../stores/live";
+import { useIsHost, useLive } from "../stores/live";
 
 const TABS = [
   { key: "overview", title: "Overview" },
@@ -23,6 +23,7 @@ const TABS = [
   { key: "timeline", title: "Timeline" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
+const HOST_ONLY_TABS: ReadonlySet<TabKey> = new Set(["radio"]); // the radio is not telemetry
 
 function DeleteButton({ sid }: { sid: number }) {
   const navigate = useNavigate();
@@ -44,7 +45,8 @@ function DeleteButton({ sid }: { sid: number }) {
   );
 }
 
-function Header({ detail, isHost }: { detail: Detail; isHost: boolean }) {
+function Header({ detail }: { detail: Detail }) {
+  const isHost = useIsHost();
   const gameName = useGameNames();
   const live = useLive((s) => s.session?.id === detail.id && !detail.ended_at);
   return (
@@ -98,7 +100,8 @@ function TabBody({ tab, detail, laps }: { tab: TabKey; detail: Detail; laps: Lap
   }
 }
 
-export function SessionDetail({ isHost }: { isHost: boolean }) {
+export function SessionDetail() {
+  const isHost = useIsHost();
   const { sid } = useParams();
   const profile = useLive((s) => s.dbProfile);
   const base = `/api/sessions/${sid}`;
@@ -113,9 +116,9 @@ export function SessionDetail({ isHost }: { isHost: boolean }) {
   if (!detail.data) return <div className="page"><p className="muted">Loading…</p></div>;
   return (
     <div className="page">
-      <Header detail={detail.data} isHost={isHost} />
+      <Header detail={detail.data} />
       <nav className="tabs">
-        {TABS.map((t) => <button key={t.key} className={tab === t.key ? "on" : ""} onClick={() => setTab(t.key)}>{t.title}</button>)}
+        {TABS.filter((t) => isHost || !HOST_ONLY_TABS.has(t.key)).map((t) => <button key={t.key} className={tab === t.key ? "on" : ""} onClick={() => setTab(t.key)}>{t.title}</button>)}
       </nav>
       <section className="tab-body">
         <TabBody tab={tab} detail={detail.data} laps={laps.data?.items ?? []} />

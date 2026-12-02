@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import {
   ConfigIcon, DebugIcon, EngineerIcon, ExpandIcon, LiveIcon, ProcessesIcon, SessionsIcon,
@@ -14,7 +14,7 @@ import { Playback } from "./pages/Playback";
 import { Processes } from "./pages/Processes";
 import { SessionDetail } from "./pages/SessionDetail";
 import { Sessions } from "./pages/Sessions";
-import { useLive } from "./stores/live";
+import { useIsHost, useLive } from "./stores/live";
 import "./stores/telemetry";
 
 const PROC_TITLE = { sampler: "Sampler", agent: "Engineer" } as const;
@@ -31,13 +31,13 @@ function ProcStatus({ name }: { name: "sampler" | "agent" }) {
   );
 }
 
-/** Whether this browser runs on the GUI's own PC; config is only offered there. */
-function useIsHost(): boolean | null {
-  const [local, setLocal] = useState<boolean | null>(null);
+/** Ask the server for this browser's role, again after each reconnect (the server may have restarted). */
+function useRoleFromServer(): void {
+  const connected = useLive((s) => s.connected);
   useEffect(() => {
-    api.get<Status>("/api/status").then((s) => setLocal(s.client_local)).catch(() => setLocal(false));
-  }, []);
-  return local;
+    if (!connected) return;
+    api.get<Status>("/api/status").then((s) => useLive.getState().setRole(s.role)).catch(() => {});
+  }, [connected]);
 }
 
 const DEBUG_KEY = "nav-debug-open";
@@ -79,7 +79,9 @@ export function DebugGroup() {
 }
 
 /** The sidebar on wide screens; on a phone the links become a bottom tab bar. */
-function SideBar({ isHost }: { isHost: boolean }) {
+export function SideBar() {
+  const isHost = useIsHost();
+  const viewer = useLive((s) => s.role === "viewer");
   const connected = useLive((s) => s.connected);
   const profile = useLive((s) => s.dbProfile);
   return (
@@ -89,13 +91,13 @@ function SideBar({ isHost }: { isHost: boolean }) {
         <NavLink to="/" end><LiveIcon /><span>Live</span></NavLink>
         <NavLink to="/sessions"><SessionsIcon /><span>Sessions</span></NavLink>
         {isHost ? <NavLink to="/config"><ConfigIcon /><span>Config</span></NavLink> : null}
-        <DebugGroup />
+        {isHost ? <DebugGroup /> : null}
       </nav>
       <div className="sidebar-status">
-        <ProcStatus name="sampler" />
-        <ProcStatus name="agent" />
-        {profile === "replay" || !connected ? (
+        {isHost ? <><ProcStatus name="sampler" /><ProcStatus name="agent" /></> : null}
+        {viewer || profile === "replay" || !connected ? (
           <div className="sidebar-badges">
+            {viewer ? <span title="This device can watch live and past sessions; controls are on the PC running the AI Race Engineer"><Badge tone="info">view only</Badge></span> : null}
             {profile === "replay" ? <span title="Showing the replay database"><Badge tone="info">replay database</Badge></span> : null}
             {connected ? null : <span title="Lost the connection to racing-gui"><Badge tone="bad">disconnected</Badge></span>}
           </div>
@@ -108,26 +110,33 @@ function SideBar({ isHost }: { isHost: boolean }) {
 function HostOnly() {
   return (
     <div className="page">
-      <p className="muted">Configuration can only be changed on the PC running the AI Race Engineer.</p>
+      <p className="muted">View only: this page is only available on the PC running the AI Race Engineer.</p>
     </div>
   );
 }
 
+/** A host-only page: nothing until the role is known, then the page for the host and a notice for a viewer. */
+export function HostPage({ children }: { children: ReactNode }) {
+  const role = useLive((s) => s.role);
+  if (role === null) return null;
+  return role === "host" ? <>{children}</> : <HostOnly />;
+}
+
 export function App() {
   useEffect(() => connectLive(), []);
-  const isHost = useIsHost();
+  useRoleFromServer();
   return (
     <div className="shell">
-      <SideBar isHost={isHost === true} />
+      <SideBar />
       <main>
         <Routes>
           <Route path="/" element={<Dashboard />} />
-          <Route path="/processes" element={<Processes />} />
-          <Route path="/engineer" element={<Engineer />} />
+          <Route path="/processes" element={<HostPage><Processes /></HostPage>} />
+          <Route path="/engineer" element={<HostPage><Engineer /></HostPage>} />
           <Route path="/sessions" element={<Sessions />} />
-          <Route path="/sessions/:sid" element={<SessionDetail isHost={isHost === true} />} />
+          <Route path="/sessions/:sid" element={<SessionDetail />} />
           <Route path="/sessions/:sid/playback" element={<Playback />} />
-          <Route path="/config" element={isHost === null ? null : isHost ? <Config /> : <HostOnly />} />
+          <Route path="/config" element={<HostPage><Config /></HostPage>} />
           <Route path="*" element={<Dashboard />} />
         </Routes>
       </main>
