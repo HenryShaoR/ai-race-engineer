@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from racing.app.harness.repositories.base import RaceRepository, SubscriptionRepository
 from racing.app.harness.services.capabilities import CapabilityService
@@ -44,7 +45,7 @@ class HarnessServices:
         stale_threshold_s: float = 5.0,
         wear_cliff_pct: float | None = None,
     ) -> HarnessServices:
-        common = {"clock": clock, "stale_threshold_s": stale_threshold_s}
+        common: dict[str, Any] = {"clock": clock, "stale_threshold_s": stale_threshold_s}
         subscriptions = SubscriptionService(race_repo, sub_repo)
         tyres = TyreService(race_repo, wear_cliff_pct=wear_cliff_pct, **common)
         fuel = FuelService(race_repo, **common)

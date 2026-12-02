@@ -93,7 +93,8 @@ class Serde:
     @classmethod
     def from_dict(cls: type[T], data: Mapping[str, Any]) -> T:
         kwargs: dict[str, Any] = {}
-        for name, convert, default in _field_converters(cls):
+        # A class is hashable; mypy reads the dataclass instances' __hash__ = None.
+        for name, convert, default in _field_converters(cls):  # type: ignore[arg-type]
             if name in data:
                 kwargs[name] = _pad_fixed_tuple(convert(data[name]), default)
             elif default is MISSING:

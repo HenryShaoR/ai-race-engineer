@@ -105,7 +105,7 @@ def _build_active_hazards(
     """Flagged marshal zones (F1), else flagged sectors, ordered by distance ahead of the player."""
     if flags is None:
         return []
-    where = dict(player_dist=player_dist, track_length_m=track_length_m, ref_speed_mps=ref_speed_mps)
+    where: dict[str, Any] = dict(player_dist=player_dist, track_length_m=track_length_m, ref_speed_mps=ref_speed_mps)
     hazards: list[dict[str, Any]] = []
     if flags.marshal_zones:
         zones = flags.marshal_zones

@@ -31,8 +31,8 @@ from racing.common.canonical import (
     TyresState,
     WeatherState,
 )
-from racing.common.db import UPSERT_SUBSCRIPTION, UPSERT_SUBSCRIPTION_KEEP_PARAMS
-from racing.common.events.catalog import EVENT_CATALOG
+from racing.common.db import UPSERT_SUBSCRIPTION, UPSERT_SUBSCRIPTION_KEEP_PARAMS, inserted_id
+from racing.common.events.catalog import spec_for
 
 _DOMAIN_MODELS: dict[DomainName, type[Any]] = {
     DomainName.SESSION: SessionState,
@@ -84,7 +84,7 @@ def _row_to_session(row: sqlite3.Row) -> SessionRecord:
 
 def _row_to_event(row: sqlite3.Row) -> EventRecord:
     ev_type = str(row["type"])
-    spec = EVENT_CATALOG.get(ev_type)
+    spec = spec_for(ev_type)
     payload_raw = row["payload"]
     payload = json.loads(payload_raw) if payload_raw else {}
     return EventRecord(
@@ -577,7 +577,7 @@ class SqliteConversationRepository(ConversationRepository):
                     record.event_id,
                 ),
             )
-            return int(cur.lastrowid)
+            return inserted_id(cur)
 
     def list_recent(
         self,

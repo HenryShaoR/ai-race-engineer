@@ -20,8 +20,8 @@ def configure_logging(level: str = "INFO", process_name: str = "racing") -> logg
         handler.setFormatter(formatter)
         logger.addHandler(handler)
     else:
-        for handler in logger.handlers:
-            handler.setFormatter(formatter)
+        for existing in logger.handlers:
+            existing.setFormatter(formatter)
 
     logger.propagate = False
     return logging.getLogger(f"racing.{process_name}")

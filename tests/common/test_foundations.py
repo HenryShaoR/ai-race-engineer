@@ -35,9 +35,11 @@ from racing.common.db import apply_migrations, connect_db
 from racing.common.events.catalog import (
     EVENT_CATALOG,
     MANDATORY_EVENT_TYPES,
+    EventType,
     filter_supported_events,
     get_preset_for_session,
     is_mandatory,
+    spec_for,
 )
 from racing.common.logging import configure_logging
 from racing.devtools.record import record_shm, record_udp
@@ -241,6 +243,10 @@ class CanonicalModelTests(unittest.TestCase):
 
 
 class EventCatalogTests(unittest.TestCase):
+    def test_spec_for_looks_up_a_stored_type_name(self) -> None:
+        self.assertIs(spec_for("orange_flag"), EVENT_CATALOG[EventType.ORANGE_FLAG])
+        self.assertIsNone(spec_for("no_such_event"))
+
     def test_mandatory_events_and_presets(self) -> None:
         for mandatory in MANDATORY_EVENT_TYPES:
             self.assertIn(mandatory, EVENT_CATALOG)

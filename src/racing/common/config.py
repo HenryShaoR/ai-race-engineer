@@ -11,11 +11,14 @@ import types
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
-from typing import Any, ClassVar, TypeVar, Union, get_args, get_origin, get_type_hints
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, Union, get_args, get_origin, get_type_hints
 
 from racing.common.games import GAMES
 
-T = TypeVar("T")
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
+
+T = TypeVar("T", bound="DataclassInstance")
 
 CONFIG_PATH = Path("config.yaml")
 DEFAULT_REALTIME_MODEL = "gemini-3.8-live"
@@ -147,7 +150,7 @@ def _check(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
-def _one_of(value: str, allowed: frozenset[str], name: str) -> None:
+def _one_of(value: str | None, allowed: frozenset[str], name: str) -> None:
     _check(value in allowed, f"Invalid {name} '{value}'; expected one of {sorted(allowed)}")
 
 

@@ -20,6 +20,7 @@ from racing.common.events.catalog import (
     EventType,
     get_preset_for_session,
     is_mandatory,
+    spec_for,
 )
 from racing.common.games import tyre_warning_pct
 from racing.common.race_math import lap_fraction, race_laps_remaining
@@ -52,7 +53,7 @@ class SubscriptionService:
         return enrich_capabilities(session.capabilities)
 
     def _is_supported(self, event_type: str, effective_caps: dict[str, Provenance]) -> bool:
-        spec = EVENT_CATALOG.get(event_type)
+        spec = spec_for(event_type)
         if spec is None:
             return False
         if not effective_caps:

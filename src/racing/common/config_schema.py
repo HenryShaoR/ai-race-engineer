@@ -52,9 +52,9 @@ def _node(hint: Any, f: Field, default: Any) -> dict[str, Any]:
     meta = f.metadata
     if isinstance(inner, type) and is_dataclass(inner):
         # An optional section whose default is None (e.g. history_stt): describe its fields anyway.
-        node = _section(inner, default if default is not None else inner())
-        node.update(nullable=nullable, default_null=default is None)
-        return node
+        section = _section(inner, default if default is not None else inner())
+        section.update(nullable=nullable, default_null=default is None)
+        return section
     node: dict[str, Any] = {"type": _LEAF_TYPES.get(inner, "str"), "nullable": nullable}
     if meta.get("secret"):
         node["secret"] = True

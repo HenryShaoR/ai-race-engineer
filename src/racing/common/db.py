@@ -12,6 +12,13 @@ MIGRATIONS_DIR = Path(__file__).with_name("migrations")
 _MIGRATION_PATTERN = re.compile(r"^(\d+)_(.+)\.sql$")
 
 
+def inserted_id(cur: sqlite3.Cursor) -> int:
+    """The row id an INSERT just created."""
+    if cur.lastrowid is None:
+        raise RuntimeError("The statement inserted no row")
+    return cur.lastrowid
+
+
 def connect_db(
     path: Path | str,
     busy_timeout_ms: int = 5000,
