@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from copy import deepcopy
 from dataclasses import dataclass
@@ -24,6 +25,8 @@ from racing.sampler.buffers.base import RawEvent, RawSnapshot
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.decoders.components.game_clock import GameClock
 from racing.sampler.decoders.overrides import FrameOverride, freshness_channels
+
+logger = logging.getLogger("racing.sampler.decoder")
 
 ExtractorFn = Callable[[bytes, Mapping[str, Any]], Any]
 # Parse-cache key under which the tick's view is available to extractors (see view_field).
@@ -124,6 +127,8 @@ class FieldMapDecoder(GameDecoder):
         self._parsed_cache: dict[str, Any] = {}
         self._cached_frame: CanonicalFrame | None = None
         self._last_session_uid: str | None = None
+        # Field paths whose extractor raised: logged once each, so a bad offset is visible.
+        self._failed_fields: set[str] = set()
 
     @property
     def overrides(self) -> tuple[FrameOverride[Any], ...]:
@@ -223,6 +228,13 @@ class FieldMapDecoder(GameDecoder):
             caps.setdefault(field_path, Provenance.NATIVE)
         return caps
 
+    def _log_extract_failure(self, field_path: str) -> None:
+        """Warn (with the traceback) the first time a field fails to decode; it stays unset."""
+        if field_path in self._failed_fields:
+            return
+        self._failed_fields.add(field_path)
+        logger.warning("%s: decoding %s failed; the field stays unset", self.game_id, field_path, exc_info=True)
+
     def _decode_channel_fields(
         self,
         frame: CanonicalFrame,
@@ -240,6 +252,7 @@ class FieldMapDecoder(GameDecoder):
                 if value is not None and spec.transform is not None:
                     value = spec.transform(value)
             except Exception:
+                self._log_extract_failure(field_path)
                 continue
             if value is None or not spec.accepts(value):
                 continue
