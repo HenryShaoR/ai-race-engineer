@@ -7,20 +7,12 @@ import sys
 from unittest import mock
 
 import pytest
-from aiohttp.test_utils import TestClient, TestServer
+from aiohttp.test_utils import TestClient
 
 from racing.gui import tools
-from racing.gui.app import create_app
 from racing.gui.context import GUI
 from racing.gui.supervisor import ProcState
-
-
-def _run(settings, scenario) -> None:
-    async def main() -> None:
-        async with TestClient(TestServer(create_app(settings))) as client:
-            await scenario(client)
-
-    asyncio.run(main())
+from tests.support.gui import run_gui
 
 
 def test_devices_and_bind_run_racing_ptt(settings) -> None:
@@ -39,7 +31,7 @@ def test_devices_and_bind_run_racing_ptt(settings) -> None:
         assert (await client.post("/api/voice/bind", json={"target": "mouse"})).status == 400
 
     with mock.patch("racing.gui.routes.voice.run_json", fake_run_json):
-        _run(settings, scenario)
+        run_gui(settings, scenario)
     assert calls[1][-6:] == ["bind", "--target", "wheel", "--timeout", "15", "--json"]
 
 
@@ -51,7 +43,7 @@ def test_binding_waits_until_the_engineer_is_stopped(settings) -> None:
         assert resp.status == 409 and "Stop the engineer" in (await resp.json())["error"]
         agent.state = ProcState.STOPPED
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_a_failed_press_is_reported(settings) -> None:
@@ -63,7 +55,7 @@ def test_a_failed_press_is_reported(settings) -> None:
         assert resp.status == 422 and "No key pressed" in (await resp.json())["error"]
 
     with mock.patch("racing.gui.routes.voice.run_json", fail):
-        _run(settings, scenario)
+        run_gui(settings, scenario)
 
 
 def test_run_json_reports_errors_and_timeouts(tmp_path) -> None:
@@ -99,5 +91,5 @@ def test_callouts_are_listed_and_played_through_racing_ptt(settings) -> None:
         client.server.app[GUI].supervisor.get("agent").state = ProcState.STOPPED
 
     with mock.patch("racing.gui.routes.voice.run_json", fake_run_json):
-        _run(settings, scenario)
+        run_gui(settings, scenario)
     assert calls[1][-3:] == ["play-callout", "yellow_flag", "--json"]

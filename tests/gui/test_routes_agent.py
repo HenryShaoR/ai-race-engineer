@@ -2,22 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
 import time
 
-from aiohttp.test_utils import TestClient, TestServer
+from aiohttp.test_utils import TestClient
 
 from racing.app.harness.repositories.agent_state import SqliteAgentStateRepository
 from racing.common.db import apply_migrations, connect_db
-from racing.gui.app import create_app
-
-
-def _run(settings, scenario) -> None:
-    async def main() -> None:
-        async with TestClient(TestServer(create_app(settings))) as client:
-            await scenario(client)
-
-    asyncio.run(main())
+from tests.support.gui import run_gui
 
 
 def _publish(settings, *, running: bool, age_s: float = 0.0) -> SqliteAgentStateRepository:
@@ -43,7 +34,7 @@ def test_a_command_is_queued_for_a_running_engineer_and_its_outcome_read_back(se
         assert done["status"] == "done" and done["result"]["text_out"] == "Box, box."
         assert (await client.get("/api/agent/commands/999")).status == 404
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_commands_are_refused_without_a_live_engineer_or_with_bad_input(settings) -> None:
@@ -60,4 +51,4 @@ def test_commands_are_refused_without_a_live_engineer_or_with_bad_input(settings
         empty = {"kind": "text_message", "payload": {"text": "  "}}
         assert (await client.post("/api/agent/commands", json=empty)).status == 400
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
