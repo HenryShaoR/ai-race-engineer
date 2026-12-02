@@ -18,7 +18,7 @@ Only `racing/sampler/games/` (one package per game family) knows any game's data
 
 Every process calls `common/process.install_graceful_shutdown()` first: a supervisor stops a child with Ctrl+Break, which then raises `KeyboardInterrupt` so the session is closed and the heartbeat says `stopped`. A replay started with `--wall-clock` (the default at `--speed > 0`) shifts the recording's timestamps to the current time, so a live agent can follow it.
 
-`ruff check .` (also run by `tests/test_lint.py`) limits functions in `src/` to complexity 12 and 50 statements. `src/racing/devtools/` is exempt (research tools run by hand). Other functions that predate the limits carry `# noqa: C901, PLR0915` on their `def` line; split one, then remove its noqa.
+`ruff check .` (also run by `tests/test_lint.py`) limits functions in `src/` to complexity 12 and 50 statements, with no `noqa` exceptions; `src/racing/devtools/` is exempt (research tools run by hand). It also runs bugbear (`B`) and pyupgrade (`UP`); `integrations/` is exempt from `UP` (the AC app runs on AC's embedded Python 3.3). `mypy` (also run by `tests/test_lint.py`) type-checks the packages listed in `[tool.mypy]` (`common/` and `app/harness/`); add a package there once it is clean.
 
 ## Sampler
 
