@@ -9,6 +9,7 @@ from aiohttp.test_utils import TestClient
 
 from racing.common.recording import read_recording_header
 from racing.gui.context import GUI
+from racing.gui.imports import ImportState
 from racing.gui.supervisor import ProcState
 from tests.support.gui import run_gui
 
@@ -74,10 +75,10 @@ def test_a_broken_recording_is_refused_or_fails_with_its_reason(settings, record
 def test_a_replay_waits_for_a_running_import(settings, recording) -> None:
     async def scenario(client: TestClient) -> None:
         importer = client.server.app[GUI].importer
-        importer.state, importer.recording = "running", "other.rec"
+        importer.state, importer.recording = ImportState.RUNNING, "other.rec"
         body = {"mode": "replay", "replay_path": recording.name, "speed": 0}
         resp = await client.post("/api/processes/sampler/start", json=body)
         assert resp.status == 409 and "other.rec" in (await resp.json())["error"]
-        importer.state = "idle"
+        importer.state = ImportState.IDLE
 
     run_gui(settings, scenario)
