@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import tempfile
 import unittest
 import wave
@@ -33,32 +34,12 @@ from racing.app.agent.voice import (
     synthesize_tone_pcm,
 )
 from racing.app.harness import LocalHarness
-from racing.app.harness.records import EventRecord
 from racing.common.config import PushToTalkConfig, load_config
+from tests.support.events import event_record
 from tests.support.fakes import FakeClock
 from tests.support.voice import FakeAudioInputStream, FakeKeyboardBackend
 
-
-def _event(
-    event_type: str,
-    *,
-    priority: int = 2,
-    critical: bool = False,
-    valid_until: float | None = None,
-    lap: int = 5,
-    payload: dict | None = None,
-) -> EventRecord:
-    return EventRecord(
-        id=1,
-        session_id=1,
-        type=event_type,
-        priority=priority,
-        lap=lap,
-        created_at=100.0,
-        valid_until=valid_until,
-        critical=critical,
-        payload=payload or {},
-    )
+_event = functools.partial(event_record, event_id=1)
 
 
 class CalloutLibraryTests(unittest.TestCase):

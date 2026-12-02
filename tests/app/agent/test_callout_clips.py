@@ -15,21 +15,18 @@ from racing.app.agent.audio.callouts import (
     clip_key,
 )
 from racing.app.harness import EventRecord
-
-
-def _event(event_type: str, **payload: object) -> EventRecord:
-    return EventRecord(id=1, session_id=1, type=event_type, priority=1, lap=3, created_at=0.0, payload=payload)
+from tests.support.events import event_record
 
 
 @pytest.mark.parametrize(("event", "clip"), [
-    (_event("safety_car", status="sc", active=True), "safety_car"),
-    (_event("safety_car", status="vsc", active=True), "virtual_safety_car"),
-    (_event("safety_car", status="sc", ending=True), "safety_car_ending"),
-    (_event("safety_car", status="vsc", ending=True), "virtual_safety_car_ending"),
-    (_event("green_flag", cleared="formation", race_start=True), "race_start"),
-    (_event("green_flag", cleared="sc", restart=True), "race_start"),
-    (_event("green_flag", cleared="yellow"), "green_flag"),
-    (_event("yellow_flag", sector=2), "yellow_flag"),
+    (event_record("safety_car", payload={"status": "sc", "active": True}), "safety_car"),
+    (event_record("safety_car", payload={"status": "vsc", "active": True}), "virtual_safety_car"),
+    (event_record("safety_car", payload={"status": "sc", "ending": True}), "safety_car_ending"),
+    (event_record("safety_car", payload={"status": "vsc", "ending": True}), "virtual_safety_car_ending"),
+    (event_record("green_flag", payload={"cleared": "formation", "race_start": True}), "race_start"),
+    (event_record("green_flag", payload={"cleared": "sc", "restart": True}), "race_start"),
+    (event_record("green_flag", payload={"cleared": "yellow"}), "green_flag"),
+    (event_record("yellow_flag", payload={"sector": 2}), "yellow_flag"),
 ])
 def test_clip_key(event: EventRecord, clip: str) -> None:
     assert clip_key(event) == clip
@@ -44,9 +41,9 @@ def test_every_clip_has_a_phrase_and_its_event_plays_it() -> None:
 def test_a_vsc_without_its_wav_never_plays_the_safety_car_clip(tmp_path: Path) -> None:
     lib = CalloutLibrary(tmp_path)
     (tmp_path / "safety_car.wav").write_bytes(b"not read")  # would fail to load if it were used
-    vsc = lib.clip_for_event(_event("safety_car", status="vsc"))
+    vsc = lib.clip_for_event(event_record("safety_car", payload={"status": "vsc"}))
     assert vsc.pcm_bytes == lib.get_clip("virtual_safety_car").pcm_bytes
-    assert lib.describe_event(_event("safety_car", status="vsc")) == DEFAULT_CALLOUT_PHRASES["virtual_safety_car"]
+    assert lib.describe_event(event_record("safety_car", payload={"status": "vsc"})) == DEFAULT_CALLOUT_PHRASES["virtual_safety_car"]
 
 
 def test_the_clips_of_a_policy_are_its_types_and_their_variants() -> None:

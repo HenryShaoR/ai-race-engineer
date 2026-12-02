@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from racing.app.harness.records import EventRecord
 from racing.app.harness.services.pit_rejoin import pending_penalties, project
+from tests.support.events import event_record
 from tests.support.standings import leaderboard_entry
 
 
 def _event(kind: str, created: float, **payload) -> EventRecord:
-    return EventRecord(id=None, session_id=1, type=kind, priority=1, lap=5, created_at=created,
-                       payload={"category": "penalty", "is_player": True, **payload})
+    """A player's penalty event."""
+    return event_record(kind, priority=1, created_at=created,
+                        payload={"category": "penalty", "is_player": True, **payload})
 
 
 def test_pending_penalties() -> None:

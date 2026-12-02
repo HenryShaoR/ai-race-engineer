@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import sys
 import tempfile
@@ -31,7 +32,6 @@ from racing.app.agent.voice import (
 from racing.app.agent.voice.events import format_proactive_event_prompt
 from racing.app.agent.voice.realtime.transport import redact_ws_url
 from racing.app.harness import LocalHarness
-from racing.app.harness.records import EventRecord
 from racing.cli.harness import main as app_cli
 from racing.common.canonical import Provenance
 from racing.common.config import PushToTalkConfig, RealtimeConfig
@@ -40,6 +40,7 @@ from racing.devtools.inspect_db import inspect_database
 from racing.sampler.buffers.base import RawEvent
 from racing.sampler.buffers.replay import RecordingWriter
 from racing.sampler.games.f1.auto import F1_25_SPEC
+from tests.support.events import event_record
 from tests.support.f1_packets import F1_25_PACKETS
 from tests.support.fakes import FakeClock
 from tests.support.voice import FakeAudioInputStream, FakeKeyboardBackend, FakeWebSocketTransport
@@ -57,29 +58,8 @@ def _write_wav(path: Path, *, sample_rate_hz: int = 24000, duration_ms: int = 40
         wf.writeframes(pcm)
 
 
-def _event(
-    event_type: str,
-    *,
-    priority: int = 2,
-    lap: int = 5,
-    created_at: float = 100.0,
-    valid_until: float | None = 130.0,
-    dedupe_key: str | None = None,
-    payload: dict[str, object] | None = None,
-    critical: bool = False,
-) -> EventRecord:
-    return EventRecord(
-        id=None,
-        session_id=1,
-        type=event_type,
-        priority=priority,
-        lap=lap,
-        created_at=created_at,
-        valid_until=valid_until,
-        dedupe_key=dedupe_key,
-        payload=dict(payload or {}),
-        critical=critical,
-    )
+# These tests' events stay valid until 130 s unless a test says otherwise.
+_event = functools.partial(event_record, valid_until=130.0)
 
 
 def _seed_v4_race_db(db_path: Path, *, now_s: float = 100.0) -> int:
