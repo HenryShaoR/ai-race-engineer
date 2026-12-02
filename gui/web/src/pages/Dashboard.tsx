@@ -14,7 +14,7 @@ import { mixedCompounds } from "../lib/tyres";
 import { useNow } from "../lib/useNow";
 import type { FlagType, Lap, PitEstimate, SessionSummary, TrackOutline, TyreCorner } from "../lib/types";
 import { useDash, useDashSource } from "../lib/dash";
-import { isSessionLive } from "../stores/live";
+import { isSessionLive, useIsHost } from "../stores/live";
 import { HISTORY_S } from "../stores/telemetry";
 
 const SPEED_RPM: SeriesSpec[] = [
@@ -62,6 +62,7 @@ function StartSampler() {
 }
 
 function SessionBanner({ live }: { live: boolean }) {
+  const isHost = useIsHost();
   const session = useDash((s) => s.session);
   const info = useDash((s) => s.domains.session);
   const heartbeat = useDash((s) => s.heartbeat);
@@ -93,7 +94,7 @@ function SessionBanner({ live }: { live: boolean }) {
           </div>
         ) : null}
       </div>
-      {live || samplerUp ? null : <StartSampler />}
+      {live || samplerUp || !isHost ? null : <StartSampler />}
     </div>
   );
 }
@@ -442,6 +443,7 @@ function RadioCard() {
 /** The dashboard's cards; ``banner`` replaces the live session banner (the playback controls). */
 export function Dashboard({ banner }: { banner?: ReactNode } = {}) {
   const live = useIsLive();
+  const isHost = useIsHost();
   return (
     <div className="page">
       {banner ?? <SessionBanner live={live} />}
@@ -459,7 +461,7 @@ export function Dashboard({ banner }: { banner?: ReactNode } = {}) {
         <StandingsCard />
         <div className="stack area-feed">
           <EventsCard />
-          <RadioCard />
+          {isHost ? <RadioCard /> : null}
         </div>
       </div>
     </div>

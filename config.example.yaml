@@ -172,6 +172,7 @@ gui:
   replay_db_path: data/gui_replay.db
   # Directory the GUI lists .rec recordings from
   recordings_dir: data
-  # Allow other devices (e.g. a tablet) to connect. There is no login: anyone on the network can then
-  # start/stop the processes and edit this config, so only use it on a network you trust.
+  # Allow other devices (e.g. a tablet) to connect. They are view only (live and past telemetry; no
+  # controls, config or radio); only this PC has full access. There is no login: anyone on the network
+  # can watch, so only use it on a network you trust.
   allow_remote: false

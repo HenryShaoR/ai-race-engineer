@@ -8,7 +8,8 @@ from aiohttp import web
 
 from racing.app.harness import LocalHarness
 from racing.app.harness.repositories.history import SqliteHistoryRepository
-from racing.gui.context import GUI, is_local_request, json_error
+from racing.gui.access import viewer_allowed
+from racing.gui.context import GUI, json_error, request_role
 
 routes = web.RouteTableDef()
 
@@ -22,6 +23,7 @@ def _int_query(request: web.Request, name: str, default: int, *, low: int, high:
 
 
 @routes.get("/api/sessions")
+@viewer_allowed
 async def list_sessions(request: web.Request) -> web.Response:
     limit = _int_query(request, "limit", 50, low=1, high=500)
     offset = _int_query(request, "offset", 0, low=0, high=10**9)
@@ -57,16 +59,19 @@ async def _history(request: web.Request, fn):
 
 
 @routes.get("/api/sessions/{sid}")
+@viewer_allowed
 async def get_session(request: web.Request) -> web.Response:
     return web.json_response(await _history(request, lambda repo, sid: repo.session(sid)))
 
 
 @routes.get("/api/sessions/{sid}/laps")
+@viewer_allowed
 async def get_laps(request: web.Request) -> web.Response:
     return web.json_response({"items": await _history(request, lambda repo, sid: repo.laps(sid))})
 
 
 @routes.get("/api/sessions/{sid}/samples")
+@viewer_allowed
 async def get_samples(request: web.Request) -> web.Response:
     """?fields=own_car.speed_kph,fuel.fuel_in_tank_kg&max_points=2000&lap=3"""
     names = [n for n in request.query.get("fields", "").split(",") if n]
@@ -84,6 +89,7 @@ async def get_samples(request: web.Request) -> web.Response:
 
 
 @routes.get("/api/sessions/{sid}/frames")
+@viewer_allowed
 async def get_frames(request: web.Request) -> web.Response:
     """Playback frames: ?from=T&to=T (epoch seconds, sample times) and at most ?limit=N of them."""
     try:
@@ -96,6 +102,7 @@ async def get_frames(request: web.Request) -> web.Response:
 
 
 @routes.get("/api/sessions/{sid}/summary")
+@viewer_allowed
 async def get_summary(request: web.Request) -> web.Response:
     """The engineer's race summary (get_race_summary) for this session, as it stood at its end."""
     result = await _history(
@@ -104,6 +111,7 @@ async def get_summary(request: web.Request) -> web.Response:
 
 
 @routes.get("/api/sessions/{sid}/traces")
+@viewer_allowed
 async def get_traces(request: web.Request) -> web.Response:
     """The 10 Hz driving trace: ?lap=3&max_points=5000 (sessions recorded before it existed have none)."""
     max_points = _int_query(request, "max_points", 5000, low=2, high=50000)
@@ -118,8 +126,11 @@ async def get_conversation(request: web.Request) -> web.Response:
 
 
 @routes.get("/api/sessions/{sid}/timeline")
+@viewer_allowed
 async def get_timeline(request: web.Request) -> web.Response:
-    return web.json_response({"items": await _history(request, lambda repo, sid: repo.timeline(sid))})
+    include_turns = request_role(request).is_host  # the radio is not telemetry: viewers get the events
+    items = await _history(request, lambda repo, sid: repo.timeline(sid, include_turns=include_turns))
+    return web.json_response({"items": items})
 
 
 def _is_being_written(repo: SqliteHistoryRepository, sid: int) -> bool:
@@ -133,9 +144,6 @@ def _is_being_written(repo: SqliteHistoryRepository, sid: int) -> bool:
 
 @routes.delete("/api/sessions/{sid}")
 async def delete_session(request: web.Request) -> web.Response:
-    if not is_local_request(request):
-        raise json_error(403, "Sessions can only be deleted on the PC running the AI Race Engineer")
-
     def work(repo: SqliteHistoryRepository, sid: int):
         if _is_being_written(repo, sid):
             return "live"

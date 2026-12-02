@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from unittest import mock
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from racing.common.config_file import read_raw
+from racing.gui.access import FixedRole, Role
 from racing.gui.app import create_app
+from tests.support.gui import run_gui
 
 API_KEY = "AQ.super-secret-key"
 
@@ -118,16 +119,13 @@ def test_a_config_with_moved_keys_loads_with_an_error_and_can_be_fixed(settings,
 
 def test_config_is_only_for_the_host_pc(settings, config_path) -> None:
     async def scenario(client: TestClient) -> None:
-        assert (await (await client.get("/api/status")).json())["client_local"] is True
-        with mock.patch("racing.gui.app.is_local_request", return_value=False), \
-             mock.patch("racing.gui.routes.status.is_local_request", return_value=False):
-            for method, url in (("GET", "/api/config"), ("GET", "/api/config/schema"), ("PUT", "/api/config"),
-                                ("POST", "/api/voice/bind")):
-                assert (await client.request(method, url, json={})).status == 403, url
-            assert (await client.get("/api/sessions")).status == 200  # everything else still works
-            assert (await (await client.get("/api/status")).json())["client_local"] is False
+        assert (await (await client.get("/api/status")).json())["role"] == "viewer"
+        for method, url in (("GET", "/api/config"), ("GET", "/api/config/schema"), ("PUT", "/api/config"),
+                            ("POST", "/api/voice/bind")):
+            assert (await client.request(method, url, json={})).status == 403, url
+        assert read_raw(config_path)["sampler"]["game_id"] == "acc"  # the refused PUT wrote nothing
 
-    _run(settings, scenario)
+    run_gui(settings, scenario, access=FixedRole(Role.VIEWER))
 
 
 def test_gui_settings_need_a_gui_restart(settings, config_path) -> None:

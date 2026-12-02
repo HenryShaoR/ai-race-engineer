@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import type {
   AgentDecision, AgentStatus, ConversationTurn, DomainName, DomainRow, Domains, Heartbeat, LogLine, ProcInfo, ProcName, RaceEvent,
-  ServerMessage, SessionRow,
+  Role, ServerMessage, SessionRow,
 } from "../lib/types";
 
 export const MAX_EVENTS = 100;
@@ -15,6 +15,8 @@ export const MAX_DECISIONS = 300;
 
 export interface LiveState {
   connected: boolean;
+  /** This browser's role, from /api/status; null until it answers. */
+  role: Role | null;
   dbProfile: string;
   session: SessionRow | null;
   heartbeat: Heartbeat | null;
@@ -31,6 +33,7 @@ export interface LiveState {
 
 export const initialState: LiveState = {
   connected: false,
+  role: null,
   dbProfile: "live",
   session: null,
   heartbeat: null,
@@ -138,6 +141,7 @@ export function agentHealth(status: AgentStatus | null, nowS: number): AgentHeal
 interface LiveActions {
   dispatch: (msg: ServerMessage) => void;
   setConnected: (connected: boolean) => void;
+  setRole: (role: Role) => void;
   setLogs: (proc: ProcName, lines: LogLine[]) => void;
 }
 
@@ -145,5 +149,11 @@ export const useLive = create<LiveState & LiveActions>()((set) => ({
   ...initialState,
   dispatch: (msg) => set((state) => reduce(state, msg)),
   setConnected: (connected) => set({ connected }),
+  setRole: (role) => set({ role }),
   setLogs: (proc, lines) => set((state) => ({ logs: { ...state.logs, [proc]: lines.slice(-MAX_LOG_LINES) } })),
 }));
+
+/** Whether this browser is on the host PC (full access); false while unknown, so controls never flash for viewers. */
+export function useIsHost(): boolean {
+  return useLive((s) => s.role === "host");
+}

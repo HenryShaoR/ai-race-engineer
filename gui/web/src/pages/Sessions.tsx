@@ -6,11 +6,12 @@ import { SessionTable } from "../components/SessionTable";
 import { Card, Empty, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 import type { SessionSummary, Status } from "../lib/types";
-import { useLive } from "../stores/live";
+import { useIsHost, useLive } from "../stores/live";
 
 const PAGE = 25;
 
 export function Sessions() {
+  const isHost = useIsHost();
   const profile = useLive((s) => s.dbProfile);
   const activeId = useLive((s) => s.session?.id);
   const [items, setItems] = useState<SessionSummary[]>([]);
@@ -40,14 +41,14 @@ export function Sessions() {
     <div className="page">
       <PageHeader title="Sessions"
                   subtitle={profile === "replay" ? "Sessions replayed from recordings, kept apart from your race history." : "Every session the sampler has recorded."}
-                  actions={(
+                  actions={isHost ? (
                     <span className="segmented">
                       <button className={profile === "live" ? "on" : ""} onClick={() => switchProfile("live")}>Race history</button>
                       <button className={profile === "replay" ? "on" : ""} onClick={() => switchProfile("replay")}>Replays</button>
                     </span>
-                  )} />
+                  ) : undefined} />
       <Card title={total ? `${total} session${total === 1 ? "" : "s"}` : "Sessions"}>
-        {profile === "replay" ? <ImportRecording onImported={load} /> : null}
+        {isHost && profile === "replay" ? <ImportRecording onImported={load} /> : null}
         {error ? <p className="bad-text">{error}</p> : null}
         {items.length === 0 ? <Empty>No sessions in this database yet.</Empty> : (
           <SessionTable items={items} liveId={items.find((s) => s.id === activeId && !s.ended_at)?.id} />

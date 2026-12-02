@@ -61,6 +61,7 @@ UPDATE_GOLDEN=1 python -m pytest tests/golden    # regenerate golden snapshots (
   - the `VoiceBackend` interface;
   - the per-event registries (`_PROMPTS` in `voice/events.py`, `_active_detectors` in `subscriptions/service.py`).
 - **Talk through public interfaces.** Never read or write another object's `_private` attribute, in `src/` or in tests, and never import a private name in a test. If you need it, add a method or property, or let the test inject the collaborator. `tests/test_architecture.py` enforces this.
+- **GUI routes are host-only by default.** Mark a handler `@viewer_allowed` (`gui/access.py`) only when it shows telemetry: no controls, config, radio, logs or paths. See "GUI" in `docs/architecture.md`.
 - **Small units.** ruff limits functions to complexity 12 and 50 statements (devtools are exempt). Split long functions into named helpers, one per step or per section of a result. Never silence them with `# noqa: C901` / `PLR0915`.
 - **Typed data:**
   - frozen dataclasses for values;

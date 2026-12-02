@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from racing.gui.context import GUI, GuiContext, is_local_request
+from racing.gui.access import AccessPolicy, Role, is_viewer_allowed
+from racing.gui.context import GUI, GuiContext, request_role
 from racing.gui.dbaccess import DbAccess
 from racing.gui.imports import RecordingImport
 from racing.gui.live import LiveHub
@@ -23,7 +24,6 @@ from racing.gui.tools import PTT_MODULE
 logger = logging.getLogger("racing.gui")
 Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 VITE_DEV_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
-HOST_ONLY_PREFIXES = ("/api/config", "/api/voice")
 
 NOT_BUILT_PAGE = """<!doctype html><meta charset="utf-8"><title>AI Race Engineer</title>
 <body style="font-family:system-ui;max-width:40rem;margin:4rem auto;line-height:1.5">
@@ -44,19 +44,23 @@ def _origin_allowed(request: web.Request, settings: GuiSettings) -> bool:
     return origin in allowed
 
 
+VIEW_ONLY_REFUSAL = "View only: this can only be done on the PC running the AI Race Engineer"
+
+
 @web.middleware
 async def access_middleware(request: web.Request, handler: Handler) -> web.StreamResponse:
     """API and WebSocket calls must come from the GUI's own pages (no cross-site requests).
 
-    Configuration (and binding push-to-talk, which writes it) is only for the PC the GUI runs on:
-    other devices on the network can watch and drive sessions but not see or change config.yaml.
+    The host (the PC the GUI runs on) may call everything; other devices on the network view:
+    only handlers marked ``@viewer_allowed`` (live and past telemetry) answer them.
     """
-    settings = request.app[GUI].settings
+    gui = request.app[GUI]
+    role = request_role(request)
     guarded = request.path.startswith("/api/") or request.path == "/ws"
-    if guarded and not _origin_allowed(request, settings):
+    if guarded and not _origin_allowed(request, gui.settings):
         return web.json_response({"error": "cross-origin request refused"}, status=403)
-    if request.path.startswith(HOST_ONLY_PREFIXES) and not is_local_request(request):
-        return web.json_response({"error": "Configuration can only be opened on the PC running the GUI"}, status=403)
+    if guarded and role is Role.VIEWER and not is_viewer_allowed(request.match_info.handler):
+        return web.json_response({"error": VIEW_ONLY_REFUSAL}, status=403)
     try:
         return await handler(request)
     except web.HTTPException:
@@ -125,7 +129,10 @@ async def _background(app: web.Application) -> AsyncIterator[None]:
     gui.db.close()
 
 
-def create_app(settings: GuiSettings, *, supervisor_options: dict | None = None) -> web.Application:
+def create_app(
+    settings: GuiSettings, *, supervisor_options: dict | None = None, access: AccessPolicy | None = None
+) -> web.Application:
+    """The GUI app; ``access`` decides each request's role (default: this PC hosts, others view)."""
     app = web.Application(middlewares=[access_middleware])
     db = DbAccess(settings)
     hub = LiveHub(db)
@@ -133,7 +140,8 @@ def create_app(settings: GuiSettings, *, supervisor_options: dict | None = None)
                             **(supervisor_options or {}))
     meter = MicMeter([settings.python_exe, "-m", PTT_MODULE, "meter", "--json"], cwd=settings.workdir)
     importer = RecordingImport(python_exe=settings.python_exe, cwd=settings.workdir)
-    app[GUI] = GuiContext(settings=settings, db=db, hub=hub, supervisor=supervisor, meter=meter, importer=importer)
+    app[GUI] = GuiContext(settings=settings, db=db, hub=hub, supervisor=supervisor, meter=meter, importer=importer,
+                          access=access or AccessPolicy())
     add_routes(app)
     _add_static(app, settings)
     app.cleanup_ctx.append(_background)
