@@ -17,9 +17,10 @@ import subprocess
 import sys
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import racing
 
@@ -29,7 +30,7 @@ Publish = Callable[[dict[str, Any]], None]
 _SRC_DIR = Path(racing.__file__).resolve().parents[1]
 
 
-class ProcState(str, enum.Enum):
+class ProcState(enum.StrEnum):
     STOPPED = "stopped"
     RUNNING = "running"
     STOPPING = "stopping"
@@ -178,7 +179,7 @@ class ManagedProcess:
             try:
                 await asyncio.wait_for(asyncio.shield(watch), timeout=wait_s)
                 return
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 self.logs.append("gui", f"{self.name} still running after {wait_s:.0f}s; escalating")
         await watch
 

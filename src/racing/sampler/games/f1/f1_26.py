@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import struct
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from racing.common.canonical import CanonicalFrame, NativeCode, OwnCarState
 from racing.sampler.buffers.base import RawSnapshot

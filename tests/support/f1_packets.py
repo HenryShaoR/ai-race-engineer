@@ -7,7 +7,8 @@ extra session tail, car status fields and car telemetry 2 packet.
 from __future__ import annotations
 
 import struct
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from racing.sampler.games.f1.f1_25 import (
     F1_25_SPEC,
@@ -381,7 +382,7 @@ class F1PacketWriter:
             d = cars.get(idx, {})
             wear = d.get("tyres_wear", (5.0, 5.0, 6.0, 6.0))
             values = dict.fromkeys(record.type._fields, 0)
-            values.update(zip(wheels("tyre_wear"), (float(w) for w in wear)))
+            values.update(zip(wheels("tyre_wear"), (float(w) for w in wear), strict=True))
             values["front_left_wing_damage"] = int(d.get("fl_wing_damage", 0))
             values["front_right_wing_damage"] = int(d.get("fr_wing_damage", 0))
             # Any other CarDamage field by its record name, e.g. floor_damage=30.

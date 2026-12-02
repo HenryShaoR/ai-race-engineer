@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 import struct
 import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import IntEnum
 from pathlib import Path
-from typing import Callable, Iterator
 
 from racing.common.recording import RECORDING_MAGIC, RecordingHeader, parse_recording_header
 from racing.sampler.buffers.base import RawEvent, RawSnapshot, SlotStore, TelemetryBuffer

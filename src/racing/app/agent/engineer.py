@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from racing.app.agent.audio.callouts import CalloutLibrary, callout_clips
 from racing.app.agent.audio.io import AudioIO

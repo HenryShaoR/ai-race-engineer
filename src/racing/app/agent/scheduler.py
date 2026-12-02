@@ -6,9 +6,9 @@ import asyncio
 import heapq
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from enum import Enum, IntEnum
-from typing import Callable
+from enum import IntEnum, StrEnum
 
 from racing.app.agent.audio.callouts import CalloutLibrary
 from racing.app.agent.audio.io import AudioIO
@@ -26,7 +26,6 @@ class CancellationToken:
         self._cancelled = False
         self._reason: str | None = None
         self._event: asyncio.Event | None = None
-        self._callbacks: list[Callable[[], None]] = []
 
     @property
     def is_cancelled(self) -> bool:
@@ -36,25 +35,14 @@ class CancellationToken:
     def reason(self) -> str | None:
         return self._reason
 
-    def on_cancel(self, callback: Callable[[], None]) -> None:
-        """Register a synchronous callback invoked when cancelled."""
-        if self._cancelled:
-            callback()
-            return
-        self._callbacks.append(callback)
-
     def cancel(self, reason: str = "cancelled") -> None:
-        """Mark cancelled, wake waiters, and notify registered callbacks."""
+        """Mark cancelled and wake waiters."""
         if self._cancelled:
             return
         self._cancelled = True
         self._reason = reason
         if self._event is not None:
             self._event.set()
-        callbacks = list(self._callbacks)
-        self._callbacks.clear()
-        for cb in callbacks:
-            cb()
 
     async def wait(self) -> None:
         """Suspend until cancelled."""
@@ -66,7 +54,7 @@ class CancellationToken:
             await self._event.wait()
 
 
-class TurnKind(str, Enum):
+class TurnKind(StrEnum):
     """Category of speech item managed by TurnScheduler."""
 
     DRIVER = "driver"
@@ -311,14 +299,14 @@ class TurnScheduler:
             token.cancel(reason=reason)
         try:
             await self._backend.cancel()
-        except Exception:
-            pass
+        except Exception:  # cancelling is best effort; the local audio is flushed regardless
+            logger.debug("Voice backend cancel failed", exc_info=True)
         self._audio_io.flush_output()
 
         if task is not None and not task.done():
             try:
                 await asyncio.wait_for(asyncio.shield(task), timeout=0.15)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
+            except (TimeoutError, asyncio.CancelledError):
                 if not task.done():
                     task.cancel()
                     try:
@@ -519,7 +507,7 @@ class TurnScheduler:
             if self._callout_chunk_delay_s > 0:
                 try:
                     await asyncio.wait_for(token.wait(), timeout=self._callout_chunk_delay_s)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     pass
                 if token.is_cancelled:
                     self._audio_io.flush_output()
@@ -650,7 +638,7 @@ class TurnScheduler:
         if worker is not None and not worker.done():
             try:
                 await asyncio.wait_for(worker, timeout=0.2)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
+            except (TimeoutError, asyncio.CancelledError):
                 if not worker.done():
                     worker.cancel()
                     try:

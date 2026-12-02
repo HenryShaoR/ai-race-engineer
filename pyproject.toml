@@ -15,8 +15,10 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "mypy>=1.10",
     "pytest>=8.0",
     "ruff>=0.6",
+    "types-PyYAML",
 ]
 local-stt = [
     "faster-whisper>=1.0",
@@ -68,15 +70,30 @@ where = ["src"]
 pythonpath = ["src", "."]
 testpaths = ["tests"]
 
+[tool.mypy]
+# The type-checked packages; add one once `mypy` is clean on it.
+files = ["src/racing/common", "src/racing/app/harness"]
+mypy_path = "src"
+check_untyped_defs = true
+ignore_missing_imports = true
+# Errors in modules outside `files` (reached through imports) are not reported.
+follow_imports = "silent"
+warn_unused_ignores = true
+
 [tool.ruff]
 line-length = 120
 src = ["src", "."]
 extend-exclude = ["gui/web"]
 
 [tool.ruff.lint]
-# C901/PLR0915 keep god functions out of src/. The functions that predate the limits carry a
-# "noqa: C901, PLR0915" on their def line: split one, then drop its noqa.
-select = ["F", "I", "C901", "PLR0915"]
+# C901/PLR0915 keep god functions out of src/ (never silenced with a noqa).
+select = ["F", "I", "B", "UP", "C901", "PLR0915"]
+# B027: an empty, non-abstract method is an optional hook (EventRule.reset, STT.warm_up).
+ignore = ["B027"]
+
+[tool.ruff.lint.flake8-bugbear]
+# Frozen dataclasses: safe as argument defaults.
+extend-immutable-calls = ["racing.app.agent.audio.AudioFormat", "racing.app.agent.audio.io.AudioFormat"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 12
@@ -85,8 +102,10 @@ max-complexity = 12
 max-statements = 50
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["C901", "PLR0915"]
-"integrations/**" = ["C901", "PLR0915"]
+# B023: test helpers defined in a loop run within that iteration.
+"tests/**" = ["C901", "PLR0915", "B023"]
+# Runs in Assetto Corsa's embedded Python 3.3: no modern syntax.
+"integrations/**" = ["C901", "PLR0915", "UP"]
 # Research and debug tools: run rarely, by hand.
 "src/racing/devtools/**" = ["C901", "PLR0915"]
 

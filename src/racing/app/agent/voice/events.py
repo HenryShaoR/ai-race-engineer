@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import math
 import re
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from racing.app.agent.voice.base import Turn, TurnSource
 from racing.app.harness import EventRecord, Harness

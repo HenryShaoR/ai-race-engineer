@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable, Hashable, Mapping
 from dataclasses import dataclass, field
-from typing import Callable, Hashable, Mapping, Protocol
+from typing import Protocol
 
 from racing.sampler.buffers.base import RawEvent, RawSlot, RawSnapshot, TelemetryBuffer
 from racing.sampler.buffers.shm_consistency import Consistency, ContentCompare, WriteGuard

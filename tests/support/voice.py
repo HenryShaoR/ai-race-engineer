@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import types
 from collections import deque
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from racing.app.agent.audio import AudioFormat, AudioInputStream, KeyboardBackend, key_name_to_vk
 from racing.app.agent.voice.base import Turn

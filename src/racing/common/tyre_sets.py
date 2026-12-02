@@ -28,7 +28,9 @@ class TyreSet:
     @classmethod
     def of(cls, tyres: TyresState | None) -> TyreSet | None:
         """The set ``tyres`` describe, or None when no corner reports wear."""
-        worn = tyres.most_worn() if tyres is not None else None
+        if tyres is None:
+            return None
+        worn = tyres.most_worn()
         if worn is None:
             return None
         corners = tuple((getattr(tyres, c).compound, getattr(tyres, c).wear_pct) for c in CORNERS)
@@ -50,7 +52,7 @@ class TyreSet:
             return []
         return [
             name
-            for name, (compound, wear), (was_compound, was_wear) in zip(CORNERS, self.corners, earlier.corners)
+            for name, (compound, wear), (was_compound, was_wear) in zip(CORNERS, self.corners, earlier.corners, strict=True)
             if (compound is not None and was_compound is not None and compound != was_compound)
             or (wear is not None and was_wear is not None and wear < was_wear - NEW_SET_WEAR_DROP_PCT)
         ]

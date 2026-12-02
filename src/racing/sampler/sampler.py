@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import time
-from typing import Callable, Iterable
+from collections.abc import Callable, Iterable
 
 from racing.common.canonical import CanonicalFrame, NativeCode
 from racing.sampler.buffers.base import TelemetryBuffer

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from racing.app.harness.records import EventRecord
 from racing.app.harness.repositories.base import (
@@ -19,6 +20,7 @@ from racing.common.events.catalog import (
     EventType,
     get_preset_for_session,
     is_mandatory,
+    spec_for,
 )
 from racing.common.games import tyre_warning_pct
 from racing.common.race_math import lap_fraction, race_laps_remaining
@@ -51,7 +53,7 @@ class SubscriptionService:
         return enrich_capabilities(session.capabilities)
 
     def _is_supported(self, event_type: str, effective_caps: dict[str, Provenance]) -> bool:
-        spec = EVENT_CATALOG.get(event_type)
+        spec = spec_for(event_type)
         if spec is None:
             return False
         if not effective_caps:
@@ -143,7 +145,6 @@ class SubscriptionService:
     ) -> dict[str, SubscriptionRecord]:
         if curr_lap is None:
             return rows
-        updated = False
         for ev_type, row in list(rows.items()):
             if row.muted_until_lap is not None and curr_lap >= row.muted_until_lap:
                 self._sub_repo.upsert(
@@ -160,8 +161,7 @@ class SubscriptionService:
                     params=row.params,
                     muted_until_lap=None,
                 )
-                updated = True
-        return rows if not updated else rows
+        return rows
 
     def _detect_active_state(
         self,

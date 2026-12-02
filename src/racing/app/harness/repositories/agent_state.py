@@ -9,7 +9,7 @@ import json
 import sqlite3
 from typing import Any
 
-from racing.common.db import UPSERT_AGENT_STATUS
+from racing.common.db import UPSERT_AGENT_STATUS, inserted_id
 
 COMMAND_KINDS = frozenset({"text_message", "say", "test_callout", "cancel_speech"})
 COMMAND_MAX_AGE_S = 30.0
@@ -33,7 +33,7 @@ class SqliteAgentStateRepository:
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (session_id, event_id, event_type, lap, float(created_at), action, reason),
             )
-            return int(cur.lastrowid)
+            return inserted_id(cur)
 
     def decisions_since(self, cursor: int, session_id: int, limit: int = 500) -> list[dict[str, Any]]:
         rows = self._conn.execute(
@@ -85,7 +85,7 @@ class SqliteAgentStateRepository:
                 "INSERT INTO agent_commands (created_at, kind, payload) VALUES (?, ?, ?)",
                 (float(created_at), kind, json.dumps(payload, separators=(",", ":"))),
             )
-            return int(cur.lastrowid)
+            return inserted_id(cur)
 
     def take_pending_commands(self, now: float, max_age_s: float = COMMAND_MAX_AGE_S) -> list[dict[str, Any]]:
         """The pending commands, now marked running. Ones older than ``max_age_s`` are expired instead:

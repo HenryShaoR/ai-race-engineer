@@ -14,11 +14,17 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Mapping
 
 from racing.common.canonical import CanonicalFrame, Provenance, SessionType
-from racing.common.db import CURRENT_STATE_COLUMNS, CURRENT_STATE_KEYS, UPSERT_HEARTBEAT, on_conflict_update
+from racing.common.db import (
+    CURRENT_STATE_COLUMNS,
+    CURRENT_STATE_KEYS,
+    UPSERT_HEARTBEAT,
+    inserted_id,
+    on_conflict_update,
+)
 from racing.sampler.decoders.base import GameDecoder
 from racing.sampler.sinks.base import WriteBatch
 
@@ -113,7 +119,7 @@ class SessionStore:
                 """,
                 (meta.uid, self.game_id, meta.track, meta.session_type, started_at, meta.capabilities),
             )
-            self.session_id = int(cur.lastrowid)
+            self.session_id = inserted_id(cur)
             verb = "Started"
         self._uid = meta.uid
         logger.info(

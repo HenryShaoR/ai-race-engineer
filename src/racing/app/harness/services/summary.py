@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Any, Callable
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from racing.app.harness.records import ToolResult
-from racing.app.harness.repositories.base import RaceRepository
+from racing.app.harness.repositories.base import RaceRepository, SessionRecord
 from racing.app.harness.services.ers import ErsService
 from racing.app.harness.services.events import EventQueryService
 from racing.app.harness.services.fuel import FuelService, FuelStatus
@@ -70,71 +71,24 @@ class RaceSummaryService:
             self._repo, now, self._stale_threshold_s, latest_ts
         )
 
-        sess_snap = snapshots.get(DomainName.SESSION)
-        own_snap = snapshots.get(DomainName.OWN_CAR)
-        weather_snap = snapshots.get(DomainName.WEATHER)
-        flags_snap = snapshots.get(DomainName.FLAGS)
+        def state(domain: DomainName) -> Any:
+            snap = snapshots.get(domain)
+            return snap.state if snap is not None else None
 
-        sess_state = sess_snap.state if sess_snap is not None else None
-        own_car = own_snap.state if own_snap is not None else None
-        weather = weather_snap.state if weather_snap is not None else None
-        flags = flags_snap.state if flags_snap is not None else None
-
+        own_car = state(DomainName.OWN_CAR)
         tyres = self._tyres.tyre_status()
         fuel = self._fuel.fuel_status()
-        gaps_section = self._gaps_section(own_car)
-        events_res = self._events.get_recent_events(n=5)
-        standings_snap = snapshots.get(DomainName.STANDINGS)
-
-        strategy_section = {
-            "in_pits": own_car.in_pits if own_car is not None else None,
-            "pit_stops": _player_pit_stops(standings_snap.state if standings_snap is not None else None),
-            "refueling_allowed": None if isinstance(fuel, ToolResult) else fuel.refueling_allowed,
-            "fuel_saving_needed": None if isinstance(fuel, ToolResult) else fuel.finish.fuel_saving_needed,
-            "pit_needed_for_fuel": None if isinstance(fuel, ToolResult) else fuel.finish.pit_needed_for_fuel,
-            "estimated_tyre_laps_to_cliff": None if isinstance(tyres, ToolResult) else tyres.laps_to_cliff,
-            "wing_damage_fl_pct": own_car.wing_damage_fl_pct if own_car is not None else None,
-            "wing_damage_fr_pct": own_car.wing_damage_fr_pct if own_car is not None else None,
-            "mandatory_pit_done": own_car.mandatory_pit_done if own_car is not None else None,
-        }
-
-        car_settings = {
-            key: getattr(own_car, key)
-            for key in ("brake_bias_pct", "tc_level", "abs_level", "engine_map")
-            if own_car is not None and getattr(own_car, key) is not None
-        }
-
+        events = _data(self._events.get_recent_events(n=5))
         summary = {
-            "session": {
-                "session_id": session.id,
-                "game_id": session.game_id,
-                "track": session.track,
-                "session_type": session.session_type.value,
-                "current_lap": own_car.current_lap if own_car is not None else None,
-                "total_laps": sess_state.total_laps if sess_state is not None else None,
-                "session_time_left_s": (
-                    sess_state.session_time_left_s if sess_state is not None else None
-                ),
-                "last_lap_time_ms": own_car.last_lap_time_ms if own_car is not None else None,
-                "best_lap_time_ms": own_car.best_lap_time_ms if own_car is not None else None,
-            },
-            "position_and_gaps": gaps_section,
+            "session": _session_section(session, state(DomainName.SESSION), own_car),
+            "position_and_gaps": self._gaps_section(own_car),
             "tyres": _tyre_section(tyres),
             "fuel": _fuel_section(fuel),
             "ers": self._ers_section(),
-            "conditions": {
-                "flag": flags.flag.value if flags is not None else None,
-                "safety_car": flags.safety_car.value if flags is not None else None,
-                "weather_condition": weather.weather_condition if weather is not None else None,
-                "air_temp_c": weather.air_temp_c if weather is not None else None,
-                "track_temp_c": weather.track_temp_c if weather is not None else None,
-                "rain_pct": weather.rain_pct if weather is not None else None,
-                "rain_chance_pct": weather.rain_chance_pct if weather is not None else None,
-                "track_grip": weather.track_grip if weather is not None else None,
-            },
-            "car_settings": car_settings,
-            "strategy": strategy_section,
-            "recent_events": events["events"] if (events := _data(events_res)) is not None else [],
+            "conditions": _conditions_section(state(DomainName.FLAGS), state(DomainName.WEATHER)),
+            "car_settings": _car_settings(own_car),
+            "strategy": _strategy_section(own_car, state(DomainName.STANDINGS), fuel, tyres),
+            "recent_events": events["events"] if events is not None else [],
             "subscriptions": self._subscriptions.active_summary(),
             "telemetry": health,
         }
@@ -178,6 +132,60 @@ class RaceSummaryService:
 def _data(res: ToolResult) -> dict[str, Any] | None:
     """A tool result's data when it is available."""
     return res.data if res.available and res.data is not None else None
+
+
+def _session_section(session: SessionRecord, sess_state: Any, own_car: Any) -> dict[str, Any]:
+    has_car, has_session = own_car is not None, sess_state is not None
+    return {
+        "session_id": session.id,
+        "game_id": session.game_id,
+        "track": session.track,
+        "session_type": session.session_type.value,
+        "current_lap": own_car.current_lap if has_car else None,
+        "total_laps": sess_state.total_laps if has_session else None,
+        "session_time_left_s": sess_state.session_time_left_s if has_session else None,
+        "last_lap_time_ms": own_car.last_lap_time_ms if has_car else None,
+        "best_lap_time_ms": own_car.best_lap_time_ms if has_car else None,
+    }
+
+
+def _conditions_section(flags: Any, weather: Any) -> dict[str, Any]:
+    section: dict[str, Any] = {
+        "flag": flags.flag.value if flags is not None else None,
+        "safety_car": flags.safety_car.value if flags is not None else None,
+    }
+    for key in ("weather_condition", "air_temp_c", "track_temp_c", "rain_pct", "rain_chance_pct", "track_grip"):
+        section[key] = getattr(weather, key) if weather is not None else None
+    return section
+
+
+def _car_settings(own_car: Any) -> dict[str, Any]:
+    """The driver-adjustable settings the game reports (only those it does)."""
+    if own_car is None:
+        return {}
+    keys = ("brake_bias_pct", "tc_level", "abs_level", "engine_map")
+    return {key: getattr(own_car, key) for key in keys if getattr(own_car, key) is not None}
+
+
+def _strategy_section(
+    own_car: Any, standings: Any, fuel: FuelStatus | ToolResult, tyres: TyreStatus | ToolResult
+) -> dict[str, Any]:
+    known_fuel = None if isinstance(fuel, ToolResult) else fuel
+    car = {
+        key: getattr(own_car, key) if own_car is not None else None
+        for key in ("in_pits", "wing_damage_fl_pct", "wing_damage_fr_pct", "mandatory_pit_done")
+    }
+    return {
+        "in_pits": car["in_pits"],
+        "pit_stops": _player_pit_stops(standings),
+        "refueling_allowed": known_fuel.refueling_allowed if known_fuel is not None else None,
+        "fuel_saving_needed": known_fuel.finish.fuel_saving_needed if known_fuel is not None else None,
+        "pit_needed_for_fuel": known_fuel.finish.pit_needed_for_fuel if known_fuel is not None else None,
+        "estimated_tyre_laps_to_cliff": None if isinstance(tyres, ToolResult) else tyres.laps_to_cliff,
+        "wing_damage_fl_pct": car["wing_damage_fl_pct"],
+        "wing_damage_fr_pct": car["wing_damage_fr_pct"],
+        "mandatory_pit_done": car["mandatory_pit_done"],
+    }
 
 
 def _tyre_section(tyres: TyreStatus | ToolResult) -> dict[str, Any]:

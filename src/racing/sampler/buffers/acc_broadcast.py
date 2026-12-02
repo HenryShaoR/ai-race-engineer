@@ -23,8 +23,9 @@ import socket
 import struct
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Protocol
 
 from racing.sampler.buffers.base import RawEvent, RawSnapshot, SlotStore, TelemetryBuffer
 from racing.sampler.protocols.acc_broadcast import (
@@ -354,7 +355,7 @@ class AccBroadcastBuffer(TelemetryBuffer):
                 return
             try:
                 data, _addr = sock.recvfrom(65535)
-            except socket.timeout:
+            except TimeoutError:
                 data = None
             except ConnectionResetError:
                 data = None  # nothing listening on the game port yet
@@ -369,8 +370,3 @@ class AccBroadcastBuffer(TelemetryBuffer):
                 self._waiting_logged = True
                 logger.info("Waiting for ACC broadcasting to answer (is the game running?)")
             self.pump()
-
-    def _pop_events_locked(self) -> list[RawEvent]:
-        drained = list(self._events)
-        self._events.clear()
-        return drained

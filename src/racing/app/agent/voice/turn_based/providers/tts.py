@@ -8,8 +8,9 @@ import logging
 import re
 import shutil
 import subprocess
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any
 
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import TTS
@@ -236,13 +237,13 @@ class PiperTTS(TTS):
             pcm_chunks = [chunk.audio_int16_bytes for chunk in self._voice_obj.synthesize(text)]
             rate = int(getattr(self._voice_obj.config, "sample_rate", self.sample_rate_hz))
             return AudioFrame(pcm_bytes=b"".join(pcm_chunks), sample_rate_hz=rate, channels=1)
-        except ImportError:
+        except ImportError as exc:
             piper_bin = shutil.which("piper")
             if piper_bin is None:
                 raise RuntimeError(
                     "piper-tts is not installed and 'piper' binary was not found on PATH; "
                     "install `piper-tts` or use provider 'gemini'/'openai'."
-                )
+                ) from exc
             cmd = [piper_bin, "--model", model_path, "--output_raw"]
             if config_path is not None:
                 cmd.extend(["--config", config_path])
@@ -254,7 +255,7 @@ class PiperTTS(TTS):
             )
             if proc.returncode != 0:
                 err = proc.stderr.decode("utf-8", errors="replace").strip()
-                raise RuntimeError(f"Piper CLI TTS failed ({proc.returncode}): {err}")
+                raise RuntimeError(f"Piper CLI TTS failed ({proc.returncode}): {err}") from None
             usable = len(proc.stdout) - (len(proc.stdout) % 2)
             return AudioFrame(
                 pcm_bytes=proc.stdout[:usable],

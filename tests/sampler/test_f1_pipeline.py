@@ -1046,7 +1046,7 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             # First sampler process runs ticks 1-2 for session_uid=777 and stops cleanly
             buf1 = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
             buf1.open()
-            for ch, payload in _sample_f1_packets(session_uid=777, lap=3, speed_kph=280).items():
+            for payload in _sample_f1_packets(session_uid=777, lap=3, speed_kph=280).values():
                 buf1.ingest_datagram(payload, timestamp_s=10.0)
             s1 = Sampler(buffer=buf1, decoder=F1_25_SPEC.build_decoder(), conn=conn)
             s1.tick()
@@ -1057,12 +1057,12 @@ class RulesSinksAndSamplerTests(unittest.TestCase):
             # Second sampler process restarts mid-race with same session_uid=777
             buf2 = UdpBuffer(classifier=classify_f1_packet, bind_socket=False)
             buf2.open()
-            for ch, payload in _sample_f1_packets(session_uid=777, lap=4, speed_kph=305).items():
+            for payload in _sample_f1_packets(session_uid=777, lap=4, speed_kph=305).values():
                 buf2.ingest_datagram(payload, timestamp_s=12.0)
             s2 = Sampler(buffer=buf2, decoder=F1_25_SPEC.build_decoder(), conn=conn)
             s2.tick()
             self.assertEqual(s2.session_id, first_id)
-            for ch, payload in _sample_f1_packets(session_uid=777, lap=5, last_lap_ms=83200, speed_kph=310).items():
+            for payload in _sample_f1_packets(session_uid=777, lap=5, last_lap_ms=83200, speed_kph=310).values():
                 buf2.ingest_datagram(payload, timestamp_s=12.5)
             s2.tick()
             buf2.close()

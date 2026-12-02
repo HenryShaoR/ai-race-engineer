@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Callable
+from collections.abc import Callable
 
 from racing.app.harness.records import EventRecord
 from racing.app.harness.repositories.base import RaceRepository

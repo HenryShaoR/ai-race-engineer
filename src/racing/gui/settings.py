@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,6 +10,12 @@ from pathlib import Path
 from racing.common.config import AppConfig
 
 STATIC_DIR = Path(__file__).with_name("static")
+
+
+def this_pc_names() -> tuple[str, ...]:
+    """The names other devices may reach this PC by, besides its addresses (lower case)."""
+    name = socket.gethostname().lower()
+    return (name, f"{name}.local") if name else ()
 
 
 @dataclass
@@ -29,6 +36,8 @@ class GuiSettings:
     # Start the sampler and the engineer with the server (off unless the config or caller asks).
     autostart: bool = False
     extra_origins: tuple[str, ...] = field(default_factory=tuple)
+    # Host-header names API calls may use besides an IP address and localhost (DNS-rebinding guard).
+    host_names: tuple[str, ...] = field(default_factory=this_pc_names)
 
     @classmethod
     def from_config(cls, cfg: AppConfig, workdir: Path, **overrides: object) -> GuiSettings:

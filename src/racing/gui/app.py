@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import logging
-from typing import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from urllib.parse import urlsplit
 
 from aiohttp import web
@@ -44,12 +45,28 @@ def _origin_allowed(request: web.Request, settings: GuiSettings) -> bool:
     return origin in allowed
 
 
+def _host_allowed(request: web.Request, settings: GuiSettings) -> bool:
+    """The Host header names this PC: an IP address, localhost, or the PC's own name.
+
+    A DNS-rebinding page reaches 127.0.0.1 under its own domain, which the browser puts in Host
+    (and in Origin, so the origin check alone would pass it as the host)."""
+    hostname = (urlsplit(f"//{request.host}").hostname or "").lower()
+    if hostname == "localhost" or hostname in settings.host_names:
+        return True
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        return False
+    return True
+
+
 VIEW_ONLY_REFUSAL = "View only: this can only be done on the PC running the AI Race Engineer"
 
 
 @web.middleware
 async def access_middleware(request: web.Request, handler: Handler) -> web.StreamResponse:
-    """API and WebSocket calls must come from the GUI's own pages (no cross-site requests).
+    """API and WebSocket calls must come from the GUI's own pages (no cross-site requests), addressed
+    to this PC by an IP address or its own name (no DNS rebinding).
 
     The host (the PC the GUI runs on) may call everything; other devices on the network view:
     only handlers marked ``@viewer_allowed`` (live and past telemetry) answer them.
@@ -57,6 +74,8 @@ async def access_middleware(request: web.Request, handler: Handler) -> web.Strea
     gui = request.app[GUI]
     role = request_role(request)
     guarded = request.path.startswith("/api/") or request.path == "/ws"
+    if guarded and not _host_allowed(request, gui.settings):
+        return web.json_response({"error": "unknown host name refused"}, status=403)
     if guarded and not _origin_allowed(request, gui.settings):
         return web.json_response({"error": "cross-origin request refused"}, status=403)
     if guarded and role is Role.VIEWER and not is_viewer_allowed(request.match_info.handler):

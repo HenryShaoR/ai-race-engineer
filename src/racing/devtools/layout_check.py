@@ -25,9 +25,10 @@ import struct
 import sys
 import tempfile
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 
 from racing.sampler.buffers.shm import ShmBlockSpec
 from racing.sampler.game_spec import ShmGameSpec
@@ -509,7 +510,7 @@ class Layout:
         self.records: dict[str, Any] = data.get("records", {})
 
     @classmethod
-    def load(cls, path: Path) -> "Layout":
+    def load(cls, path: Path) -> Layout:
         return cls(json.loads(path.read_text(encoding="utf-8")))
 
     def size(self, record: str) -> int | None:

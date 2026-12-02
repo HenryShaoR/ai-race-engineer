@@ -100,21 +100,22 @@ def derive_energy_per_lap(boundary: list[SampleRecord]) -> tuple[float | None, i
     Laps where energy rose (a pit refill) or that touched the pits are skipped, the lap in
     progress is ignored, and lap 1 (standing start) only counts when it is the only lap.
     """
-    laps: dict[int, list[SampleRecord]] = {}
+    energy: dict[int, list[float]] = {}
+    pitted: set[int] = set()
     for sample in boundary:
         if sample.lap_number is None or sample.fuel is None or sample.fuel.virtual_energy_pct is None:
             continue
-        laps.setdefault(sample.lap_number, []).append(sample)
-    if not laps:
+        energy.setdefault(sample.lap_number, []).append(float(sample.fuel.virtual_energy_pct))
+        if sample.own_car is not None and sample.own_car.in_pits:
+            pitted.add(sample.lap_number)
+    if not energy:
         return None, 0
-    current = max(laps)
+    current = max(energy)
     used: list[tuple[int, float]] = []
-    for lap, samples in sorted(laps.items()):
-        if lap == current or len(samples) < 2:
+    for lap, values in sorted(energy.items()):
+        if lap == current or len(values) < 2 or lap in pitted:
             continue
-        if any(s.own_car is not None and s.own_car.in_pits for s in samples):
-            continue
-        delta = float(samples[0].fuel.virtual_energy_pct) - float(samples[-1].fuel.virtual_energy_pct)
+        delta = values[0] - values[-1]
         if 0.05 < delta < 50.0:
             used.append((lap, delta))
     selected = [d for lap, d in used if lap > 1] or [d for _, d in used]
@@ -227,6 +228,7 @@ class FuelService(TelemetryService):
 
         laps = self._repo.laps(n=8, session_id=session.id)
         burn_per_lap_kg, burn_sample_laps, burn_source = self._burn(session.id, laps, current_lap, track_length_m)
+        assert fuel.fuel_in_tank_kg is not None  # the ready= check above
         fuel_in_tank_kg = round(float(fuel.fuel_in_tank_kg), 3)
         derived_remaining_laps = (
             round(fuel_in_tank_kg / burn_per_lap_kg, 2)

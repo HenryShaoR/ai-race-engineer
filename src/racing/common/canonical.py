@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields, is_dataclass
-from enum import Enum
+from enum import StrEnum
 from typing import Any, NamedTuple, get_type_hints
 
 from racing.common.serde import Serde
 from racing.common.units import CORNERS
 
 
-class Provenance(str, Enum):
+class Provenance(StrEnum):
     """Origin and availability of a canonical field."""
 
     NATIVE = "native"
@@ -18,7 +18,7 @@ class Provenance(str, Enum):
     UNAVAILABLE = "unavailable"
 
 
-class DomainName(str, Enum):
+class DomainName(StrEnum):
     """Canonical telemetry domains persisted in current_state."""
 
     SESSION = "session"
@@ -30,7 +30,7 @@ class DomainName(str, Enum):
     FLAGS = "flags"
 
 
-class SessionType(str, Enum):
+class SessionType(StrEnum):
     """Normalised racing session type."""
 
     PRACTICE = "practice"
@@ -39,7 +39,7 @@ class SessionType(str, Enum):
     UNKNOWN = "unknown"
 
 
-class FlagType(str, Enum):
+class FlagType(StrEnum):
     """Normalised track or sector flag state."""
 
     NONE = "none"
@@ -55,7 +55,7 @@ class FlagType(str, Enum):
     PENALTY = "penalty"  # black-and-white: unsportsmanlike warning / penalty pending
 
 
-class SafetyCarStatus(str, Enum):
+class SafetyCarStatus(StrEnum):
     """Normalised safety car deployment state."""
 
     NONE = "none"
@@ -135,7 +135,7 @@ def combine_compounds(fl: str | None, fr: str | None, rl: str | None, rr: str | 
         return next(iter(known), None)
     if fl and fl == fr and rl and rl == rr:
         return f"{fl}/{rl}"
-    return ", ".join(f"{name.upper()} {c or '?'}" for name, c in zip(("fl", "fr", "rl", "rr"), corners))
+    return ", ".join(f"{name.upper()} {c or '?'}" for name, c in zip(("fl", "fr", "rl", "rr"), corners, strict=True))
 
 
 class CornerWear(NamedTuple):
@@ -271,7 +271,7 @@ class FlagsState(Serde):
     marshal_zones: list[MarshalZone] = field(default_factory=list)
 
 
-class NativeCode(str, Enum):
+class NativeCode(StrEnum):
     """Game-neutral codes for discrete events a decoder reports.
 
     Decoders translate their game's own signals (F1 event packets, penalty counters, ...)

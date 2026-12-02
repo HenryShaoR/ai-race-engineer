@@ -24,9 +24,9 @@ import sys
 import tempfile
 import time
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from racing.devtools.install_ac_app import _steam_roots, library_folders
 

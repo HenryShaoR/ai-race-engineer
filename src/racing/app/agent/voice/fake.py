@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, AsyncIterator, Callable, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -115,10 +116,6 @@ class FakeVoiceBackend(VoiceBackend):
             if self._on_turn_complete is not None:
                 self._on_turn_complete(turn)
 
-    def enqueue_turn(self, turn: ScriptedTurn) -> None:
-        """Queue an additional scripted driver turn response."""
-        self._script.append(turn)
-
     async def start(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
         self.tools = list(tools)
         self.system_prompt = system_prompt
@@ -150,7 +147,7 @@ class FakeVoiceBackend(VoiceBackend):
         try:
             await asyncio.wait_for(evt.wait(), timeout=delay_s)
             return True
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return self._cancelled
 
     async def _stream_pcm(

@@ -292,7 +292,7 @@ def test_lmu_damage_from_either_source(spec: LmuSpec) -> None:
 
 
 def _wheels(t, *index_type: tuple[int, int]):
-    for w, (idx, kind) in zip(t.mWheels, index_type):
+    for w, (idx, kind) in zip(t.mWheels, index_type, strict=True):
         w.mCompoundIndex, w.mCompoundType = idx, kind
     return t
 

@@ -8,8 +8,9 @@ capabilities and the telemetry health, or the ToolResult saying why the data is 
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 from racing.app.harness.records import ToolResult
 from racing.app.harness.repositories.base import RaceRepository, SessionRecord

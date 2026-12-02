@@ -13,7 +13,8 @@ that need state across ticks, or fields that must be able to become None). It de
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, ClassVar, Generic, Mapping, TypeVar
+from collections.abc import Mapping
+from typing import Any, ClassVar, Generic, TypeVar
 
 from racing.common.canonical import CanonicalFrame
 from racing.sampler.buffers.base import RawSnapshot

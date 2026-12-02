@@ -23,7 +23,8 @@ import logging
 import sqlite3
 import time
 from collections import deque
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from racing.app.harness.repositories.agent_state import SqliteAgentStateRepository
 from racing.app.harness.repositories.history import SqliteHistoryRepository

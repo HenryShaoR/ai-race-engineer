@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
-from typing import Any, Mapping
+from typing import Any
 
 _GEMINI_ALLOWED_SCHEMA_KEYS = frozenset(
     {"type", "format", "description", "nullable", "enum", "properties", "required", "items"}

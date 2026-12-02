@@ -27,9 +27,10 @@ With ``broadcast=True`` the decoder also reads the ``udp.*`` channels of AccBroa
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, ClassVar, Mapping
+from typing import Any, ClassVar
 
 from racing.common.canonical import (
     CanonicalFrame,

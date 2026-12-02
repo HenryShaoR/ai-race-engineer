@@ -6,7 +6,8 @@ import asyncio
 import logging
 import time
 from abc import abstractmethod
-from typing import Any, Callable, Mapping
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.voice.base import SAY_PROMPT, Turn, TurnSource, VoiceBackend
@@ -468,8 +469,8 @@ class RealtimeBackend(VoiceBackend):
         if self._transport is not None and self._transport.connected:
             try:
                 await self._send_cancel()
-            except Exception:
-                pass
+            except Exception:  # best effort: the turn below is unblocked either way
+                logger.debug("Sending the cancel to the provider failed", exc_info=True)
         if self.turns.active is not None:
             self.turns.active.cancelled = True
             self.turns.complete()

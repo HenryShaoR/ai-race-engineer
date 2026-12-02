@@ -18,7 +18,7 @@ Only `racing/sampler/games/` (one package per game family) knows any game's data
 
 Every process calls `common/process.install_graceful_shutdown()` first: a supervisor stops a child with Ctrl+Break, which then raises `KeyboardInterrupt` so the session is closed and the heartbeat says `stopped`. A replay started with `--wall-clock` (the default at `--speed > 0`) shifts the recording's timestamps to the current time, so a live agent can follow it.
 
-`ruff check .` (also run by `tests/test_lint.py`) limits functions in `src/` to complexity 12 and 50 statements. `src/racing/devtools/` is exempt (research tools run by hand). Other functions that predate the limits carry `# noqa: C901, PLR0915` on their `def` line; split one, then remove its noqa.
+`ruff check .` (also run by `tests/test_lint.py`) limits functions in `src/` to complexity 12 and 50 statements, with no `noqa` exceptions; `src/racing/devtools/` is exempt (research tools run by hand). It also runs bugbear (`B`) and pyupgrade (`UP`); `integrations/` is exempt from `UP` (the AC app runs on AC's embedded Python 3.3). `mypy` (also run by `tests/test_lint.py`) type-checks the packages listed in `[tool.mypy]` (`common/` and `app/harness/`); add a package there once it is clean.
 
 ## Sampler
 
@@ -55,7 +55,7 @@ Every process calls `common/process.install_graceful_shutdown()` first: a superv
 
 ## GUI
 
-- **Roles** (`gui/access.py`): the PC running the GUI (a loopback address) is the `Role.HOST` and may do everything; every other device is a `Role.VIEWER` and sees live and past telemetry only. `AccessPolicy` decides the role per request (`FixedRole` in tests), and `access_middleware` refuses a viewer any `/api/` or `/ws` handler not marked `@viewer_allowed`, so a new route is host-only until it is opened on purpose. Viewers never get the controls, the configuration, the radio (conversation, timeline turns, the Radio card), the engineer's state, process logs or file paths: `/api/status` and the WebSocket hello drop them, and the WebSocket keeps only the `state` and `events` topics. The frontend reads the role from `/api/status` (`useIsHost()`) and hides what a viewer can't use; the server is what enforces it.
+- **Roles** (`gui/access.py`): the PC running the GUI (a loopback address) is the `Role.HOST` and may do everything; every other device is a `Role.VIEWER` and sees live and past telemetry only. `AccessPolicy` decides the role per request (`FixedRole` in tests), and `access_middleware` refuses a viewer any `/api/` or `/ws` handler not marked `@viewer_allowed`, so a new route is host-only until it is opened on purpose. Viewers never get the controls, the configuration, the radio (conversation, timeline turns, the Radio card), the engineer's state, process logs or file paths: `/api/status` and the WebSocket hello drop them, and the WebSocket keeps only the `state` and `events` topics. The frontend reads the role from `/api/status` (`useIsHost()`) and hides what a viewer can't use; the server is what enforces it. Every `/api/` and `/ws` call must also name this PC in its `Host` header (an IP address, `localhost`, or the PC's own name, `GuiSettings.host_names`) and come from the GUI's own origin: together they refuse cross-site requests and DNS rebinding, where a site reaches `127.0.0.1` under its own domain.
 
 ## Config
 

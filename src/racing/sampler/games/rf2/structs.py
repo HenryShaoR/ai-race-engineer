@@ -17,8 +17,9 @@ inserts ``mDeltaBest`` at 696, moving rF2's battery fields, which are not declar
 from __future__ import annotations
 
 import ctypes
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 i8, u8, i16, i32 = ctypes.c_int8, ctypes.c_uint8, ctypes.c_int16, ctypes.c_int32
 f32, f64, boolean = ctypes.c_float, ctypes.c_double, ctypes.c_bool

@@ -6,8 +6,9 @@ import logging
 import sqlite3
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any
 
 from racing.app.harness.event_feed import EventFeed
 from racing.app.harness.records import ConversationTurnRecord, EventRecord, ToolResult

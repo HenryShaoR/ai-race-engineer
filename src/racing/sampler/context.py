@@ -110,6 +110,27 @@ def _positive(value: int | None, fallback: int | None) -> int | None:
     return value if value is not None and value > 0 else fallback
 
 
+@dataclass(frozen=True)
+class _LapCrossing:
+    """Whether the player crossed the line this tick, and which lap that completed."""
+
+    changed: bool = False
+    completed_lap: int | None = None
+    # Crossed after the chequered flag in a game that never moves the lap number on.
+    final_lap_finished: bool = False
+    is_final_lap: bool = False
+
+
+@dataclass(frozen=True)
+class _CompletedLapStart:
+    """What the lap just completed started with, and its sector times."""
+
+    fuel_kg: float | None = None
+    position: int | None = None
+    sector1_ms: int | None = None
+    sector2_ms: int | None = None
+
+
 class ContextTracker:
     """Computes session, lap, sector, fuel-start, and pit transitions once per tick."""
 
@@ -137,47 +158,17 @@ class ContextTracker:
         prev = None if (session_changed or frame.rewind is not None) else self._prev_frame
         curr_car = frame.own_car
         prev_car = prev.own_car if prev is not None else None
-        curr_lap = curr_car.current_lap if curr_car is not None else None
-        prev_lap = prev_car.current_lap if prev_car is not None else None
-        if curr_lap is not None and self._prune_recorded_laps_on_next_car:
-            self._recorded_laps = {lap for lap in self._recorded_laps if lap < curr_lap}
-            self._prune_recorded_laps_on_next_car = False
+        self._prune_recorded_laps(curr_car.current_lap if curr_car is not None else None)
 
         curr_fuel = frame.fuel.fuel_in_tank_kg if frame.fuel is not None else None
         curr_pos = curr_car.position if curr_car is not None else None
         self._lap.fill(curr_fuel, curr_pos, frame.game_time_s)
 
-        lap_incremented = prev_lap is not None and curr_lap is not None and curr_lap > prev_lap
-        final_lap_finished = (
-            not lap_incremented
-            and self._chequered.seen
-            and curr_car is not None
-            and prev_car is not None
-            and curr_lap is not None
-            and curr_lap == prev_lap
-            and curr_lap not in self._recorded_laps
-            and _crossed_line_without_lap_change(prev_car, curr_car)
-        )
-        lap_changed = lap_incremented or final_lap_finished
-        completed_lap = (prev_lap if lap_incremented else curr_lap) if lap_changed else None
-        total_laps = frame.session.total_laps if frame.session is not None else None
-        is_final_lap = lap_changed and (
-            final_lap_finished
-            or self._chequered.seen
-            or (total_laps is not None and total_laps > 0 and completed_lap is not None and completed_lap >= total_laps)
-        )
-        if final_lap_finished:
-            sector1 = _positive(curr_car.sector1_time_ms, self._lap.sector1_ms)
-            sector2 = _positive(curr_car.sector2_time_ms, self._lap.sector2_ms)
-        else:
-            sector1 = self._lap.sector1_ms if lap_changed else None
-            sector2 = self._lap.sector2_ms if lap_changed else None
-        fuel_start = self._lap.fuel_kg if lap_changed else None
-        position_start = self._lap.position if lap_changed else None
-
-        if lap_changed:
-            if completed_lap is not None:
-                self._recorded_laps.add(completed_lap)
+        crossing = self._lap_crossing(frame, prev_car, curr_car)
+        started = self._completed_lap_start(crossing, curr_car)
+        if crossing.changed:
+            if crossing.completed_lap is not None:
+                self._recorded_laps.add(crossing.completed_lap)
             self._lap.restart(curr_fuel, curr_pos, frame.game_time_s)
         if curr_car is not None:
             self._lap.note_sectors(curr_car)
@@ -188,20 +179,68 @@ class ContextTracker:
             prev_frame=self._prev_frame,
             session_id=session_id,
             session_changed=session_changed,
-            lap_changed=lap_changed,
-            completed_lap_number=completed_lap,
+            lap_changed=crossing.changed,
+            completed_lap_number=crossing.completed_lap,
             pit_entry=prev_pits is False and curr_pits is True,
             pit_exit=prev_pits is True and curr_pits is False,
-            lap_fuel_start_kg=fuel_start,
-            lap_position_start=position_start,
-            is_final_lap=bool(is_final_lap),
-            last_sector1_ms=sector1,
-            last_sector2_ms=sector2,
+            lap_fuel_start_kg=started.fuel_kg,
+            lap_position_start=started.position,
+            is_final_lap=crossing.is_final_lap,
+            last_sector1_ms=started.sector1_ms,
+            last_sector2_ms=started.sector2_ms,
             rewound=frame.rewind is not None,
             rewind_to_game_time_s=rewind_to,
         )
         self._prev_frame = frame
         return ctx
+
+    def _prune_recorded_laps(self, curr_lap: int | None) -> None:
+        """After a rewind, the laps from the rewound future may complete again."""
+        if curr_lap is not None and self._prune_recorded_laps_on_next_car:
+            self._recorded_laps = {lap for lap in self._recorded_laps if lap < curr_lap}
+            self._prune_recorded_laps_on_next_car = False
+
+    def _lap_crossing(
+        self, frame: CanonicalFrame, prev_car: OwnCarState | None, curr_car: OwnCarState | None
+    ) -> _LapCrossing:
+        """The lap number moved on, or the player finished the final lap without it moving."""
+        curr_lap = curr_car.current_lap if curr_car is not None else None
+        prev_lap = prev_car.current_lap if prev_car is not None else None
+        if prev_lap is not None and curr_lap is not None and curr_lap > prev_lap:
+            completed, final_lap_finished = prev_lap, False
+        elif curr_lap is not None and self._finished_final_lap(prev_car, curr_car):
+            completed, final_lap_finished = curr_lap, True
+        else:
+            return _LapCrossing()
+        total_laps = frame.session.total_laps if frame.session is not None else None
+        is_final_lap = (
+            final_lap_finished
+            or self._chequered.seen
+            or (total_laps is not None and total_laps > 0 and completed >= total_laps)
+        )
+        return _LapCrossing(True, completed, final_lap_finished, is_final_lap)
+
+    def _finished_final_lap(self, prev_car: OwnCarState | None, curr_car: OwnCarState | None) -> bool:
+        """After the chequered flag: the line crossed on a lap not completed yet, its number unchanged."""
+        if not self._chequered.seen or prev_car is None or curr_car is None:
+            return False
+        lap = curr_car.current_lap
+        return (
+            lap is not None
+            and lap == prev_car.current_lap
+            and lap not in self._recorded_laps
+            and _crossed_line_without_lap_change(prev_car, curr_car)
+        )
+
+    def _completed_lap_start(self, crossing: _LapCrossing, curr_car: OwnCarState | None) -> _CompletedLapStart:
+        """Read before the lap restarts. A final lap without a lap change takes the car's own sectors."""
+        if not crossing.changed:
+            return _CompletedLapStart()
+        sector1, sector2 = self._lap.sector1_ms, self._lap.sector2_ms
+        if crossing.final_lap_finished and curr_car is not None:
+            sector1 = _positive(curr_car.sector1_time_ms, sector1)
+            sector2 = _positive(curr_car.sector2_time_ms, sector2)
+        return _CompletedLapStart(self._lap.fuel_kg, self._lap.position, sector1, sector2)
 
     def _observe_session(self, frame: CanonicalFrame) -> bool:
         """True on a new session uid, which resets every per-session tracker."""

@@ -6,7 +6,7 @@ import logging
 import socket
 import threading
 import time
-from typing import Callable
+from collections.abc import Callable
 
 from racing.sampler.buffers.base import RawEvent, RawSnapshot, SlotStore, TelemetryBuffer
 
@@ -121,7 +121,7 @@ class UdpBuffer(TelemetryBuffer):
         while not self._stop_event.is_set():
             try:
                 payload, addr = sock.recvfrom(65535)
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 break

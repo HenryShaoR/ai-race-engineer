@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Mapping
 
 from racing.common.canonical import FlagType, Provenance, SessionType
 
@@ -333,6 +333,14 @@ _SPECS: tuple[EventTypeSpec, ...] = (
 )
 
 EVENT_CATALOG: dict[EventType, EventTypeSpec] = {spec.event_type: spec for spec in _SPECS}
+
+
+def spec_for(event_type: str) -> EventTypeSpec | None:
+    """The spec of an event type by name (as stored in the database); None for an unknown name."""
+    try:
+        return EVENT_CATALOG.get(EventType(event_type))
+    except ValueError:
+        return None
 
 
 def types_with(response: Response) -> frozenset[EventType]:

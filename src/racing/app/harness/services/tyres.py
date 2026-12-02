@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, NamedTuple
+from typing import Any, NamedTuple
 
 from racing.app.harness.records import ToolResult
 from racing.app.harness.repositories.base import RaceRepository, SampleRecord

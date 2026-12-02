@@ -10,7 +10,7 @@ from racing.sampler.rules.pit import PitRule
 def _frame(ts: float, in_pits: bool, corners: list[tuple[str, float]]) -> CanonicalFrame:
     names = ("fl", "fr", "rl", "rr")
     tyres = TyresState(compound=combine_compounds(*(c for c, _ in corners)),
-                       **{n: TyreCorner(compound=c, wear_pct=w) for n, (c, w) in zip(names, corners)})
+                       **{n: TyreCorner(compound=c, wear_pct=w) for n, (c, w) in zip(names, corners, strict=True)})
     return CanonicalFrame(timestamp_s=ts, session=SessionState(game_id="lmu", session_uid="1"),
                           own_car=OwnCarState(current_lap=5, position=3, in_pits=in_pits), tyres=tyres)
 

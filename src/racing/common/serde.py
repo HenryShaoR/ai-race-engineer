@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import functools
 import types
+from collections.abc import Callable, Mapping
 from dataclasses import MISSING, asdict, fields, is_dataclass
 from enum import Enum
-from typing import Any, Callable, Mapping, TypeVar, Union, get_args, get_origin, get_type_hints
+from typing import Any, TypeVar, Union, get_args, get_origin, get_type_hints
 
 T = TypeVar("T", bound="Serde")
 Converter = Callable[[Any], Any]
@@ -49,7 +50,7 @@ def _converter(hint: Any) -> Converter:
             item = _converter(args[0])
             return lambda v: tuple(item(x) for x in v)
         items = [_converter(a) for a in args]
-        return lambda v: tuple(c(x) for c, x in zip(items, v))
+        return lambda v: tuple(c(x) for c, x in zip(items, v, strict=False))
     if origin is dict:
         value = _converter(args[1]) if len(args) == 2 else _identity
         return lambda v: {str(k): value(x) for k, x in v.items()}
@@ -92,7 +93,8 @@ class Serde:
     @classmethod
     def from_dict(cls: type[T], data: Mapping[str, Any]) -> T:
         kwargs: dict[str, Any] = {}
-        for name, convert, default in _field_converters(cls):
+        # A class is hashable; mypy reads the dataclass instances' __hash__ = None.
+        for name, convert, default in _field_converters(cls):  # type: ignore[arg-type]
             if name in data:
                 kwargs[name] = _pad_fixed_tuple(convert(data[name]), default)
             elif default is MISSING:

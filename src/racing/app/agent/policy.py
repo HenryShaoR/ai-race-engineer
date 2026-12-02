@@ -6,9 +6,9 @@ import json
 import logging
 import time
 from collections import deque
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
-from enum import Enum
-from typing import Callable, Collection
+from enum import StrEnum
 
 from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES
 from racing.app.harness import EventRecord
@@ -26,7 +26,7 @@ from racing.common.laps import lap_completed_highlights
 logger = logging.getLogger("racing.app.agent.policy")
 
 
-class EventAction(str, Enum):
+class EventAction(StrEnum):
     """Disposition chosen by EventPolicy for a single telemetry event."""
 
     SPEAK_FIXED = "speak_fixed"

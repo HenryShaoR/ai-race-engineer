@@ -19,8 +19,8 @@ from __future__ import annotations
 
 import struct
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass
-from typing import Callable, Hashable
 
 Reread = Callable[[int], bytes]  # read the first n bytes of the block again
 
