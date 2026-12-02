@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.voice.base import STT, TTS, LLMClient
@@ -195,5 +194,5 @@ def build_turn_based_backend(
         harness=harness,
         audio_io=audio_io,
         config=tb_cfg,
-        clock=getattr(harness, "_clock", None) or time.time,
+        clock=harness.now,
     )
