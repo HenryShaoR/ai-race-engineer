@@ -7,7 +7,7 @@ import math
 import threading
 import time
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 from typing import Callable
 
@@ -238,7 +238,7 @@ def bind_push_to_talk_key(
     )
 
 
-class _PttState(str, Enum):
+class _PttState(StrEnum):
     IDLE = "idle"
     RECORDING = "recording"
     TAIL_PADDING = "tail_padding"

@@ -7,7 +7,7 @@ import heapq
 import logging
 import time
 from dataclasses import dataclass
-from enum import Enum, IntEnum
+from enum import IntEnum, StrEnum
 from typing import Callable
 
 from racing.app.agent.audio.callouts import CalloutLibrary
@@ -54,7 +54,7 @@ class CancellationToken:
             await self._event.wait()
 
 
-class TurnKind(str, Enum):
+class TurnKind(StrEnum):
     """Category of speech item managed by TurnScheduler."""
 
     DRIVER = "driver"

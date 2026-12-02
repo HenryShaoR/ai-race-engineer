@@ -29,7 +29,7 @@ Publish = Callable[[dict[str, Any]], None]
 _SRC_DIR = Path(racing.__file__).resolve().parents[1]
 
 
-class ProcState(str, enum.Enum):
+class ProcState(enum.StrEnum):
     STOPPED = "stopped"
     RUNNING = "running"
     STOPPING = "stopping"
