@@ -299,8 +299,8 @@ class TurnScheduler:
             token.cancel(reason=reason)
         try:
             await self._backend.cancel()
-        except Exception:
-            pass
+        except Exception:  # cancelling is best effort; the local audio is flushed regardless
+            logger.debug("Voice backend cancel failed", exc_info=True)
         self._audio_io.flush_output()
 
         if task is not None and not task.done():

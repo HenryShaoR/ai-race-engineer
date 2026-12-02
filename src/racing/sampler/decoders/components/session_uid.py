@@ -28,7 +28,7 @@ class SessionUidTracker(Generic[P]):
         changed = key != self._key and not (self._key is not None and self.continues(self._key, key))
         if self.uid is None or changed or restarted:
             raw = "|".join(str(k) for k in (self.game_id, *key, f"{ts:.3f}"))
-            self.uid = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+            self.uid = hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
         self._key = key
         self.observe(progress)
         return self.uid

@@ -468,8 +468,8 @@ class RealtimeBackend(VoiceBackend):
         if self._transport is not None and self._transport.connected:
             try:
                 await self._send_cancel()
-            except Exception:
-                pass
+            except Exception:  # best effort: the turn below is unblocked either way
+                logger.debug("Sending the cancel to the provider failed", exc_info=True)
         if self.turns.active is not None:
             self.turns.active.cancelled = True
             self.turns.complete()
