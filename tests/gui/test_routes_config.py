@@ -99,12 +99,12 @@ def test_invalid_edits_are_refused_with_the_field_path(settings, config_path) ->
     assert config_path.read_bytes() == before
 
 
-def test_a_config_with_moved_keys_loads_with_an_error_and_can_be_fixed(settings, config_path) -> None:
+def test_a_config_with_unknown_keys_loads_with_an_error_and_can_be_fixed(settings, config_path) -> None:
     config_path.write_text("sampler:\n  udp_host: 0.0.0.0\n  udp_port: 20800\n", encoding="utf-8")
 
     async def scenario(client: TestClient) -> None:
         data = await (await client.get("/api/config")).json()
-        assert "moved to sampler.games.f1.udp.port" in data["load_error"]
+        assert "Unknown config key(s) under config.sampler: udp_host, udp_port" in data["load_error"]
         assert data["values"]["sampler"]["udp_port"] == 20800
         resp = await client.put("/api/config", json={
             "set": {"sampler.games.f1.udp.host": "0.0.0.0", "sampler.games.f1.udp.port": 20800},

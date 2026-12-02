@@ -11,7 +11,7 @@ import types
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, Union, get_args, get_origin, get_type_hints
+from typing import TYPE_CHECKING, Any, TypeVar, Union, get_args, get_origin, get_type_hints
 
 from racing.common.games import GAMES
 
@@ -127,11 +127,6 @@ def from_mapping(cls: type[T], data: Any, path: str) -> T:
     hints = get_type_hints(cls)
     known = {f.name: f for f in fields(cls) if f.init}
     unknown = sorted(set(data) - set(known))
-    moved: dict[str, str] = getattr(cls, "moved_keys", {})
-    if any(key in moved for key in unknown):
-        raise ValueError(
-            "; ".join(f"{path}.{key} moved to {moved[key]}" for key in unknown if key in moved)
-        )
     if unknown:
         raise ValueError(f"Unknown config key(s) under {path}: {', '.join(unknown)}")
     kwargs = {
@@ -252,12 +247,6 @@ class GamesConfig:
 @dataclass
 class SamplerConfig:
     """Sampler loop and transport configuration."""
-
-    #: Keys that used to live in this section -> where they are now (named in the load error).
-    moved_keys: ClassVar[dict[str, str]] = {
-        "udp_host": "sampler.games.f1.udp.host",
-        "udp_port": "sampler.games.f1.udp.port",
-    }
 
     game_id: str = _meta("auto", choices=frozenset(GAMES))
     tick_hz: float = 20.0
