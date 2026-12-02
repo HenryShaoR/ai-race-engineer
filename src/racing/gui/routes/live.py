@@ -26,11 +26,18 @@ TOPICS = frozenset({"state", "events", "turns", "proc", "agent", "log:sampler", 
 VIEWER_TOPICS = frozenset({"state", "events"})  # telemetry only: no radio, agent, processes or logs
 
 
+# What a viewer's hello leaves empty: the radio, the engineer's state and the processes are not telemetry.
+_HOST_ONLY_HELLO: dict = {"processes": [], "turns": [], "agent_status": None, "decisions": []}
+
+
 async def _hello(gui: GuiContext, role: Role) -> dict:
-    hello: dict = {"t": "hello", "db_profile": gui.db.profile, **await gui.db.run(snapshot)}
-    if role.is_host:
-        hello["processes"] = [proc.info() for proc in gui.supervisor.procs.values()]
-    return hello
+    hello: dict = {
+        "t": "hello",
+        "db_profile": gui.db.profile,
+        "processes": [proc.info() for proc in gui.supervisor.procs.values()],
+        **await gui.db.run(snapshot),
+    }
+    return hello if role.is_host else {**hello, **_HOST_ONLY_HELLO}
 
 
 @routes.get("/api/live/snapshot")

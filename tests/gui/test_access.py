@@ -125,7 +125,20 @@ def test_the_timeline_has_radio_turns_only_for_the_host(settings, access, kinds)
     run_gui(settings, scenario, access=access)
 
 
+def test_a_viewers_snapshot_has_no_radio_agent_or_processes(settings) -> None:
+    _add_radio_turn(settings, _session_id(settings))
+
+    async def scenario(client: TestClient) -> None:
+        snap = await (await client.get("/api/live/snapshot")).json()
+        assert snap["session"] and snap["events"] and snap["domains"]
+        assert snap["processes"] == snap["turns"] == snap["decisions"] == [] and snap["agent_status"] is None
+
+    run_gui(settings, scenario, access=VIEWER)
+
+
 def test_a_viewers_websocket_carries_only_telemetry(settings) -> None:
+    _add_radio_turn(settings, _session_id(settings))
+
     async def scenario(client: TestClient) -> None:
         ws = await client.ws_connect("/ws")
         await ws.send_str(json.dumps({"t": "sub", "topics": ["state", "events", "turns", "proc", "agent",
@@ -133,7 +146,8 @@ def test_a_viewers_websocket_carries_only_telemetry(settings) -> None:
         hello = json.loads((await ws.receive(timeout=5)).data)
         while hello["t"] != "hello":  # the hub may announce the session first
             hello = json.loads((await ws.receive(timeout=5)).data)
-        assert hello["session"] and "processes" not in hello
+        assert hello["session"] and hello["events"] and hello["domains"]
+        assert hello["processes"] == hello["turns"] == hello["decisions"] == [] and hello["agent_status"] is None
         [live_client] = client.server.app[GUI].hub.clients
         assert live_client.topics == {"state", "events"}
         await ws.close()
