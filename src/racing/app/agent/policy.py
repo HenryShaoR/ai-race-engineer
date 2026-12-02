@@ -16,6 +16,7 @@ from racing.common.events.catalog import (
     CLEARED_BY,
     OPTIONAL_EVENT_TYPES,
     QUIET_AFTER_FINISH,
+    REPEATS_AFTER_REWIND,
     EventType,
     Response,
     is_mandatory,
@@ -191,7 +192,7 @@ class EventPolicy:
 
     def _forget_after_flashback(self) -> None:
         """The race went back in time: lap, position and pit events may come again."""
-        stale = ("lap_completed:", "position_changed:", "pit_entry:", "pit_exit:")
+        stale = tuple(f"{event_type}:" for event_type in REPEATS_AFTER_REWIND)
         for k in [k for k in self._seen_keys if k.startswith(stale)]:
             del self._seen_keys[k]
 

@@ -72,6 +72,8 @@ class EventTypeSpec:
     # A flag announced once per lap while shown.
     once_per_lap_flag: FlagType | None = None
     after_finish: AfterFinish = AfterFinish.KEEP
+    # A flashback can make it happen again (the same lap, position or pit stop), so its dedupe is forgotten.
+    repeats_after_rewind: bool = False
 
 
 def _session_defaults(
@@ -304,6 +306,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         required_capabilities=("own_car.current_lap",),
         default_ttl_s=30.0,
         optional=True,
+        repeats_after_rewind=True,
     ),
     EventTypeSpec(
         event_type=EventType.POSITION_CHANGED,
@@ -317,6 +320,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         default_ttl_s=20.0,
         optional=True,
         after_finish=AfterFinish.SILENT,
+        repeats_after_rewind=True,
     ),
     EventTypeSpec(
         event_type=EventType.PIT_ENTRY,
@@ -329,6 +333,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         required_capabilities=("own_car.in_pits",),
         default_ttl_s=25.0,
         after_finish=AfterFinish.DROP,
+        repeats_after_rewind=True,
     ),
     EventTypeSpec(
         event_type=EventType.PIT_EXIT,
@@ -341,6 +346,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         required_capabilities=("own_car.in_pits",),
         default_ttl_s=30.0,
         after_finish=AfterFinish.DROP,
+        repeats_after_rewind=True,
     ),
 )
 
@@ -380,6 +386,11 @@ DROPPED_AFTER_FINISH: frozenset[EventType] = frozenset(
 # Event types the engineer no longer speaks about once the race is finished.
 QUIET_AFTER_FINISH: frozenset[EventType] = frozenset(
     t for t, spec in EVENT_CATALOG.items() if spec.after_finish is not AfterFinish.KEEP
+)
+
+# Event types a flashback can make happen again.
+REPEATS_AFTER_REWIND: frozenset[EventType] = frozenset(
+    t for t, spec in EVENT_CATALOG.items() if spec.repeats_after_rewind
 )
 
 # Event types the driver cannot unsubscribe from or mute.
