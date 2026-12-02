@@ -11,7 +11,7 @@ import time
 
 from aiohttp import web
 
-from racing.app.harness.repositories.agent_state import COMMAND_KINDS, SqliteAgentStateRepository
+from racing.app.harness.repositories.agent_state import CommandKind, SqliteAgentStateRepository
 from racing.gui.context import GUI, json_error
 
 routes = web.RouteTableDef()
@@ -24,16 +24,16 @@ def _agent_is_live(status: dict | None) -> bool:
     return bool(status and status.get("running") and time.time() - status["updated_at"] <= STATUS_FRESH_S)
 
 
-def _payload(kind: str, raw: object) -> dict:
+def _payload(kind: CommandKind, raw: object) -> dict:
     payload = dict(raw) if isinstance(raw, dict) else {}
-    if kind in ("text_message", "say"):
+    if kind in (CommandKind.TEXT_MESSAGE, CommandKind.SAY):
         text = str(payload.get("text") or "").strip()
         if not text:
             raise json_error(400, "Type a message first")
         if len(text) > MAX_TEXT_CHARS:
             raise json_error(400, f"Keep the message under {MAX_TEXT_CHARS} characters")
         return {"text": text}
-    if kind == "test_callout":
+    if kind == CommandKind.TEST_CALLOUT:
         return {"clip": str(payload.get("clip") or "")}
     return {}
 
@@ -41,9 +41,10 @@ def _payload(kind: str, raw: object) -> dict:
 @routes.post("/api/agent/commands")
 async def enqueue(request: web.Request) -> web.Response:
     body = await request.json() if request.can_read_body else {}
-    kind = str(body.get("kind", ""))
-    if kind not in COMMAND_KINDS:
-        raise json_error(400, f"kind must be one of {sorted(COMMAND_KINDS)}")
+    try:
+        kind = CommandKind(str(body.get("kind", "")))
+    except ValueError:
+        raise json_error(400, f"kind must be one of {sorted(k.value for k in CommandKind)}") from None
     payload = _payload(kind, body.get("payload"))
 
     def run(conn):

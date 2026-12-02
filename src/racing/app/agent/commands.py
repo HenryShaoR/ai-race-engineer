@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from racing.app.agent.audio.callouts import callout_clips, callout_event
 from racing.app.agent.voice.base import Turn
-from racing.app.harness import EventRecord
+from racing.app.harness import CommandKind, EventRecord
 
 if TYPE_CHECKING:
     from racing.app.agent.engineer import RaceEngineerAgent
@@ -36,19 +36,19 @@ class CommandDispatcher:
     async def _run(self, command: dict[str, Any]) -> None:
         kind, payload = command["kind"], command["payload"]
         scheduler = self.agent.scheduler
-        if kind == "text_message":
+        if kind == CommandKind.TEXT_MESSAGE:
             text = str(payload.get("text") or "").strip()
             if not text:
                 raise ValueError("The message is empty")
             self._complete_with_turn(command, await scheduler.submit_driver_text(text))
-        elif kind == "say":
+        elif kind == CommandKind.SAY:
             text = str(payload.get("text") or "").strip()
             if not text:
                 raise ValueError("Nothing to say")
             self._complete_with_turn(command, await scheduler.submit_say(text))
-        elif kind == "test_callout":
+        elif kind == CommandKind.TEST_CALLOUT:
             self._complete_with_turn(command, await scheduler.submit_fixed_callout(self._callout_event(payload)))
-        elif kind == "cancel_speech":
+        elif kind == CommandKind.CANCEL_SPEECH:
             await self.agent.cancel_current()
             self._complete(command, ok=True, result={})
         else:
