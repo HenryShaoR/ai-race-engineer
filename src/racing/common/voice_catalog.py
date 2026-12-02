@@ -55,7 +55,6 @@ VOICE_DOCS = {
 
 TTS_MODELS: dict[str, list[str]] = {
     "gemini": ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"],
-    "openai": [],  # deprecated; still accepted
     "piper": [],  # the model is a path to a local .onnx voice
 }
 

@@ -1,4 +1,4 @@
-"""Concrete TTS providers (Gemini, OpenAI, and optional Piper)."""
+"""Concrete TTS providers (Gemini, and optional local Piper)."""
 
 from __future__ import annotations
 
@@ -16,16 +16,13 @@ from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import TTS
 from racing.app.agent.voice.turn_based.providers.http import (
     GEMINI,
-    OPENAI,
     BaseAiohttpClient,
-    Pcm16Aligner,
     SessionFactory,
 )
 from racing.common.config import DEFAULT_TURN_BASED_TTS_MODELS
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based.tts")
 
-DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 _RATE_RE = re.compile(r"rate=(\d+)", re.IGNORECASE)
 
@@ -37,64 +34,6 @@ def _parse_pcm_sample_rate(mime_type: str, default_hz: int = 24000) -> int:
         if rate > 0:
             return rate
     return default_hz
-
-
-class OpenAITTS(BaseAiohttpClient, TTS):
-    """OpenAI /audio/speech streaming PCM16 TTS client via aiohttp."""
-
-    vendor = OPENAI
-
-    def __init__(
-        self,
-        *,
-        api_key: str | None,
-        model: str | None = None,
-        voice: str | None = None,
-        base_url: str | None = None,
-        endpoint: str | None = None,
-        sample_rate_hz: int = 24000,
-        session_factory: SessionFactory | None = None,
-        timeout_s: float = 30.0,
-    ) -> None:
-        super().__init__(session_factory=session_factory, timeout_s=timeout_s)
-        self.api_key = api_key
-        self.model = model or DEFAULT_TURN_BASED_TTS_MODELS["openai"]
-        self.voice = voice or "cedar"
-        self.base_url = (base_url or DEFAULT_OPENAI_BASE_URL).rstrip("/")
-        self.endpoint = endpoint
-        self.sample_rate_hz = int(sample_rate_hz)
-
-    def _url(self) -> str:
-        return self.endpoint or f"{self.base_url}/audio/speech"
-
-    async def synthesize(self, text_stream: AsyncIterator[str]) -> AsyncIterator[AudioFrame]:
-        self._require_credentials()
-        headers = self._json_headers()
-
-        session = await self._get_session()
-        async for text in text_stream:
-            cleaned = text.strip()
-            if not cleaned:
-                continue
-            payload = {
-                "model": self.model,
-                "input": cleaned,
-                "voice": self.voice,
-                "response_format": "pcm",
-            }
-            async with session.post(self._url(), json=payload, headers=headers) as resp:
-                await self._raise_for_status(resp, "TTS")
-                aligner = Pcm16Aligner()
-                async for chunk in resp.content.iter_chunked(4096):
-                    if not chunk:
-                        continue
-                    pcm = aligner.feed(bytes(chunk))
-                    if pcm:
-                        yield AudioFrame(
-                            pcm_bytes=pcm,
-                            sample_rate_hz=self.sample_rate_hz,
-                            channels=1,
-                        )
 
 
 class GeminiTTS(BaseAiohttpClient, TTS):
@@ -242,7 +181,7 @@ class PiperTTS(TTS):
             if piper_bin is None:
                 raise RuntimeError(
                     "piper-tts is not installed and 'piper' binary was not found on PATH; "
-                    "install `piper-tts` or use provider 'gemini'/'openai'."
+                    "install `piper-tts` or use provider 'gemini'."
                 ) from exc
             cmd = [piper_bin, "--model", model_path, "--output_raw"]
             if config_path is not None:

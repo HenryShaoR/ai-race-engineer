@@ -130,7 +130,6 @@ Two ways to run the engineer's voice (`voice.strategy`):
 | Provider | Models |
 |---|---|
 | `gemini` | `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts` |
-| `openai` | deprecated |
 | `piper` | Path to a local `.onnx` voice model (`pip install -e ".[local-tts]"`) |
 
 ## Development

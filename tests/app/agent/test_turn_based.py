@@ -32,7 +32,6 @@ from racing.app.agent.voice import (
     LocalWhisperSTT,
     OpenAILLMClient,
     OpenAISTT,
-    OpenAITTS,
     PiperTTS,
     SentenceChunker,
     StreamChunk,
@@ -45,6 +44,7 @@ from racing.app.agent.voice import (
     synthesize_tone_pcm,
 )
 from racing.app.agent.voice.base import AudioFrame
+from racing.app.agent.voice.turn_based.providers.http import Pcm16Aligner
 from racing.app.harness import LocalHarness
 from racing.app.harness.records import EventRecord
 from racing.cli.harness import describe_voice_backend
@@ -730,18 +730,10 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
 
         # Odd-length PCM chunks must be re-aligned cleanly across chunk boundaries
         raw_pcm = synthesize_tone_pcm(40, sample_rate_hz=24000)
-        tts_sess = _FakeHttpSession(
-            [_FakeHttpResponse(chunks=[raw_pcm[:15], raw_pcm[15:]])]
-        )
-        tts = OpenAITTS(api_key="sk-test", session_factory=lambda: tts_sess)
-
-        async def _text_gen() -> AsyncIterator[str]:
-            yield "Fuel good."
-
-        frames = [f async for f in tts.synthesize(_text_gen())]
-        self.assertTrue(all(len(f.pcm_bytes) % 2 == 0 for f in frames))
-        self.assertEqual(b"".join(f.pcm_bytes for f in frames), raw_pcm)
-        await tts.aclose()
+        aligner = Pcm16Aligner()
+        parts = [aligner.feed(raw_pcm[:15]), aligner.feed(raw_pcm[15:])]
+        self.assertTrue(all(len(p) % 2 == 0 for p in parts))
+        self.assertEqual(b"".join(parts), raw_pcm)
 
     async def test_openai_llm_reasoning_effort_none_for_newer_models_with_tools(self) -> None:
         tools = [{"type": "function", "function": {"name": "get_fuel_status", "parameters": {"type": "object"}}}]
@@ -1617,8 +1609,6 @@ class Level3AudioOutTests(unittest.IsolatedAsyncioTestCase):
         gem_tts = GeminiTTS(api_key="k")
         self.assertEqual(gem_tts.model, "gemini-3.8-flash-lite-tts")
         self.assertEqual(gem_tts.voice, "Orus")
-        oai_tts = OpenAITTS(api_key="k")
-        self.assertEqual(oai_tts.voice, "cedar")
 
         with tempfile.TemporaryDirectory() as tmp:
             p_oai_rt = Path(tmp) / "oai_rt.yaml"

@@ -20,7 +20,6 @@ from racing.app.agent.voice.turn_based.providers.stt import (
 )
 from racing.app.agent.voice.turn_based.providers.tts import (
     GeminiTTS,
-    OpenAITTS,
     PiperTTS,
 )
 from racing.app.harness import Harness
@@ -126,16 +125,6 @@ def _build_tts(
     if provider == "gemini":
         creds = providers.gemini
         return GeminiTTS(
-            api_key=creds.api_key,
-            model=cfg.model,
-            voice=cfg.voice,
-            base_url=creds.base_url,
-            endpoint=cfg.endpoint,
-            session_factory=session_factory,
-        )
-    if provider == "openai":
-        creds = providers.openai
-        return OpenAITTS(
             api_key=creds.api_key,
             model=cfg.model,
             voice=cfg.voice,

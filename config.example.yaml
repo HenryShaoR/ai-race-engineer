@@ -129,7 +129,7 @@ voice:
       max_output_tokens: null
       endpoint: null
     # Text-to-speech stage (required when llm.emits_audio is false; set to null when true)
-    # Providers: gemini | openai | piper (see README.md for supported models)
+    # Providers: gemini | piper (see README.md for supported models)
     tts:
       provider: gemini
       model: gemini-3.8-flash-lite-tts

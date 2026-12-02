@@ -49,7 +49,7 @@ VALID_PTT_SOURCES = frozenset({"keyboard", "wheel", "both", "none"})
 VALID_VOICE_STRATEGIES = frozenset({"realtime", "turn_based"})
 VALID_STT_PROVIDERS = frozenset({"gemini", "openai", "local_whisper"})
 VALID_LLM_PROVIDERS = frozenset({"gemini", "openai"})
-VALID_TTS_PROVIDERS = frozenset({"gemini", "openai", "piper"})
+VALID_TTS_PROVIDERS = frozenset({"gemini", "piper"})
 _VALID_LMU_SOURCES = frozenset({"builtin", "rf2_plugin"})
 _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 DEFAULT_TURN_BASED_LLM_MODEL = "gemini-3.8-flash"
@@ -60,7 +60,6 @@ DEFAULT_TURN_BASED_STT_MODELS = {
 }
 DEFAULT_TURN_BASED_TTS_MODELS = {
     "gemini": "gemini-3.8-flash-lite-tts",
-    "openai": "gpt-4o-mini-tts",
 }
 
 
