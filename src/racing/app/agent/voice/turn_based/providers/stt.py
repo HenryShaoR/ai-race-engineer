@@ -7,7 +7,8 @@ import base64
 import logging
 import os
 import site
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import aiohttp
 import numpy as np

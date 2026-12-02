@@ -6,9 +6,9 @@ import json
 import logging
 import time
 from collections import deque
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Callable, Collection
 
 from racing.app.agent.audio.callouts import FIXED_CALLOUT_EVENT_TYPES
 from racing.app.harness import EventRecord

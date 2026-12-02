@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import struct
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from operator import attrgetter
-from typing import Any, Callable, ClassVar, Mapping
+from typing import Any, ClassVar
 
 from racing.common.canonical import (
     CanonicalFrame,

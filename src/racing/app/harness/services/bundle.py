@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 from racing.app.harness.repositories.base import RaceRepository, SubscriptionRepository
 from racing.app.harness.services.capabilities import CapabilityService

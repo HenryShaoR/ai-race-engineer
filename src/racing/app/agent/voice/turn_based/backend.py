@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.voice.base import SAY_PROMPT, Turn, TurnSource, VoiceBackend, _one
@@ -326,7 +327,7 @@ class TurnBasedBackend(VoiceBackend):
             task.cancel()
             try:
                 await asyncio.wait_for(asyncio.shield(task), timeout=0.15)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
+            except (TimeoutError, asyncio.CancelledError):
                 pass
 
     async def stop(self) -> None:

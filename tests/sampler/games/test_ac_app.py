@@ -394,8 +394,9 @@ class DevtoolsTests(unittest.TestCase):
             steam = Path(tmp) / "Steam"
             lib = Path(tmp) / "Library"
             (steam / "steamapps").mkdir(parents=True)
+            escaped = str(lib).replace("\\", "\\\\")
             (steam / "steamapps" / "libraryfolders.vdf").write_text(
-                '"libraryfolders"\n{\n "0"\n {\n  "path" "%s"\n }\n}\n' % str(lib).replace("\\", "\\\\"),
+                f'"libraryfolders"\n{{\n "0"\n {{\n  "path" "{escaped}"\n }}\n}}\n',
                 encoding="utf-8",
             )
             ac = lib / "steamapps" / "common" / "assettocorsa"

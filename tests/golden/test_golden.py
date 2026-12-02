@@ -10,8 +10,8 @@ unchanged. A deliberate behaviour change regenerates them and the diff is review
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import pytest
 

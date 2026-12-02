@@ -14,9 +14,10 @@ import argparse
 import json
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from racing.app.agent.audio.callouts import CALLOUT_CLIPS, DEFAULT_CALLOUT_PHRASES, CalloutLibrary, callout_event
 from racing.app.agent.audio.io import (

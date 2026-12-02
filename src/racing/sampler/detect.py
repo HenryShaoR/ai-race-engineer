@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import ctypes
 import os
+from collections.abc import Callable, Iterable
 from ctypes import wintypes
-from typing import Callable, Iterable
 
 from racing.sampler.game_spec import GameSpec
 

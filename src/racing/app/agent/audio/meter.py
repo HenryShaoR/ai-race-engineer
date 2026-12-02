@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Callable, TextIO
+from collections.abc import Callable
+from typing import TextIO
 
 from racing.app.agent.audio.io import AudioInputStream
 from racing.app.agent.audio.ptt import _pcm_dbfs

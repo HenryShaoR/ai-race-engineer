@@ -19,7 +19,8 @@ by one, and outside the racing part of a race the classified leaderboard is used
 from __future__ import annotations
 
 import logging
-from typing import Any, ClassVar, Mapping
+from collections.abc import Mapping
+from typing import Any, ClassVar
 
 from racing.common.canonical import (
     CanonicalFrame,

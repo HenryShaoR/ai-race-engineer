@@ -23,8 +23,9 @@ Findings from live probes (see the Phase 5 plan for the full notes):
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Callable, ClassVar, Mapping
+from typing import Any, ClassVar
 
 from racing.common.canonical import (
     CanonicalFrame,

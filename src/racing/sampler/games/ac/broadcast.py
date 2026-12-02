@@ -16,7 +16,8 @@ The game-agnostic parts (gaps, finish freeze, validity latch, entries) live in
 from __future__ import annotations
 
 import logging
-from typing import Any, ClassVar, Mapping
+from collections.abc import Mapping
+from typing import Any, ClassVar
 
 from racing.common.canonical import CanonicalFrame, OwnCarState, StandingsState
 from racing.sampler.buffers.acc_broadcast import (

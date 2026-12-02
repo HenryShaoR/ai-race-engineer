@@ -6,9 +6,9 @@ import asyncio
 import heapq
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
-from typing import Callable
 
 from racing.app.agent.audio.callouts import CalloutLibrary
 from racing.app.agent.audio.io import AudioIO
@@ -306,7 +306,7 @@ class TurnScheduler:
         if task is not None and not task.done():
             try:
                 await asyncio.wait_for(asyncio.shield(task), timeout=0.15)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
+            except (TimeoutError, asyncio.CancelledError):
                 if not task.done():
                     task.cancel()
                     try:
@@ -507,7 +507,7 @@ class TurnScheduler:
             if self._callout_chunk_delay_s > 0:
                 try:
                     await asyncio.wait_for(token.wait(), timeout=self._callout_chunk_delay_s)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     pass
                 if token.is_cancelled:
                     self._audio_io.flush_output()
@@ -638,7 +638,7 @@ class TurnScheduler:
         if worker is not None and not worker.done():
             try:
                 await asyncio.wait_for(worker, timeout=0.2)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
+            except (TimeoutError, asyncio.CancelledError):
                 if not worker.done():
                     worker.cancel()
                     try:

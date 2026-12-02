@@ -8,9 +8,9 @@ import socket
 import struct
 import threading
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import Callable, Mapping
 
 from racing.common.logging import configure_logging
 from racing.sampler.buffers.acc_broadcast import AccBroadcastBuffer
@@ -134,7 +134,7 @@ def record_udp(
                         break
                     try:
                         payload, _addr = sock.recvfrom(65535)
-                    except socket.timeout:
+                    except TimeoutError:
                         continue
                     now = time.monotonic() - start
                     channel, is_event = classify(payload)

@@ -7,7 +7,8 @@ import itertools
 import json
 import logging
 import re
-from typing import Any, AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from typing import Any
 
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import LLMClient, StreamChunk, TextDelta, ToolCall

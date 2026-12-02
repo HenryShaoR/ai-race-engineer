@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, AsyncIterator, Callable, Mapping, Sequence
+from typing import Any
 
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.harness import EventRecord

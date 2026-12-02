@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any, AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from typing import Any
 
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.audio.player import AudioFrame
@@ -355,7 +356,7 @@ class _TurnRun:
                 )
             if self.turn.text_in is None and transcript.strip():
                 self.turn.text_in = transcript.strip()
-        except asyncio.TimeoutError:
+        except TimeoutError:
             await _cancel_quietly(task)
             logger.warning("Optional history_stt timed out after %.2fs; continuing without transcript", timeout_s)
         except Exception:

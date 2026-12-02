@@ -76,7 +76,7 @@ extend-exclude = ["gui/web"]
 [tool.ruff.lint]
 # C901/PLR0915 keep god functions out of src/. The functions that predate the limits carry a
 # "noqa: C901, PLR0915" on their def line: split one, then drop its noqa.
-select = ["F", "I", "B", "C901", "PLR0915"]
+select = ["F", "I", "B", "UP", "C901", "PLR0915"]
 # B027: an empty, non-abstract method is an optional hook (EventRule.reset, STT.warm_up).
 ignore = ["B027"]
 
@@ -93,7 +93,8 @@ max-statements = 50
 [tool.ruff.lint.per-file-ignores]
 # B023: test helpers defined in a loop run within that iteration.
 "tests/**" = ["C901", "PLR0915", "B023"]
-"integrations/**" = ["C901", "PLR0915"]
+# Runs in Assetto Corsa's embedded Python 3.3: no modern syntax.
+"integrations/**" = ["C901", "PLR0915", "UP"]
 # Research and debug tools: run rarely, by hand.
 "src/racing/devtools/**" = ["C901", "PLR0915"]
 

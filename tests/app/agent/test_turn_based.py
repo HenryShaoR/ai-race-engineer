@@ -8,8 +8,9 @@ import json
 import tempfile
 import types
 import unittest
+from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, AsyncIterator, Mapping, Sequence
+from typing import Any
 from unittest import mock
 
 from racing.app.agent import EventAction, RaceEngineerAgent
@@ -1401,14 +1402,14 @@ class Level3AudioOutTests(unittest.IsolatedAsyncioTestCase):
                     ),
                     _FakeHttpResponse(
                         chunks=[
-                            f'data: {{"choices":[{{"delta":{{"audio":{{"id":"aud_1","data":"{b64_part1}","transcript":"18.5 laps "}}}}}}]}}\n\n'.encode("utf-8"),
-                            f'data: {{"choices":[{{"delta":{{"audio":{{"data":"{b64_part2}","transcript":"of fuel left."}}}}}}]}}\n\n'.encode("utf-8"),
+                            f'data: {{"choices":[{{"delta":{{"audio":{{"id":"aud_1","data":"{b64_part1}","transcript":"18.5 laps "}}}}}}]}}\n\n'.encode(),
+                            f'data: {{"choices":[{{"delta":{{"audio":{{"data":"{b64_part2}","transcript":"of fuel left."}}}}}}]}}\n\n'.encode(),
                             b"data: [DONE]\n\n",
                         ]
                     ),
                     _FakeHttpResponse(
                         chunks=[
-                            f'data: {{"choices":[{{"delta":{{"audio":{{"id":"aud_2","data":"{b64_t2}","transcript":"Tyres look good."}}}}}}]}}\n\n'.encode("utf-8"),
+                            f'data: {{"choices":[{{"delta":{{"audio":{{"id":"aud_2","data":"{b64_t2}","transcript":"Tyres look good."}}}}}}]}}\n\n'.encode(),
                             b"data: [DONE]\n\n",
                         ]
                     ),
@@ -1475,7 +1476,7 @@ class Level3AudioOutTests(unittest.IsolatedAsyncioTestCase):
                 [
                     _FakeHttpResponse(
                         chunks=[
-                            f'data: {{"choices":[{{"delta":{{"audio":{{"data":"{b64_ev}","transcript":"Five second penalty."}}}}}}]}}\n\n'.encode("utf-8"),
+                            f'data: {{"choices":[{{"delta":{{"audio":{{"data":"{b64_ev}","transcript":"Five second penalty."}}}}}}]}}\n\n'.encode(),
                             b"data: [DONE]\n\n",
                         ]
                     )

@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 import sqlite3
 import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 MIGRATIONS_DIR = Path(__file__).with_name("migrations")
 _MIGRATION_PATTERN = re.compile(r"^(\d+)_(.+)\.sql$")

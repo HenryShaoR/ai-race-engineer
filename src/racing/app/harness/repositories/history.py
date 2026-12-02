@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, fields
-from typing import Any, Iterable, Sequence, get_type_hints
+from typing import Any, get_type_hints
 
 from racing.app.harness.records import ConversationTurnRecord, EventRecord
 from racing.app.harness.repositories.sqlite import SqliteRaceRepository, _row_to_conversation_turn

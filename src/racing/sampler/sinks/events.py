@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Iterable
+from collections.abc import Iterable
 
 from racing.common.canonical import CanonicalFrame
 from racing.common.events.catalog import EventType

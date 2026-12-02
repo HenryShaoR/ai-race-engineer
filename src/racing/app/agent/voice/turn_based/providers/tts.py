@@ -8,8 +8,9 @@ import logging
 import re
 import shutil
 import subprocess
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any
 
 from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import TTS

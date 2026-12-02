@@ -9,8 +9,9 @@ import logging
 import sqlite3
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from racing.app.agent import RaceEngineerAgent
 from racing.app.agent.audio import (

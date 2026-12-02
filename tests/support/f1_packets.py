@@ -7,7 +7,8 @@ extra session tail, car status fields and car telemetry 2 packet.
 from __future__ import annotations
 
 import struct
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from racing.sampler.games.f1.f1_25 import (
     F1_25_SPEC,

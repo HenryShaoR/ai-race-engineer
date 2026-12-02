@@ -6,7 +6,8 @@ import asyncio
 import logging
 import time
 from abc import abstractmethod
-from typing import Any, Callable, Mapping
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.voice.base import SAY_PROMPT, Turn, TurnSource, VoiceBackend

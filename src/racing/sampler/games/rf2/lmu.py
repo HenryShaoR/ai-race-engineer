@@ -17,8 +17,9 @@ LMU differences from rF2, from live probes:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any, ClassVar, Mapping
+from typing import Any, ClassVar
 
 from racing.common.config import SamplerConfig
 from racing.sampler.buffers.base import TelemetryBuffer

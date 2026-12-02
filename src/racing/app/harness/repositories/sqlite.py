@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Any, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 from racing.app.harness.records import ConversationTurnRecord, EventRecord
 from racing.app.harness.repositories.base import (

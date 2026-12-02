@@ -9,8 +9,9 @@ pending stop-and-go. It is an estimate; the figures are rough on purpose.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 from racing.app.harness.records import EventRecord, ToolResult
 from racing.app.harness.services.base import TelemetryService

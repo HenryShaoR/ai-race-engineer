@@ -9,8 +9,8 @@ before the rewind target.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Callable, Mapping
 
 from racing.common.canonical import NativeCode, NativeEvent, RewindInfo
 from racing.sampler.buffers.base import RawSlot

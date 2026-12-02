@@ -7,9 +7,9 @@ import functools
 import logging
 import sqlite3
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from racing.common.config import AppConfig, load_app_config
 from racing.common.db import apply_migrations, connect_db

@@ -13,8 +13,9 @@ import contextlib
 import json
 import logging
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from racing.gui.supervisor import child_env
 from racing.gui.tools import _last_error_line
@@ -68,7 +69,7 @@ class MicMeter:
             while self._clock() - self._asked_at < self.idle_stop_s:
                 try:
                     line = await asyncio.wait_for(proc.stdout.readline(), 1.0)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     continue
                 if not line:
                     self.error = _last_error_line(await proc.stderr.read()) if await proc.wait() else "The meter stopped"

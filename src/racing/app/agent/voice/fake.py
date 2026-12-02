@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, AsyncIterator, Callable, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -146,7 +147,7 @@ class FakeVoiceBackend(VoiceBackend):
         try:
             await asyncio.wait_for(evt.wait(), timeout=delay_s)
             return True
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return self._cancelled
 
     async def _stream_pcm(

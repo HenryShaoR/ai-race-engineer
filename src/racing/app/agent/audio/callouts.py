@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 import logging
 import wave
+from collections.abc import Collection, Mapping
 from pathlib import Path
-from typing import Any, Collection, Mapping
+from typing import Any
 
 import numpy as np
 

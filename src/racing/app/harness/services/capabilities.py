@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 from racing.app.harness.records import ToolResult
 from racing.app.harness.services.base import TelemetryService

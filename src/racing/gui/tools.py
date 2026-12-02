@@ -35,7 +35,7 @@ async def run_json(argv: list[str], *, cwd: Path, timeout_s: float) -> Any:
     )
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout_s)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         proc.kill()
         await proc.wait()
         raise ToolError(f"timed out after {timeout_s:.0f}s") from None

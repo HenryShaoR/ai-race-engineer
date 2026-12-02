@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import functools
 import types
+from collections.abc import Callable, Mapping
 from dataclasses import MISSING, asdict, fields, is_dataclass
 from enum import Enum
-from typing import Any, Callable, Mapping, TypeVar, Union, get_args, get_origin, get_type_hints
+from typing import Any, TypeVar, Union, get_args, get_origin, get_type_hints
 
 T = TypeVar("T", bound="Serde")
 Converter = Callable[[Any], Any]

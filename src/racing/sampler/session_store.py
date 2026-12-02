@@ -14,8 +14,8 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Mapping
 
 from racing.common.canonical import CanonicalFrame, Provenance, SessionType
 from racing.common.db import CURRENT_STATE_COLUMNS, CURRENT_STATE_KEYS, UPSERT_HEARTBEAT, on_conflict_update

@@ -13,8 +13,9 @@ Verified against AC 1.16.4 (sm 1.7). Notes from the recordings:
 from __future__ import annotations
 
 import ctypes
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, ClassVar, Mapping
+from typing import Any, ClassVar
 
 from racing.common.canonical import (
     CanonicalFrame,
