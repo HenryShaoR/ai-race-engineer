@@ -511,3 +511,103 @@ class F126PacketWriter(F1PacketWriter):
 
 F1_25_PACKETS = F1PacketWriter(F1_25_SPEC)
 F1_26_PACKETS = F126PacketWriter(F1_26_SPEC)
+
+
+def sample_f1_packets(
+    *,
+    session_uid: int = 999,
+    lap: int = 1,
+    last_lap_ms: int = 0,
+    sector: int = 0,
+    s1_ms: int = 0,
+    s2_ms: int = 0,
+    speed_kph: int = 295,
+    fuel_kg: float = 42.0,
+    fuel_rem_laps: float = 12.0,
+    in_pits: bool = False,
+    fia_flag: int = 0,
+    marshal_zones: list[tuple[float, int]] | None = None,
+    safety_car: int = 0,
+    fl_wear: float = 10.0,
+) -> dict[str, bytes]:
+    pit_status = 2 if in_pits else 0
+    return {
+        "f1.session": F1_25_PACKETS.pack_session_packet(
+            session_uid=session_uid,
+            track_id=11,
+            session_type=15,
+            total_laps=53,
+            track_length_m=5793,
+            safety_car_status=safety_car,
+            marshal_zones=marshal_zones or [(0.1, 0)],
+            rain_chance_pct=0,
+        ),
+        "f1.participants": F1_25_PACKETS.pack_participants_packet(
+            session_uid=session_uid,
+            names={0: "Leclerc", 1: "Verstappen"},
+        ),
+        "f1.lap_data": F1_25_PACKETS.pack_lap_data_packet(
+            session_uid=session_uid,
+            cars={
+                0: {
+                    "position": 1,
+                    "current_lap": lap,
+                    "last_lap_ms": last_lap_ms,
+                    "sector": sector,
+                    "sector1_ms": s1_ms,
+                    "sector2_ms": s2_ms,
+                    "pit_status": pit_status,
+                    "lap_distance_m": 1500.0,
+                },
+                1: {
+                    "position": 2,
+                    "current_lap": lap,
+                    "gap_ahead_s": 1.4,
+                    "gap_leader_s": 1.4,
+                    "lap_distance_m": 1400.0,
+                },
+            },
+        ),
+        "f1.car_telemetry": F1_25_PACKETS.pack_car_telemetry_packet(
+            session_uid=session_uid,
+            cars={
+                0: {
+                    "speed_kph": speed_kph,
+                    "gear": 7,
+                    "rpm": 11500,
+                    "drs_active": True,
+                    "surface_temps": (91, 92, 95, 96),
+                    "inner_temps": (96, 97, 100, 101),
+                    "pressures": (21.5, 21.5, 23.0, 23.0),
+                }
+            },
+        ),
+        "f1.car_status": F1_25_PACKETS.pack_car_status_packet(
+            session_uid=session_uid,
+            cars={
+                0: {
+                    "fuel_in_tank_kg": fuel_kg,
+                    "fuel_capacity_kg": 110.0,
+                    "fuel_remaining_laps": fuel_rem_laps,
+                    "drs_allowed": True,
+                    "actual_compound": 16,
+                    "visual_compound": 16,
+                    "tyres_age_laps": 4,
+                    "fia_flags": fia_flag,
+                    "ers_deploy_mode": 2,
+                },
+                1: {"visual_compound": 17},
+            },
+        ),
+        "f1.car_damage": F1_25_PACKETS.pack_car_damage_packet(
+            session_uid=session_uid,
+            cars={
+                0: {
+                    "tyres_wear": (8.0, 8.5, fl_wear, 11.0),
+                    "fl_wing_damage": 5,
+                    "fr_wing_damage": 0,
+                }
+            },
+        ),
+        "f1.motion": F1_25_PACKETS.pack_motion_packet(session_uid=session_uid, cars={0: (512.5, -88.25)}),
+    }
