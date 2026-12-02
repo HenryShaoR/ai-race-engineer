@@ -70,7 +70,7 @@ def app_cars(block: Any, *, use_realtime: bool) -> dict[int, CarSample]:
     positions = realtime if realtime_ok else board
     offset = _base(positions)
     out: dict[int, CarSample] = {}
-    for c, pos in zip(raw_cars, positions):
+    for c, pos in zip(raw_cars, positions, strict=True):
         name = cstr(c.driverName) or None
         out[int(c.carId)] = CarSample(
             car_index=int(c.carId),

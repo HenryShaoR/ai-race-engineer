@@ -75,11 +75,11 @@ def _session_dict(row: sqlite3.Row) -> dict[str, Any]:
 
 def _timeline_columns(rows: list[Any], names: Sequence[str]) -> dict[str, Any]:
     """Rows of (recorded_at, game_time_s, lap_number, *named fields) as one list per column."""
-    columns = list(zip(*rows)) if rows else [()] * (3 + len(names))
+    columns = list(zip(*rows, strict=True)) if rows else [()] * (3 + len(names))
     recorded_at, game_time_s, lap, *fields = columns
     return {
         "recorded_at": list(recorded_at), "game_time_s": list(game_time_s), "lap": list(lap),
-        "fields": {name: list(values) for name, values in zip(names, fields)},
+        "fields": {name: list(values) for name, values in zip(names, fields, strict=True)},
     }
 
 class SqliteHistoryRepository:

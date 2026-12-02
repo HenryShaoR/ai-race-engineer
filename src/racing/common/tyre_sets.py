@@ -50,7 +50,7 @@ class TyreSet:
             return []
         return [
             name
-            for name, (compound, wear), (was_compound, was_wear) in zip(CORNERS, self.corners, earlier.corners)
+            for name, (compound, wear), (was_compound, was_wear) in zip(CORNERS, self.corners, earlier.corners, strict=True)
             if (compound is not None and was_compound is not None and compound != was_compound)
             or (wear is not None and was_wear is not None and wear < was_wear - NEW_SET_WEAR_DROP_PCT)
         ]

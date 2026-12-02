@@ -91,7 +91,7 @@ def _dump_tables(conn: sqlite3.Connection, *, full_samples: bool) -> dict[str, A
         rows = []
         for row in cur.fetchall():
             rec = {}
-            for col, val in zip(cols, row):
+            for col, val in zip(cols, row, strict=True):
                 if col in skip:
                     continue
                 rec[col] = json.loads(val) if col in _JSON_COLUMNS and isinstance(val, str) else val

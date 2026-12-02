@@ -14,7 +14,7 @@ Read `docs/architecture.md` before changing structure. It has the component map 
 ```bash
 pip install -e ".[dev]"                          # once per environment (aiohttp, pytest, ruff)
 python -m pytest -q -p no:cacheprovider          # full suite, ~20 s
-ruff check .                                     # imports, unused names, function size and complexity
+ruff check .                                     # imports, unused names, bugbear, function size and complexity
 UPDATE_GOLDEN=1 python -m pytest tests/golden    # regenerate golden snapshots (behaviour changes only)
 ```
 

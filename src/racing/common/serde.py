@@ -49,7 +49,7 @@ def _converter(hint: Any) -> Converter:
             item = _converter(args[0])
             return lambda v: tuple(item(x) for x in v)
         items = [_converter(a) for a in args]
-        return lambda v: tuple(c(x) for c, x in zip(items, v))
+        return lambda v: tuple(c(x) for c, x in zip(items, v, strict=False))
     if origin is dict:
         value = _converter(args[1]) if len(args) == 2 else _identity
         return lambda v: {str(k): value(x) for k, x in v.items()}

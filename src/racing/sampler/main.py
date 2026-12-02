@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import logging
 import sqlite3
 import time
@@ -236,7 +237,7 @@ def run_auto(
         pid, spec = found
         logger.info("Detected %s (pid %d)", spec.game_id, pid)
         _log_live_start(spec, cfg, db_path, 0.0)
-        sample(spec, cfg, conn, period, deadline, lambda: detector.running(pid, spec))
+        sample(spec, cfg, conn, period, deadline, functools.partial(detector.running, pid, spec))
         logger.info("%s has exited; waiting for a supported game to start...", spec.game_id)
 
 if __name__ == "__main__":

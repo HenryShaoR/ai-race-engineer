@@ -135,7 +135,7 @@ def combine_compounds(fl: str | None, fr: str | None, rl: str | None, rr: str | 
         return next(iter(known), None)
     if fl and fl == fr and rl and rl == rr:
         return f"{fl}/{rl}"
-    return ", ".join(f"{name.upper()} {c or '?'}" for name, c in zip(("fl", "fr", "rl", "rr"), corners))
+    return ", ".join(f"{name.upper()} {c or '?'}" for name, c in zip(("fl", "fr", "rl", "rr"), corners, strict=True))
 
 
 class CornerWear(NamedTuple):

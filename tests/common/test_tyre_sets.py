@@ -51,7 +51,7 @@ def test_known_from_fills_what_a_sample_does_not_report() -> None:
 
 
 def _four(*corners: tuple[str | None, float]) -> TyreSet:
-    tyres = TyresState(**{c: TyreCorner(compound=k, wear_pct=w) for c, (k, w) in zip(("fl", "fr", "rl", "rr"), corners)})
+    tyres = TyresState(**{c: TyreCorner(compound=k, wear_pct=w) for c, (k, w) in zip(("fl", "fr", "rl", "rr"), corners, strict=True)})
     return TyreSet.of(tyres)
 
 

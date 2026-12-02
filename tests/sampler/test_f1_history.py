@@ -47,7 +47,7 @@ def test_standings_entries_carry_each_cars_bests() -> None:
     ]
     frame = None
     # One car per packet, as the game sends them; the second as an older recording names its slot.
-    for seq, (history, channel) in enumerate(zip(histories, ["f1.session_history", "f1.packet_11"]), start=1):
+    for seq, (history, channel) in enumerate(zip(histories, ["f1.session_history", "f1.packet_11"], strict=True), start=1):
         slots = {
             "f1.lap_data": RawSlot("f1.lap_data", lap_data, 10.0, 1),
             channel: RawSlot(channel, history, 10.0 + seq, seq + 1),

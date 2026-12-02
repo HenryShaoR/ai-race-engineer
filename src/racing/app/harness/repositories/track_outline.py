@@ -9,6 +9,7 @@ distance, so other cars' positions are never needed. Built when asked for: a lap
 from __future__ import annotations
 
 import bisect
+import itertools
 import sqlite3
 from typing import Any
 
@@ -37,7 +38,7 @@ def covers_lap(points: list[tuple[float, float, float]], length_m: float) -> boo
     dists = sorted(p[0] for p in points if 0.0 <= p[0] <= length_m)
     if len(dists) < 10:
         return False
-    gaps = [b - a for a, b in zip(dists, dists[1:])]
+    gaps = [b - a for a, b in itertools.pairwise(dists)]
     return dists[0] <= MAX_GAP_M and length_m - dists[-1] <= MAX_GAP_M and max(gaps) <= MAX_GAP_M
 
 
