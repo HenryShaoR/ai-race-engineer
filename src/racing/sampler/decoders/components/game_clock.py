@@ -80,6 +80,18 @@ class GameClock:
         if not changed_timed:
             return None
         nt = self._newest(slots, changed_timed, timings)
+        self._observe_session(nt)
+        if not self._went_back(nt):
+            return None
+        rewind = self._rewind_to(nt)
+        self._pending_flashback = None
+        self._min_valid_overall_frame = nt.overall_frame_id
+        self._last_game_time_s = rewind.to_game_time_s
+        self._last_frame_id = nt.frame_id
+        return rewind
+
+    def _observe_session(self, nt: SlotTiming) -> None:
+        """A new session uid forgets the previous session's clock."""
         if nt.session_uid and self._last_session_uid and nt.session_uid != self._last_session_uid:
             self._last_game_time_s = None
             self._last_frame_id = None
@@ -88,6 +100,8 @@ class GameClock:
         if nt.session_uid:
             self._last_session_uid = nt.session_uid
 
+    def _went_back(self, nt: SlotTiming) -> bool:
+        """The clock regressed on its own, or (after a FLASHBACK event) moved back at all."""
         last_gt, last_fid = self._last_game_time_s, self._last_frame_id
         frame_went_back = nt.frame_id is not None and last_fid is not None and nt.frame_id < last_fid
         clock_regressed = (
@@ -95,14 +109,16 @@ class GameClock:
             and nt.game_time_s < last_gt - _REGRESSION_S
             and (nt.frame_id is None or last_fid is None or nt.frame_id < last_fid)
         )
-        flashback = self._pending_flashback is not None and (
+        if clock_regressed:
+            return True
+        return self._pending_flashback is not None and (
             (last_gt is not None and nt.game_time_s < last_gt - _FLASHBACK_REGRESSION_S)
             or frame_went_back
             or (last_gt in (None, 0.0) and nt.game_time_s == 0.0)
         )
-        if not (clock_regressed or flashback):
-            return None
 
+    def _rewind_to(self, nt: SlotTiming) -> RewindInfo:
+        """Where the rewind lands: the slot's clock, or the FLASHBACK event's target when the clock reads 0."""
         payload = self._pending_flashback.payload if self._pending_flashback is not None else {}
         use_payload = nt.game_time_s <= 0.0
         to_gt = (
@@ -115,17 +131,13 @@ class GameClock:
             if use_payload and "flashback_frame_identifier" in payload
             else nt.frame_id
         )
-        rewind = RewindInfo(
+        last_gt = self._last_game_time_s
+        return RewindInfo(
             from_game_time_s=last_gt if last_gt is not None else nt.game_time_s,
             to_game_time_s=to_gt,
             to_frame_id=to_fid,
             source="native_event" if self._pending_flashback is not None else "clock_regression",
         )
-        self._pending_flashback = None
-        self._min_valid_overall_frame = nt.overall_frame_id
-        self._last_game_time_s = to_gt
-        self._last_frame_id = nt.frame_id
-        return rewind
 
     def _valid_slots(self, slots: Mapping[str, RawSlot], timings: dict[str, SlotTiming]) -> Mapping[str, RawSlot]:
         """After a rewind, drop slots still stamped with frames from before its target."""
