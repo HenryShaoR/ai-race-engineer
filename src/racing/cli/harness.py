@@ -23,6 +23,7 @@ from racing.app.agent.audio import (
 from racing.app.agent.voice import FakeVoiceBackend, VoiceBackend, build_voice_backend
 from racing.app.harness import LocalHarness
 from racing.app.harness.records import EventRecord
+from racing.app.harness.registry import ToolSchema
 from racing.app.harness.repositories.sqlite import SqliteRaceRepository
 from racing.common.config import VoiceStrategy, load_app_config
 from racing.common.db import apply_migrations, connect_db
@@ -120,8 +121,8 @@ def _build_parser() -> argparse.ArgumentParser:
     tools_p = subparsers.add_parser("tools", help="List available tools for the active session")
     tools_p.add_argument(
         "--provider",
-        default="canonical",
-        choices=["canonical", "openai", "openai_realtime", "gemini", "anthropic"],
+        default=ToolSchema.CANONICAL.value,
+        choices=[s.value for s in ToolSchema],
         help="Function-calling schema format",
     )
 
@@ -427,7 +428,7 @@ def _execute_single_command(args: argparse.Namespace, harness: LocalHarness) -> 
         else:
             print(f"Available tools ({len(defs)}, provider={args.provider}):")
             for item in defs:
-                if args.provider == "openai":
+                if args.provider == ToolSchema.OPENAI:
                     fn = item["function"]
                     name = fn["name"]
                     desc = fn["description"]

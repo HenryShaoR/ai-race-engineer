@@ -18,7 +18,7 @@ from racing.app.agent.voice.events import (
     to_llm_json,
 )
 from racing.app.agent.voice.turn_based.pipeline import VoicePipeline
-from racing.app.harness import EventRecord, Harness
+from racing.app.harness import EventRecord, Harness, ToolSchema
 from racing.common.config import TurnBasedConfig
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based")
@@ -41,9 +41,7 @@ class TurnBasedBackend(VoiceBackend):
         self._harness = harness
         self._audio_io = audio_io
         self.config = config or TurnBasedConfig()
-        self.provider_schema = provider_schema or getattr(
-            pipeline.llm, "provider_schema", "canonical"
-        )
+        self.provider_schema = provider_schema or getattr(pipeline.llm, "provider_schema", ToolSchema.CANONICAL)
         self._clock = clock
 
         self._tools: list[dict[str, Any]] = []

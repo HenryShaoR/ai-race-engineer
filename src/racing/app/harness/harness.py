@@ -12,7 +12,7 @@ from typing import Any
 
 from racing.app.harness.event_feed import EventFeed
 from racing.app.harness.records import ConversationTurnRecord, EventRecord, ToolResult
-from racing.app.harness.registry import ToolRegistry
+from racing.app.harness.registry import ToolRegistry, ToolSchema
 from racing.app.harness.repositories.agent_state import SqliteAgentStateRepository
 from racing.app.harness.repositories.base import (
     ConversationRepository,
@@ -49,7 +49,7 @@ class Harness(ABC):
         """Execute a registered tool by name with JSON-compatible arguments."""
 
     @abstractmethod
-    def list_tools(self, provider: str = "canonical") -> list[dict[str, Any]]:
+    def list_tools(self, provider: str = ToolSchema.CANONICAL) -> list[dict[str, Any]]:
         """Return function-calling tool definitions supported by the active session."""
 
     @abstractmethod
@@ -201,7 +201,7 @@ class LocalHarness(Harness):
     def __exit__(self, *_exc: object) -> None:
         self.close()
 
-    def list_tools(self, provider: str = "canonical") -> list[dict[str, Any]]:
+    def list_tools(self, provider: str = ToolSchema.CANONICAL) -> list[dict[str, Any]]:
         session = self._race_repo.active_session()
         if session is None:
             defs = self._registry.as_function_defs(provider, capabilities=None)

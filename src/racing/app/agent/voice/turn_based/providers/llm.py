@@ -22,6 +22,7 @@ from racing.app.agent.voice.turn_based.providers.http import (
     iter_sse_data,
     pcm16_to_wav_bytes,
 )
+from racing.app.harness import ToolSchema
 from racing.common.gemini_schema import sanitize_gemini_function_declarations
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based.llm")
@@ -139,7 +140,7 @@ class GeminiLLMClient(_SseLLMClient):
     """Streaming Gemini REST generateContent LLMClient (Level 1 text & Level 2 audio-in + tools)."""
 
     vendor = GEMINI
-    provider_schema: str = "gemini"
+    provider_schema: str = ToolSchema.GEMINI
     accepts_audio: bool = False
     emits_audio: bool = False
 
@@ -300,7 +301,7 @@ class OpenAILLMClient(_SseLLMClient):
     """Streaming OpenAI Chat Completions LLMClient (Level 1 text, Level 2 audio-in, Level 3 audio-out)."""
 
     vendor = OPENAI
-    provider_schema: str = "openai"
+    provider_schema: str = ToolSchema.OPENAI
     accepts_audio: bool = False
     emits_audio: bool = False
     output_sample_rate_hz: int = 24000

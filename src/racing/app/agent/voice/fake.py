@@ -25,7 +25,7 @@ from racing.app.agent.voice.base import (
 )
 from racing.app.agent.voice.events import event_turn
 from racing.app.agent.voice.tool_executor import ToolExecutor
-from racing.app.harness import EventRecord, Harness, ToolResult
+from racing.app.harness import EventRecord, Harness, ToolResult, ToolSchema
 
 
 def synthesize_tone_pcm(
@@ -57,7 +57,7 @@ class ScriptedTurn:
 class FakeVoiceBackend(VoiceBackend):
     """Offline VoiceBackend running real Harness.call tools and AudioIO playback."""
 
-    provider_schema: str = "canonical"
+    provider_schema: str = ToolSchema.CANONICAL
 
     def __init__(
         self,
