@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from racing.common.canonical import (
@@ -29,7 +30,7 @@ from racing.common.canonical import (
     StandingsState,
 )
 from racing.common.units import cstr, lap_ms
-from racing.sampler.buffers.base import RawSnapshot
+from racing.sampler.buffers.base import RawSlot, RawSnapshot
 from racing.sampler.decoders.components.lap_validity import LapValidity
 from racing.sampler.decoders.overrides import FrameOverride
 from racing.sampler.decoders.standings import CarSample, StandingsTracker
@@ -130,6 +131,26 @@ class AcLapValidity(LapValidity):
         self._best = best_ms
 
 
+@dataclass(frozen=True)
+class _RacePhase:
+    """Where the session stands, from AC's graphics block."""
+
+    is_race: bool = False
+    chequered: bool = False
+    racing: bool = False  # a race, started and not yet chequered: the real-time order holds
+    total_laps: int = 0
+
+    @classmethod
+    def of(cls, graphics: Any, session_types: Mapping[int, SessionType]) -> _RacePhase:
+        if graphics is None:
+            return cls()
+        is_race = session_types.get(int(graphics.session)) == SessionType.RACE
+        chequered = int(graphics.flag) == AC_FLAG_CHEQUERED
+        # Real-time order is wrong for the first seconds of a race (Crew Chief waits 10 s too).
+        started = int(graphics.completedLaps) > 0 or int(graphics.iCurrentTime) > 10_000
+        return cls(is_race, chequered, is_race and not chequered and started, int(graphics.numberOfLaps))
+
+
 class AppOverride(FrameOverride[Any]):
     """Standings and the player's lap validity from the AiRaceEngineer in-game app's block.
 
@@ -148,53 +169,66 @@ class AppOverride(FrameOverride[Any]):
         self.version_logged = False
 
     def apply(self, view: Any, raw: RawSnapshot, frame: CanonicalFrame) -> None:
+        read = self._read_block(raw)
+        if read is None:
+            return
+        slot, block = read
+        self._observe_session(frame)
+        phase = _RacePhase.of(view.graphics, self.session_types)
+        cars = app_cars(block, use_realtime=phase.racing)
+        if not cars:
+            return
+        player = 0 if 0 in cars else (int(block.focusedCar) if int(block.focusedCar) in cars else None)
+        self._publish_standings(frame, slot, cars, phase, player)
+        self._update_own_car(view, frame, block, cars, player)
+
+    def _read_block(self, raw: RawSnapshot) -> tuple[RawSlot, Any] | None:
+        """The app's block while it is fresh and of the version this code reads."""
         slot = raw.slots.get(APP_CHANNEL)
         if slot is None:
-            return
+            return None
         if raw.timestamp_s - slot.timestamp_s > STALE_APP_S:
-            return  # AC (or the app) stopped: keep the last standings, which age out
+            return None  # AC (or the app) stopped: keep the last standings, which age out
         block = parse_block(AcAppBlock, slot.data)
-        if int(block.version) != AC_APP_BLOCK_VERSION:
-            if not self.version_logged:
-                self.version_logged = True
-                logger.warning(
-                    "AiRaceEngineer AC app block version %s, expected %s: reinstall the app "
-                    "(python -m racing.devtools.install_ac_app)",
-                    int(block.version),
-                    AC_APP_BLOCK_VERSION,
-                )
-            return
+        if int(block.version) == AC_APP_BLOCK_VERSION:
+            return slot, block
+        if not self.version_logged:
+            self.version_logged = True
+            logger.warning(
+                "AiRaceEngineer AC app block version %s, expected %s: reinstall the app "
+                "(python -m racing.devtools.install_ac_app)",
+                int(block.version),
+                AC_APP_BLOCK_VERSION,
+            )
+        return None
 
+    def _observe_session(self, frame: CanonicalFrame) -> None:
         uid = frame.session.session_uid if frame.session is not None else None
         if uid != self.session_uid:
             self.session_uid = uid
             self.standings.reset()
             self.own_validity.reset()
 
-        g = view.graphics
-        is_race = g is not None and self.session_types.get(int(g.session)) == SessionType.RACE
-        chequered = g is not None and int(g.flag) == AC_FLAG_CHEQUERED
-        # Real-time order is wrong for the first seconds of a race (Crew Chief waits 10 s too).
-        started = g is not None and (int(g.completedLaps) > 0 or int(g.iCurrentTime) > 10_000)
-        racing = is_race and not chequered and started
-
-        cars = app_cars(block, use_realtime=racing)
-        if not cars:
-            return
-        total_laps = int(g.numberOfLaps) if g is not None else 0
+    def _publish_standings(
+        self, frame: CanonicalFrame, slot: RawSlot, cars: dict[int, CarSample], phase: _RacePhase, player: int | None
+    ) -> None:
         leader_laps = max(c.laps for c in cars.values())
-        session_over = is_race and (chequered or (total_laps > 0 and leader_laps >= total_laps))
+        session_over = phase.is_race and (
+            phase.chequered or (phase.total_laps > 0 and leader_laps >= phase.total_laps)
+        )
         for car in cars.values():
             self.standings.observe(car, slot.seq, slot.timestamp_s, session_over=session_over)
         self.standings.prune(set(cars))
-
-        player = 0 if 0 in cars else (int(block.focusedCar) if int(block.focusedCar) in cars else None)
         track_m = frame.session.track_length_m if frame.session is not None else None
         frame.standings = StandingsState(
-            player_car_index=player, entries=self.standings.entries(cars, track_m, is_race)
+            player_car_index=player, entries=self.standings.entries(cars, track_m, phase.is_race)
         )
         frame.freshness["standings"] = max(frame.freshness.get("standings", 0.0), slot.timestamp_s)
 
+    def _update_own_car(
+        self, view: Any, frame: CanonicalFrame, block: Any, cars: dict[int, CarSample], player: int | None
+    ) -> None:
+        """The player's position from the live order, and lap validity from the app's lap data."""
         own = frame.own_car = frame.own_car or OwnCarState()
         if player is not None:
             me = block.cars[next(i for i in range(int(block.numCars)) if int(block.cars[i].carId) == player)]
