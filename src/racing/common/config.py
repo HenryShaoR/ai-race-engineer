@@ -10,6 +10,7 @@ from __future__ import annotations
 import types
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, is_dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar, Union, get_args, get_origin, get_type_hints
 
@@ -99,6 +100,11 @@ def _convert(hint: Any, value: Any, path: str, *, auto: bool = False) -> Any:
         return None if isinstance(converted, str) and not converted and not auto else converted
     if isinstance(hint, type) and is_dataclass(hint):
         return from_mapping(hint, value, path)
+    return _convert_leaf(hint, value, path)
+
+
+def _convert_leaf(hint: Any, value: Any, path: str) -> Any:
+    """A single value: bool, number, string, StrEnum member or path."""
     if hint is bool:
         if not isinstance(value, bool):
             raise ValueError(f"{path} must be true or false, got {value!r}")
@@ -112,6 +118,12 @@ def _convert(hint: Any, value: Any, path: str, *, auto: bool = False) -> Any:
             raise ValueError(f"{path} must be a number, got {value!r}") from None
     if hint is str:
         return str(value).strip()
+    if isinstance(hint, type) and issubclass(hint, StrEnum):
+        try:
+            return hint(str(value).strip().lower())
+        except ValueError:
+            name = path.removeprefix("config.")
+            raise ValueError(f"Invalid {name} '{value}'; expected one of {sorted(m.value for m in hint)}") from None
     if hint is Path:
         return Path(value)
     return value
