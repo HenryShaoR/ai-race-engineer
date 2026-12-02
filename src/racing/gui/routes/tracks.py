@@ -5,12 +5,14 @@ from __future__ import annotations
 from aiohttp import web
 
 from racing.app.harness.repositories.track_outline import track_outline
+from racing.gui.access import viewer_allowed
 from racing.gui.context import GUI, json_error
 
 routes = web.RouteTableDef()
 
 
 @routes.get("/api/tracks/outline")
+@viewer_allowed
 async def get_outline(request: web.Request) -> web.Response:
     game_id, track = request.query.get("game_id", ""), request.query.get("track", "")
     if not game_id or not track:

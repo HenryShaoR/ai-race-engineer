@@ -16,26 +16,27 @@ from aiohttp import WSMsgType, web
 from racing.app.harness.repositories.sqlite import SqliteRaceRepository
 from racing.app.harness.services.gap import GapService
 from racing.app.harness.services.pit_rejoin import PitRejoinService
-from racing.gui.context import GUI, GuiContext, json_error
+from racing.gui.access import Role, viewer_allowed
+from racing.gui.context import GUI, GuiContext, json_error, request_role
 from racing.gui.live import LiveClient, snapshot
 
 logger = logging.getLogger("racing.gui.ws")
 routes = web.RouteTableDef()
 TOPICS = frozenset({"state", "events", "turns", "proc", "agent", "log:sampler", "log:agent"})
+VIEWER_TOPICS = frozenset({"state", "events"})  # telemetry only: no radio, agent, processes or logs
 
 
-async def _hello(gui: GuiContext) -> dict:
-    return {
-        "t": "hello",
-        "db_profile": gui.db.profile,
-        "processes": [proc.info() for proc in gui.supervisor.procs.values()],
-        **await gui.db.run(snapshot),
-    }
+async def _hello(gui: GuiContext, role: Role) -> dict:
+    hello: dict = {"t": "hello", "db_profile": gui.db.profile, **await gui.db.run(snapshot)}
+    if role.is_host:
+        hello["processes"] = [proc.info() for proc in gui.supervisor.procs.values()]
+    return hello
 
 
 @routes.get("/api/live/snapshot")
+@viewer_allowed
 async def get_snapshot(request: web.Request) -> web.Response:
-    return web.json_response(await _hello(request.app[GUI]))
+    return web.json_response(await _hello(request.app[GUI], request_role(request)))
 
 
 def _pit_estimate(conn, stationary_s: float | None) -> dict:
@@ -45,6 +46,7 @@ def _pit_estimate(conn, stationary_s: float | None) -> dict:
 
 
 @routes.get("/api/live/pit-estimate")
+@viewer_allowed
 async def get_pit_estimate(request: web.Request) -> web.Response:
     """Where the player would rejoin if they pitted now (the engineer's get_pit_rejoin_estimate)."""
     raw = request.query.get("stationary_s")
@@ -64,8 +66,11 @@ async def _send_loop(ws: web.WebSocketResponse, client: LiveClient) -> None:
 
 
 @routes.get("/ws")
+@viewer_allowed
 async def websocket(request: web.Request) -> web.WebSocketResponse:
     gui = request.app[GUI]
+    role = request_role(request)
+    allowed = TOPICS if role.is_host else VIEWER_TOPICS
     ws = web.WebSocketResponse(heartbeat=20.0)
     await ws.prepare(request)
     client = LiveClient()
@@ -80,8 +85,8 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
             except json.JSONDecodeError:
                 continue
             if isinstance(data, dict) and data.get("t") == "sub":
-                client.topics = {t for t in data.get("topics", []) if t in TOPICS}
-                client.send_first(await _hello(gui))
+                client.topics = {t for t in data.get("topics", []) if t in allowed}
+                client.send_first(await _hello(gui, role))
     finally:
         gui.hub.clients.discard(client)
         sender.cancel()

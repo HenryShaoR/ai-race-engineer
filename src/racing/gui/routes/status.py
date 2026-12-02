@@ -10,7 +10,8 @@ from aiohttp import web
 
 from racing.app.harness.repositories.history import SqliteHistoryRepository
 from racing.common.games import GAMES, display_name
-from racing.gui.context import GUI, GuiContext, is_local_request, json_error
+from racing.gui.access import Role, viewer_allowed
+from racing.gui.context import GUI, GuiContext, json_error, request_role
 
 routes = web.RouteTableDef()
 
@@ -23,23 +24,26 @@ def _db_status(conn: sqlite3.Connection) -> dict[str, Any]:
     return {"heartbeat": hb, "active_session": repo.latest_session()}
 
 
-async def status_payload(gui: GuiContext) -> dict[str, Any]:
-    return {
-        "db_profile": gui.db.profile,
-        "db_path": str(gui.db.path),
-        "config_error": gui.settings.config_error,
-        "processes": [proc.info() for proc in gui.supervisor.procs.values()],
-        **await gui.db.run(_db_status),
-    }
+async def status_payload(gui: GuiContext, role: Role = Role.HOST) -> dict[str, Any]:
+    """The GUI's state; a viewer gets only what describes the telemetry (no processes, paths or config)."""
+    payload: dict[str, Any] = {"role": role.value, "db_profile": gui.db.profile, **await gui.db.run(_db_status)}
+    if role.is_host:
+        payload.update(
+            db_path=str(gui.db.path),
+            config_error=gui.settings.config_error,
+            processes=[proc.info() for proc in gui.supervisor.procs.values()],
+        )
+    return payload
 
 
 @routes.get("/api/status")
+@viewer_allowed
 async def get_status(request: web.Request) -> web.Response:
-    # client_local: this browser runs on the GUI's own PC (only there is the config editor offered).
-    return web.json_response({**await status_payload(request.app[GUI]), "client_local": is_local_request(request)})
+    return web.json_response(await status_payload(request.app[GUI], request_role(request)))
 
 
 @routes.get("/api/games")
+@viewer_allowed
 async def list_games(request: web.Request) -> web.Response:
     """Every supported game: its id (the config and database value), name and config section."""
     items = [{"id": game_id, "name": display_name(game_id), "config_section": rules.config_section}

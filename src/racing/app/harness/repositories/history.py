@@ -183,11 +183,15 @@ class SqliteHistoryRepository:
     def conversation(self, session_id: int, limit: int = 5000) -> list[dict[str, Any]]:
         return [turn.to_dict() for turn in self.turns_since(0, session_id, limit=limit)]
 
-    def timeline(self, session_id: int, limit: int = 5000) -> list[dict[str, Any]]:
-        """Events and radio turns in time order, each tagged with its ``kind``."""
+    def timeline(self, session_id: int, limit: int = 5000, *, include_turns: bool = True) -> list[dict[str, Any]]:
+        """Events and (unless ``include_turns`` is false) radio turns in time order, each tagged with its ``kind``."""
         events = [{"kind": "event", "at": ev.created_at, **ev.to_dict()}
                   for ev in self.events_since(0, session_id, limit=limit)]
-        turns = [{"kind": "turn", "at": turn["created_at"], **turn} for turn in self.conversation(session_id, limit)]
+        turns = (
+            [{"kind": "turn", "at": turn["created_at"], **turn} for turn in self.conversation(session_id, limit)]
+            if include_turns
+            else []
+        )
         return sorted(events + turns, key=lambda item: item["at"])[:limit]
 
     def delete_session(self, session_id: int) -> bool:

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 from dataclasses import dataclass, field
 
 from aiohttp import web
 
+from racing.gui.access import AccessPolicy, Role
 from racing.gui.dbaccess import DbAccess
 from racing.gui.imports import RecordingImport
 from racing.gui.live import LiveHub
@@ -24,6 +24,7 @@ class GuiContext:
     supervisor: Supervisor
     meter: MicMeter
     importer: RecordingImport
+    access: AccessPolicy = field(default_factory=AccessPolicy)
     # Held while racing-ptt waits for a push-to-talk press (one bind at a time).
     bind_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -31,12 +32,9 @@ class GuiContext:
 GUI = web.AppKey("gui", GuiContext)
 
 
-def is_local_request(request: web.Request) -> bool:
-    """Whether the request comes from the PC the GUI runs on (a loopback address)."""
-    try:
-        return ipaddress.ip_address(request.remote or "").is_loopback
-    except ValueError:
-        return False
+def request_role(request: web.Request) -> Role:
+    """Whether this request comes from the host or a viewer (the app's ``AccessPolicy`` decides)."""
+    return request.app[GUI].access.role(request)
 
 
 def json_error(status: int, message: str) -> web.HTTPException:
