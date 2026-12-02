@@ -9,6 +9,7 @@ from aiohttp import web
 
 from racing.common.recording import read_recording_header
 from racing.gui.context import GUI, GuiContext, json_error
+from racing.gui.settings import DbProfile
 from racing.gui.supervisor import ProcessBusyError
 
 routes = web.RouteTableDef()
@@ -30,7 +31,7 @@ def resolve_recording(gui: GuiContext, raw: Any) -> Path:
     return candidate
 
 
-def _use_profile(gui: GuiContext, profile: str) -> None:
+def _use_profile(gui: GuiContext, profile: DbProfile) -> None:
     """Point the GUI (and the processes started next) at ``profile``'s database."""
     other = gui.supervisor.get("agent")
     if other.running and other.meta.get("db_profile") != profile:
@@ -42,17 +43,18 @@ def _use_profile(gui: GuiContext, profile: str) -> None:
 async def start_sampler(request: web.Request) -> web.Response:
     gui = request.app[GUI]
     body = await request.json() if request.can_read_body else {}
-    mode = str(body.get("mode", "live"))
-    if mode not in ("live", "replay"):
-        raise json_error(400, "mode must be live or replay")
-    replay = resolve_recording(gui, body.get("replay_path")) if mode == "replay" else None
+    try:
+        mode = DbProfile(str(body.get("mode", DbProfile.LIVE)))
+    except ValueError:
+        raise json_error(400, "mode must be live or replay") from None
+    replay = resolve_recording(gui, body.get("replay_path")) if mode is DbProfile.REPLAY else None
     try:
         speed = float(body.get("speed", 1.0))
     except (TypeError, ValueError):
         raise json_error(400, "speed must be a number") from None
     if speed < 0:
         raise json_error(400, "speed must be >= 0")
-    if mode == "replay" and gui.importer.running:
+    if mode is DbProfile.REPLAY and gui.importer.running:
         raise json_error(409, f"Wait for the import of {gui.importer.recording} to finish: it writes the replay database")
     _use_profile(gui, mode)
     argv = gui.supervisor.sampler_argv(gui.db.path, replay=replay, speed=speed)
@@ -127,7 +129,7 @@ async def import_recording(request: web.Request) -> web.Response:
     body = await request.json() if request.can_read_body else {}
     recording = resolve_recording(gui, body.get("replay_path"))
     sampler = gui.supervisor.get("sampler")
-    if sampler.running and sampler.meta.get("db_profile") == "replay":
+    if sampler.running and sampler.meta.get("db_profile") == DbProfile.REPLAY:
         raise json_error(409, "A replay is running into the replay database; stop it first")
     if gui.importer.running:
         raise json_error(409, f"Already importing {gui.importer.recording}")
@@ -135,10 +137,10 @@ async def import_recording(request: web.Request) -> web.Response:
         created_at = read_recording_header(recording).created_at
     except (ValueError, EOFError, KeyError, OSError) as exc:
         raise json_error(400, f"Not a readable recording: {exc}") from None
-    existing = await gui.db.run(lambda conn: _imported_session(conn, created_at), profile="replay")
+    existing = await gui.db.run(lambda conn: _imported_session(conn, created_at), profile=DbProfile.REPLAY)
     if existing is not None:
         raise json_error(409, f"This recording looks imported already (session {existing}); delete that session first")
-    gui.importer.start(recording, gui.settings.db_path("replay"))
+    gui.importer.start(recording, gui.settings.db_path(DbProfile.REPLAY))
     return web.json_response(gui.importer.info())
 
 
