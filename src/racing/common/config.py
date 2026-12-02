@@ -46,7 +46,6 @@ REALTIME_MODEL_TO_PROVIDER: dict[str, str] = {
     for provider, models in VALID_REALTIME_MODELS_BY_PROVIDER.items()
     for model in models
 }
-VALID_VOICE_STRATEGIES = frozenset({"realtime", "turn_based"})
 VALID_STT_PROVIDERS = frozenset({"gemini", "openai", "local_whisper"})
 VALID_LLM_PROVIDERS = frozenset({"gemini", "openai"})
 VALID_TTS_PROVIDERS = frozenset({"gemini", "piper"})
@@ -505,11 +504,18 @@ class TurnBasedConfig:
         _check(self.max_tool_rounds >= 1, "voice.turn_based.max_tool_rounds must be >= 1")
 
 
+class VoiceStrategy(StrEnum):
+    """How the engineer talks: one speech-to-speech model, or speech-to-text -> LLM -> text-to-speech."""
+
+    REALTIME = "realtime"
+    TURN_BASED = "turn_based"
+
+
 @dataclass
 class VoiceConfig:
     """Top-level voice agent configuration."""
 
-    strategy: str = _meta("realtime", choices=VALID_VOICE_STRATEGIES)
+    strategy: VoiceStrategy = _meta(VoiceStrategy.REALTIME, choices=frozenset(VoiceStrategy))
     providers: VoiceProvidersConfig = field(default_factory=VoiceProvidersConfig)
     push_to_talk: PushToTalkConfig = field(default_factory=PushToTalkConfig)
     realtime: RealtimeConfig = field(default_factory=RealtimeConfig)
@@ -517,11 +523,10 @@ class VoiceConfig:
     audio: AudioConfig = field(default_factory=AudioConfig)
 
     def __post_init__(self) -> None:
-        self.strategy = self.strategy.strip().lower()
+        self.strategy = VoiceStrategy(self.strategy)
 
     def validate(self) -> None:
-        _one_of(self.strategy, VALID_VOICE_STRATEGIES, "voice.strategy")
-        _check(not (self.push_to_talk.is_always_on and self.strategy != "realtime"),
+        _check(not (self.push_to_talk.is_always_on and self.strategy is not VoiceStrategy.REALTIME),
                "voice.push_to_talk.source='none' (always-on) is only supported when voice.strategy is 'realtime'")
 
 

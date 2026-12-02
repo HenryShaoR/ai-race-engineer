@@ -24,7 +24,7 @@ from racing.app.agent.voice import FakeVoiceBackend, VoiceBackend, build_voice_b
 from racing.app.harness import LocalHarness
 from racing.app.harness.records import EventRecord
 from racing.app.harness.repositories.sqlite import SqliteRaceRepository
-from racing.common.config import load_app_config
+from racing.common.config import VoiceStrategy, load_app_config
 from racing.common.db import apply_migrations, connect_db
 from racing.common.logging import configure_logging
 from racing.common.process import install_graceful_shutdown
@@ -333,8 +333,7 @@ def _follow_events(args: argparse.Namespace, harness: LocalHarness) -> int:
 def describe_voice_backend(cfg: Any, *, fake: bool) -> tuple[str, str]:
     if fake:
         return "fake", "FakeVoiceBackend"
-    strategy = str(cfg.voice.strategy).strip().lower()
-    if strategy == "turn_based":
+    if cfg.voice.strategy == VoiceStrategy.TURN_BASED:
         tb = cfg.voice.turn_based
         level = 3 if tb.llm.emits_audio else (2 if tb.llm.accepts_audio else 1)
         stt_desc = (
