@@ -10,27 +10,26 @@ from __future__ import annotations
 from typing import Any
 
 from racing.common.config import (
-    DEFAULT_GEMINI_VOICE,
-    DEFAULT_OPENAI_VOICE,
-    DEFAULT_TURN_BASED_LLM_MODEL,
-    DEFAULT_TURN_BASED_OPENAI_LLM_MODEL,
+    DEFAULT_TURN_BASED_LLM_MODELS,
     DEFAULT_TURN_BASED_STT_MODELS,
     DEFAULT_TURN_BASED_TTS_MODELS,
+    DEFAULT_VOICES,
     VALID_REALTIME_MODELS_BY_PROVIDER,
+    Provider,
 )
 
-PROVIDER_NAMES = {"gemini": "Google Gemini", "openai": "OpenAI", "local_whisper": "Local Whisper (offline)",
-                  "piper": "Piper (offline)"}
+PROVIDER_NAMES = {Provider.GEMINI: "Google Gemini", Provider.OPENAI: "OpenAI", Provider.LOCAL_WHISPER: "Local Whisper (offline)",
+                  Provider.PIPER: "Piper (offline)"}
 
-VOICES: dict[str, list[str]] = {
-    "gemini": ["Orus", "Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Zephyr", "Sadaltager"],
-    "openai": ["cedar", "marin", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"],
+VOICES: dict[Provider, list[str]] = {
+    Provider.GEMINI: ["Orus", "Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Zephyr", "Sadaltager"],
+    Provider.OPENAI: ["cedar", "marin", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"],
 }
 
-STT_MODELS: dict[str, list[str]] = {
-    "gemini": ["gemini-3.5-transcribe", "gemini-3.5-transcribe-live"],
-    "openai": ["gpt-transcribe", "gpt-live-transcribe"],
-    "local_whisper": ["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"],
+STT_MODELS: dict[Provider, list[str]] = {
+    Provider.GEMINI: ["gemini-3.5-transcribe", "gemini-3.5-transcribe-live"],
+    Provider.OPENAI: ["gpt-transcribe", "gpt-live-transcribe"],
+    Provider.LOCAL_WHISPER: ["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"],
 }
 
 # Model -> what it can do with audio: accepts = can hear the driver directly (no STT needed),
@@ -41,21 +40,21 @@ _GEMINI_LLMS = ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini
 _OPENAI_TEXT_LLMS = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-astra", "gpt-6.1-sol",
                      "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.5-pro", "gpt-5.4",
                      "gpt-5.4-pro", "gpt-5.4-mini", "gpt-5.2", "gpt-5.2-pro"]
-LLM_MODELS: dict[str, list[dict[str, Any]]] = {
-    "gemini": [{"model": m, "accepts_audio": True, "emits_audio": False} for m in _GEMINI_LLMS],
-    "openai": [{"model": m, "accepts_audio": False, "emits_audio": False} for m in _OPENAI_TEXT_LLMS]
+LLM_MODELS: dict[Provider, list[dict[str, Any]]] = {
+    Provider.GEMINI: [{"model": m, "accepts_audio": True, "emits_audio": False} for m in _GEMINI_LLMS],
+    Provider.OPENAI: [{"model": m, "accepts_audio": False, "emits_audio": False} for m in _OPENAI_TEXT_LLMS]
     + [{"model": "gpt-audio-1.5", "accepts_audio": True, "emits_audio": True}],
 }
 
 # Where each provider lists its voices (the lists change too often to copy here).
 VOICE_DOCS = {
-    "gemini": "https://aistudio.google.com/docs/speech-generation#prebuilt-voices",
-    "openai": "https://platform.openai.com/docs/guides/text-to-speech#voice-options",
+    Provider.GEMINI: "https://aistudio.google.com/docs/speech-generation#prebuilt-voices",
+    Provider.OPENAI: "https://platform.openai.com/docs/guides/text-to-speech#voice-options",
 }
 
-TTS_MODELS: dict[str, list[str]] = {
-    "gemini": ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"],
-    "piper": [],  # the model is a path to a local .onnx voice
+TTS_MODELS: dict[Provider, list[str]] = {
+    Provider.GEMINI: ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"],
+    Provider.PIPER: [],  # the model is a path to a local .onnx voice
 }
 
 
@@ -70,8 +69,8 @@ def voice_catalog() -> dict[str, Any]:
         "tts_models": TTS_MODELS,
         "defaults": {
             "stt": DEFAULT_TURN_BASED_STT_MODELS,
-            "llm": {"gemini": DEFAULT_TURN_BASED_LLM_MODEL, "openai": DEFAULT_TURN_BASED_OPENAI_LLM_MODEL},
+            "llm": DEFAULT_TURN_BASED_LLM_MODELS,
             "tts": DEFAULT_TURN_BASED_TTS_MODELS,
-            "voice": {"gemini": DEFAULT_GEMINI_VOICE, "openai": DEFAULT_OPENAI_VOICE},
+            "voice": DEFAULT_VOICES,
         },
     }

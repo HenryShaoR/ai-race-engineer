@@ -19,7 +19,7 @@ from racing.app.agent.voice.turn_based.providers.http import (
     BaseAiohttpClient,
     SessionFactory,
 )
-from racing.common.config import DEFAULT_TURN_BASED_TTS_MODELS
+from racing.common.config import DEFAULT_TURN_BASED_TTS_MODELS, Provider
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based.tts")
 
@@ -55,7 +55,7 @@ class GeminiTTS(BaseAiohttpClient, TTS):
     ) -> None:
         super().__init__(session_factory=session_factory, timeout_s=timeout_s)
         self.api_key = api_key
-        self.model = model or DEFAULT_TURN_BASED_TTS_MODELS["gemini"]
+        self.model = model or DEFAULT_TURN_BASED_TTS_MODELS[Provider.GEMINI]
         self.voice = voice or "Orus"
         self.base_url = (base_url or DEFAULT_GEMINI_BASE_URL).rstrip("/")
         self.endpoint = endpoint

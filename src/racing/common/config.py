@@ -22,17 +22,28 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="DataclassInstance")
 
 CONFIG_PATH = Path("config.yaml")
+
+
+class Provider(StrEnum):
+    """Who runs a voice model: a cloud API (its key under voice.providers) or an engine on this PC."""
+
+    GEMINI = "gemini"
+    OPENAI = "openai"
+    LOCAL_WHISPER = "local_whisper"  # speech-to-text on this PC
+    PIPER = "piper"  # text-to-speech on this PC
+
+
 DEFAULT_REALTIME_MODEL = "gemini-3.8-live"
 DEFAULT_GEMINI_VOICE = "Orus"
 DEFAULT_OPENAI_VOICE = "cedar"
-VALID_REALTIME_MODELS_BY_PROVIDER: dict[str, frozenset[str]] = {
-    "gemini": frozenset(
+VALID_REALTIME_MODELS_BY_PROVIDER: dict[Provider, frozenset[str]] = {
+    Provider.GEMINI: frozenset(
         {
             "gemini-3.8-live",
             "gemini-3.1-flash-live-preview",
         }
     ),
-    "openai": frozenset(
+    Provider.OPENAI: frozenset(
         {
             "gpt-realtime-2.1",
             "gpt-realtime-2.1-mini",
@@ -41,28 +52,31 @@ VALID_REALTIME_MODELS_BY_PROVIDER: dict[str, frozenset[str]] = {
         }
     ),
 }
-REALTIME_MODEL_TO_PROVIDER: dict[str, str] = {
+REALTIME_MODEL_TO_PROVIDER: dict[str, Provider] = {
     model: provider
     for provider, models in VALID_REALTIME_MODELS_BY_PROVIDER.items()
     for model in models
 }
-VALID_STT_PROVIDERS = frozenset({"gemini", "openai", "local_whisper"})
-VALID_LLM_PROVIDERS = frozenset({"gemini", "openai"})
-VALID_TTS_PROVIDERS = frozenset({"gemini", "piper"})
+VALID_STT_PROVIDERS = frozenset({Provider.GEMINI, Provider.OPENAI, Provider.LOCAL_WHISPER})
+VALID_LLM_PROVIDERS = frozenset({Provider.GEMINI, Provider.OPENAI})
+VALID_TTS_PROVIDERS = frozenset({Provider.GEMINI, Provider.PIPER})
 _VALID_LMU_SOURCES = frozenset({"builtin", "rf2_plugin"})
 _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
-DEFAULT_TURN_BASED_LLM_MODEL = "gemini-3.8-flash"
-DEFAULT_TURN_BASED_OPENAI_LLM_MODEL = "gpt-6-luna"
+DEFAULT_VOICES = {Provider.GEMINI: DEFAULT_GEMINI_VOICE, Provider.OPENAI: DEFAULT_OPENAI_VOICE}
+DEFAULT_TURN_BASED_LLM_MODELS = {
+    Provider.GEMINI: "gemini-3.8-flash",
+    Provider.OPENAI: "gpt-6-luna",
+}
 DEFAULT_TURN_BASED_STT_MODELS = {
-    "gemini": "gemini-3.5-transcribe",
-    "openai": "gpt-transcribe",
+    Provider.GEMINI: "gemini-3.5-transcribe",
+    Provider.OPENAI: "gpt-transcribe",
 }
 DEFAULT_TURN_BASED_TTS_MODELS = {
-    "gemini": "gemini-3.8-flash-lite-tts",
+    Provider.GEMINI: "gemini-3.8-flash-lite-tts",
 }
 
 
-def derive_realtime_provider(model: str) -> str:
+def derive_realtime_provider(model: str) -> Provider:
     """Derive the realtime backend provider from a supported model identifier."""
     cleaned = str(model).strip()
     provider = REALTIME_MODEL_TO_PROVIDER.get(cleaned)
@@ -371,14 +385,12 @@ class VoiceProvidersConfig:
     gemini: ProviderCredentialsConfig = field(default_factory=ProviderCredentialsConfig)
     openai: ProviderCredentialsConfig = field(default_factory=ProviderCredentialsConfig)
 
-    def get(self, provider: str) -> ProviderCredentialsConfig:
-        """Return credentials config for 'gemini' or 'openai'."""
-        cleaned = provider.strip().lower()
-        if cleaned == "gemini":
-            return self.gemini
-        if cleaned == "openai":
-            return self.openai
-        raise ValueError(f"Unsupported voice provider: '{provider}'")
+    def get(self, provider: Provider) -> ProviderCredentialsConfig:
+        """The API credentials of a cloud provider (Gemini or OpenAI)."""
+        creds = {Provider.GEMINI: self.gemini, Provider.OPENAI: self.openai}.get(provider)
+        if creds is None:
+            raise ValueError(f"Voice provider '{provider}' runs locally and has no API credentials")
+        return creds
 
 
 # Stands for "the provider's default voice" until __post_init__ resolves it.
@@ -398,15 +410,15 @@ class RealtimeConfig:
     def __post_init__(self) -> None:
         if self.voice == _PROVIDER_DEFAULT_VOICE:
             provider = REALTIME_MODEL_TO_PROVIDER.get(self.model)
-            self.voice = {"gemini": DEFAULT_GEMINI_VOICE, "openai": DEFAULT_OPENAI_VOICE}.get(provider or "")
+            self.voice = DEFAULT_VOICES.get(provider) if provider is not None else None
 
     def validate(self) -> None:
         derive_realtime_provider(self.model)  # raises for an unsupported model
         _check(self.session_max_age_s > 0, "voice.realtime.session_max_age_s must be positive")
 
     @property
-    def provider(self) -> str:
-        """Derive active provider ('gemini' or 'openai') from model name."""
+    def provider(self) -> Provider:
+        """The provider that runs ``model``."""
         return derive_realtime_provider(self.model)
 
 
@@ -414,14 +426,14 @@ class RealtimeConfig:
 class TurnBasedSTTConfig:
     """Speech-to-text stage configuration for TurnBasedBackend."""
 
-    provider: str = _meta("gemini", choices=VALID_STT_PROVIDERS)
+    provider: Provider = _meta(Provider.GEMINI, choices=VALID_STT_PROVIDERS)
     # None: the provider's default model.
     model: str | None = None
     language: str | None = None
     endpoint: str | None = None
 
     def __post_init__(self) -> None:
-        self.provider = self.provider.strip().lower()
+        self.provider = Provider(self.provider)
         if self.model is None:
             self.model = DEFAULT_TURN_BASED_STT_MODELS.get(self.provider)
 
@@ -433,7 +445,7 @@ class TurnBasedSTTConfig:
 class TurnBasedLLMConfig:
     """Streaming LLM stage configuration for TurnBasedBackend."""
 
-    provider: str = _meta("gemini", choices=VALID_LLM_PROVIDERS)
+    provider: Provider = _meta(Provider.GEMINI, choices=VALID_LLM_PROVIDERS)
     # None: the provider's default model.
     model: str | None = None
     accepts_audio: bool = False
@@ -444,11 +456,9 @@ class TurnBasedLLMConfig:
     endpoint: str | None = None
 
     def __post_init__(self) -> None:
-        self.provider = self.provider.strip().lower()
+        self.provider = Provider(self.provider)
         if self.model is None:
-            self.model = (
-                DEFAULT_TURN_BASED_OPENAI_LLM_MODEL if self.provider == "openai" else DEFAULT_TURN_BASED_LLM_MODEL
-            )
+            self.model = DEFAULT_TURN_BASED_LLM_MODELS.get(self.provider)
 
     def validate(self) -> None:
         _one_of(self.provider, VALID_LLM_PROVIDERS, "voice.turn_based.llm.provider")
@@ -460,14 +470,14 @@ class TurnBasedLLMConfig:
 class TurnBasedTTSConfig:
     """Text-to-speech stage configuration for TurnBasedBackend."""
 
-    provider: str = _meta("gemini", choices=VALID_TTS_PROVIDERS)
+    provider: Provider = _meta(Provider.GEMINI, choices=VALID_TTS_PROVIDERS)
     # None: the provider's default model.
     model: str | None = None
     voice: str | None = None
     endpoint: str | None = None
 
     def __post_init__(self) -> None:
-        self.provider = self.provider.strip().lower()
+        self.provider = Provider(self.provider)
         if self.model is None:
             self.model = DEFAULT_TURN_BASED_TTS_MODELS.get(self.provider)
 

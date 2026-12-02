@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from racing.app.agent.audio.io import AudioIO
 from racing.app.agent.voice.base import STT, TTS, LLMClient
@@ -25,6 +26,9 @@ from racing.app.agent.voice.turn_based.providers.tts import (
 from racing.app.harness import Harness
 from racing.common.config import (
     AppConfig,
+    Provider,
+    ProviderCredentialsConfig,
+    TurnBasedLLMConfig,
     TurnBasedSTTConfig,
     TurnBasedTTSConfig,
     VoiceProvidersConfig,
@@ -33,38 +37,86 @@ from racing.common.config import (
 logger = logging.getLogger("racing.app.agent.voice.turn_based.factory")
 
 
+def _gemini_stt(cfg: TurnBasedSTTConfig, providers: VoiceProvidersConfig, session_factory: SessionFactory | None) -> STT:
+    creds = providers.gemini
+    return GeminiSTT(api_key=creds.api_key, model=cfg.model, language=cfg.language, base_url=creds.base_url,
+                     endpoint=cfg.endpoint, session_factory=session_factory)
+
+
+def _openai_stt(cfg: TurnBasedSTTConfig, providers: VoiceProvidersConfig, session_factory: SessionFactory | None) -> STT:
+    creds = providers.openai
+    return OpenAISTT(api_key=creds.api_key, model=cfg.model, language=cfg.language, base_url=creds.base_url,
+                     endpoint=cfg.endpoint, session_factory=session_factory)
+
+
+def _local_whisper_stt(cfg: TurnBasedSTTConfig, _providers: VoiceProvidersConfig, _sf: SessionFactory | None) -> STT:
+    return LocalWhisperSTT(model=cfg.model, language=cfg.language)
+
+
+_STT_BUILDERS: dict[Provider, Callable[[TurnBasedSTTConfig, VoiceProvidersConfig, SessionFactory | None], STT]] = {
+    Provider.GEMINI: _gemini_stt,
+    Provider.OPENAI: _openai_stt,
+    Provider.LOCAL_WHISPER: _local_whisper_stt,
+}
+
+
 def _build_stt(
     cfg: TurnBasedSTTConfig | None,
     providers: VoiceProvidersConfig,
     *,
     session_factory: SessionFactory | None = None,
 ) -> STT | None:
-    if cfg is None:
-        return None
-    provider = cfg.provider.strip().lower()
-    if provider == "gemini":
-        creds = providers.gemini
-        return GeminiSTT(
-            api_key=creds.api_key,
-            model=cfg.model,
-            language=cfg.language,
-            base_url=creds.base_url,
-            endpoint=cfg.endpoint,
-            session_factory=session_factory,
+    return _STT_BUILDERS[cfg.provider](cfg, providers, session_factory) if cfg is not None else None
+
+
+def _gemini_llm(
+    llm_cfg: TurnBasedLLMConfig, creds: ProviderCredentialsConfig, session_factory: SessionFactory | None
+) -> LLMClient:
+    if llm_cfg.emits_audio:
+        raise ValueError(
+            "Gemini REST generateContent does not support Level 3 audio-out with tool calling; "
+            "use voice.strategy='realtime' or Level 2 (emits_audio=false with Gemini TTS)"
         )
-    if provider == "openai":
-        creds = providers.openai
-        return OpenAISTT(
-            api_key=creds.api_key,
-            model=cfg.model,
-            language=cfg.language,
-            base_url=creds.base_url,
-            endpoint=cfg.endpoint,
-            session_factory=session_factory,
+    return GeminiLLMClient(
+        api_key=creds.api_key,
+        model=llm_cfg.model,
+        accepts_audio=llm_cfg.accepts_audio,
+        temperature=llm_cfg.temperature,
+        max_output_tokens=llm_cfg.max_output_tokens,
+        base_url=creds.base_url,
+        endpoint=llm_cfg.endpoint,
+        session_factory=session_factory,
+    )
+
+
+def _openai_llm(
+    llm_cfg: TurnBasedLLMConfig, creds: ProviderCredentialsConfig, session_factory: SessionFactory | None
+) -> LLMClient:
+    model = llm_cfg.model or ""
+    if (llm_cfg.accepts_audio or llm_cfg.emits_audio) and "audio" not in model.lower():
+        logger.warning(
+            "voice.turn_based.llm audio mode enabled with OpenAI model '%s'; "
+            "OpenAI chat audio input/output requires an audio-capable model such as 'gpt-audio-1.5'",
+            llm_cfg.model,
         )
-    if provider == "local_whisper":
-        return LocalWhisperSTT(model=cfg.model, language=cfg.language)
-    raise ValueError(f"Unsupported turn_based STT provider: '{cfg.provider}'")
+    return OpenAILLMClient(
+        api_key=creds.api_key,
+        model=llm_cfg.model,
+        accepts_audio=llm_cfg.accepts_audio,
+        emits_audio=llm_cfg.emits_audio,
+        voice=llm_cfg.voice,
+        temperature=llm_cfg.temperature,
+        max_output_tokens=llm_cfg.max_output_tokens,
+        base_url=creds.base_url,
+        endpoint=llm_cfg.endpoint,
+        session_factory=session_factory,
+    )
+
+
+_LLM_BUILDERS: dict[Provider, Callable[[TurnBasedLLMConfig, ProviderCredentialsConfig, SessionFactory | None], LLMClient]] = {
+    Provider.GEMINI: _gemini_llm,
+    Provider.OPENAI: _openai_llm,
+}
 
 
 def _build_llm(
@@ -73,44 +125,24 @@ def _build_llm(
     session_factory: SessionFactory | None = None,
 ) -> LLMClient:
     llm_cfg = config.voice.turn_based.llm
-    provider = llm_cfg.provider.strip().lower()
-    creds = config.voice.providers.get(provider)
-    if provider == "gemini":
-        if llm_cfg.emits_audio:
-            raise ValueError(
-                "Gemini REST generateContent does not support Level 3 audio-out with tool calling; "
-                "use voice.strategy='realtime' or Level 2 (emits_audio=false with Gemini TTS)"
-            )
-        return GeminiLLMClient(
-            api_key=creds.api_key,
-            model=llm_cfg.model,
-            accepts_audio=llm_cfg.accepts_audio,
-            temperature=llm_cfg.temperature,
-            max_output_tokens=llm_cfg.max_output_tokens,
-            base_url=creds.base_url,
-            endpoint=llm_cfg.endpoint,
-            session_factory=session_factory,
-        )
-    if provider == "openai":
-        if (llm_cfg.accepts_audio or llm_cfg.emits_audio) and "audio" not in llm_cfg.model.lower():
-            logger.warning(
-                "voice.turn_based.llm audio mode enabled with OpenAI model '%s'; "
-                "OpenAI chat audio input/output requires an audio-capable model such as 'gpt-audio-1.5'",
-                llm_cfg.model,
-            )
-        return OpenAILLMClient(
-            api_key=creds.api_key,
-            model=llm_cfg.model,
-            accepts_audio=llm_cfg.accepts_audio,
-            emits_audio=llm_cfg.emits_audio,
-            voice=llm_cfg.voice,
-            temperature=llm_cfg.temperature,
-            max_output_tokens=llm_cfg.max_output_tokens,
-            base_url=creds.base_url,
-            endpoint=llm_cfg.endpoint,
-            session_factory=session_factory,
-        )
-    raise ValueError(f"Unsupported turn_based LLM provider: '{llm_cfg.provider}'")
+    creds = config.voice.providers.get(llm_cfg.provider)
+    return _LLM_BUILDERS[llm_cfg.provider](llm_cfg, creds, session_factory)
+
+
+def _gemini_tts(cfg: TurnBasedTTSConfig, providers: VoiceProvidersConfig, session_factory: SessionFactory | None) -> TTS:
+    creds = providers.gemini
+    return GeminiTTS(api_key=creds.api_key, model=cfg.model, voice=cfg.voice, base_url=creds.base_url,
+                     endpoint=cfg.endpoint, session_factory=session_factory)
+
+
+def _piper_tts(cfg: TurnBasedTTSConfig, _providers: VoiceProvidersConfig, _sf: SessionFactory | None) -> TTS:
+    return PiperTTS(model=cfg.model, voice=cfg.voice)
+
+
+_TTS_BUILDERS: dict[Provider, Callable[[TurnBasedTTSConfig, VoiceProvidersConfig, SessionFactory | None], TTS]] = {
+    Provider.GEMINI: _gemini_tts,
+    Provider.PIPER: _piper_tts,
+}
 
 
 def _build_tts(
@@ -119,22 +151,7 @@ def _build_tts(
     *,
     session_factory: SessionFactory | None = None,
 ) -> TTS | None:
-    if cfg is None:
-        return None
-    provider = cfg.provider.strip().lower()
-    if provider == "gemini":
-        creds = providers.gemini
-        return GeminiTTS(
-            api_key=creds.api_key,
-            model=cfg.model,
-            voice=cfg.voice,
-            base_url=creds.base_url,
-            endpoint=cfg.endpoint,
-            session_factory=session_factory,
-        )
-    if provider == "piper":
-        return PiperTTS(model=cfg.model, voice=cfg.voice)
-    raise ValueError(f"Unsupported turn_based TTS provider: '{cfg.provider}'")
+    return _TTS_BUILDERS[cfg.provider](cfg, providers, session_factory) if cfg is not None else None
 
 
 def build_turn_based_backend(
