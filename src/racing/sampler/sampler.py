@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable, Iterable
 
 from racing.common.canonical import CanonicalFrame, NativeCode
+from racing.common.db import SamplerStatus
 from racing.sampler.buffers.base import TelemetryBuffer
 from racing.sampler.buffers.replay import ReplayBuffer
 from racing.sampler.context import ContextTracker
@@ -87,7 +88,7 @@ class Sampler:
             elif self._tick_count % 100 == 0:
                 logger.debug("Still waiting for telemetry packets (ticks=%d)", self._tick_count)
             batch = WriteBatch()
-            self.sessions.heartbeat(batch, status="waiting", now=now)
+            self.sessions.heartbeat(batch, status=SamplerStatus.WAITING, now=now)
             batch.commit(self.conn)
             return CanonicalFrame(timestamp_s=now)
 
@@ -130,7 +131,7 @@ class Sampler:
             logger.info("Session ended signal for session_id=%s", self.session_id)
             self.sessions.end(batch, frame.timestamp_s)
 
-        self.sessions.heartbeat(batch, status="running", now=self._clock())
+        self.sessions.heartbeat(batch, status=SamplerStatus.RUNNING, now=self._clock())
         batch.commit(self.conn)
         return frame
 
@@ -167,6 +168,6 @@ class Sampler:
         now = self._clock() if ended_at is None else ended_at
         batch = WriteBatch()
         self.sessions.end(batch, now)
-        self.sessions.heartbeat(batch, status="stopped", now=now)
+        self.sessions.heartbeat(batch, status=SamplerStatus.STOPPED, now=now)
         batch.commit(self.conn)
         logger.info("Sampler closed (session_id=%s, status=stopped)", self.session_id)

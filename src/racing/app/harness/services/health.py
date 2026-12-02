@@ -7,6 +7,7 @@ from typing import Any
 
 from racing.app.harness.repositories.base import RaceRepository, SessionRecord
 from racing.common.canonical import Provenance
+from racing.common.db import SamplerStatus
 
 
 def latest_telemetry_timestamp(
@@ -60,7 +61,7 @@ def telemetry_health(
     stale = bool(
         (data_age_s is not None and data_age_s > stale_threshold_s)
         or (heartbeat_age_s is not None and heartbeat_age_s > stale_threshold_s)
-        or (hb is not None and hb.status != "running")
+        or (hb is not None and hb.status is not SamplerStatus.RUNNING)
     )
     return {
         "data_age_s": data_age_s,

@@ -6,6 +6,7 @@ import re
 import sqlite3
 import time
 from collections.abc import Iterator
+from enum import StrEnum
 from pathlib import Path
 
 MIGRATIONS_DIR = Path(__file__).with_name("migrations")
@@ -155,6 +156,14 @@ UPSERT_SUBSCRIPTION_KEEP_PARAMS = upsert(
     "subscriptions", ("session_id", "event_type"), _SUBSCRIPTION_COLUMNS, keep_if_null=("params",)
 )
 UPSERT_AGENT_STATUS = upsert("agent_status", ("id",), ("id", "updated_at", "payload"))
+class SamplerStatus(StrEnum):
+    """The sampler's state in the heartbeat row."""
+
+    WAITING = "waiting"  # running, no telemetry yet
+    RUNNING = "running"  # sampling a game
+    STOPPED = "stopped"  # shut down cleanly
+
+
 UPSERT_HEARTBEAT = """
     INSERT INTO heartbeat (id, updated_at, game_id, status)
     VALUES (1, ?, ?, ?)

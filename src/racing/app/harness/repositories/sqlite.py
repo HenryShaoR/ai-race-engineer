@@ -31,7 +31,7 @@ from racing.common.canonical import (
     TyresState,
     WeatherState,
 )
-from racing.common.db import UPSERT_SUBSCRIPTION, UPSERT_SUBSCRIPTION_KEEP_PARAMS, inserted_id
+from racing.common.db import UPSERT_SUBSCRIPTION, UPSERT_SUBSCRIPTION_KEEP_PARAMS, SamplerStatus, inserted_id
 from racing.common.events.catalog import spec_for
 
 _DOMAIN_MODELS: dict[DomainName, type[Any]] = {
@@ -187,7 +187,7 @@ class SqliteRaceRepository(RaceRepository):
         return HeartbeatRecord(
             updated_at=float(row["updated_at"]),
             game_id=row["game_id"],
-            status=str(row["status"]),
+            status=SamplerStatus(row["status"]),
         )
 
     def current(

@@ -8,6 +8,7 @@ from collections.abc import Callable
 from racing.app.harness.records import EventRecord
 from racing.app.harness.repositories.base import RaceRepository
 from racing.app.harness.subscriptions.service import SubscriptionService
+from racing.common.db import SamplerStatus
 from racing.common.events.catalog import EVENT_CATALOG, EventType
 
 
@@ -39,7 +40,7 @@ class EventFeed:
             hb = self._repo.heartbeat()
             if (
                 hb is not None
-                and hb.status == "running"
+                and hb.status is SamplerStatus.RUNNING
                 and (self._clock() - hb.updated_at) <= self._heartbeat_timeout_s
             ):
                 self._telemetry_was_healthy = True
@@ -70,7 +71,7 @@ class EventFeed:
             hb = self._repo.heartbeat()
             if hb is not None:
                 hb_age = now - hb.updated_at
-                if hb.status == "running" and hb_age <= self._heartbeat_timeout_s:
+                if hb.status is SamplerStatus.RUNNING and hb_age <= self._heartbeat_timeout_s:
                     self._telemetry_was_healthy = True
                     self._telemetry_lost_emitted = False
                 elif (

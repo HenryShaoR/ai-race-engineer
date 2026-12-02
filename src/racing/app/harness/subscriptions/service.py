@@ -14,6 +14,7 @@ from racing.app.harness.repositories.base import (
 )
 from racing.app.harness.services.health import enrich_capabilities
 from racing.common.canonical import DomainName, FlagsState, FlagType, Provenance, SafetyCarStatus, SessionType
+from racing.common.db import SamplerStatus
 from racing.common.events.catalog import (
     EVENT_CATALOG,
     ONCE_PER_LAP_FLAG_EVENTS,
@@ -316,7 +317,7 @@ class SubscriptionService:
 
     def _active_telemetry_lost(self, event_type: str, session: SessionRecord, flags: FlagsState | None) -> tuple[bool, str | None]:
         hb = self._race_repo.heartbeat()
-        if hb is None or hb.status != "running":
+        if hb is None or hb.status is not SamplerStatus.RUNNING:
             status = hb.status if hb is not None else "missing"
             return True, f"Sampler heartbeat is not running (status={status})"
         return False, None
