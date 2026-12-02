@@ -31,8 +31,9 @@ from racing.app.agent.audio.meter import run_meter
 from racing.app.agent.audio.player import AudioOutputStream, AudioPlayer, Win32WaveOutStream, list_output_devices
 from racing.app.agent.audio.ptt import CapturedClip, PushToTalk, bind_push_to_talk_key
 from racing.app.agent.audio.wheel import WheelBackend, Win32WheelBackend
-from racing.common.config import load_app_config
+from racing.common.config import BindTarget, load_app_config
 from racing.common.process import install_graceful_shutdown
+from racing.common.units import ms_to_s
 
 PLAYBACK_GRACE_S = 1.0  # waited past the clip's own length for the device to finish
 
@@ -146,7 +147,7 @@ def _bind(args: argparse.Namespace, keyboard_backend: KeyboardBackend | None,
         payload = asdict(result)
         payload["config_path"] = str(result.config_path) if result.config_path else None
         print(json.dumps(payload, indent=2))
-    elif result.kind == "keyboard":
+    elif result.kind is BindTarget.KEYBOARD:
         print(f"Bound keyboard key '{result.key_binding}' -> {result.config_path}")
     else:
         print(f"Bound wheel '{result.wheel_device_name}' ({result.wheel_device}) "
@@ -227,7 +228,7 @@ def _play_callout(args: argparse.Namespace, output_stream: AudioOutputStream | N
         player = AudioPlayer(stream)
         player.start()
         player.play(clip)
-        deadline = time.monotonic() + clip.duration_ms / 1000.0 + PLAYBACK_GRACE_S
+        deadline = time.monotonic() + ms_to_s(clip.duration_ms) + PLAYBACK_GRACE_S
         while stream.is_playing and time.monotonic() < deadline:
             time.sleep(0.05)
     except (OSError, RuntimeError, ValueError) as exc:
@@ -297,7 +298,7 @@ def _test_always_on(args: argparse.Namespace, cfg: Any, stream: Win32WaveInStrea
           flush=True)
     _run_until(args.duration, PushToTalk(cfg.voice.push_to_talk, audio_stream=stream, keyboard_backend=keyboard_backend,
                                          wheel_backend=wheel_backend, on_audio=on_audio))
-    duration_ms = (total / fmt.bytes_per_second) * 1000.0 if fmt.bytes_per_second > 0 else 0.0
+    duration_ms = fmt.bytes_to_ms(total)
     print(f"[Always-on] Captured {duration_ms:.0f}ms (bytes={total})", flush=True)
     if args.save_wav is not None and captured:
         print(f"[Always-on] Saved WAV to {save_wav(args.save_wav, bytes(captured), fmt)}", flush=True)

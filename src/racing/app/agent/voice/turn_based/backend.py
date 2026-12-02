@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 from racing.app.agent.audio.io import AudioIO
-from racing.app.agent.voice.base import SAY_PROMPT, Turn, TurnSource, VoiceBackend, _one
+from racing.app.agent.voice.base import SAY_PROMPT, Turn, TurnSource, VoiceBackend, one_chunk
 from racing.app.agent.voice.events import (
     build_race_context_snapshot,
     event_turn,
@@ -18,8 +18,9 @@ from racing.app.agent.voice.events import (
     to_llm_json,
 )
 from racing.app.agent.voice.turn_based.pipeline import VoicePipeline
-from racing.app.harness import EventRecord, Harness
+from racing.app.harness import EventRecord, Harness, ToolSchema
 from racing.common.config import TurnBasedConfig
+from racing.common.units import elapsed_ms
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based")
 
@@ -41,9 +42,7 @@ class TurnBasedBackend(VoiceBackend):
         self._harness = harness
         self._audio_io = audio_io
         self.config = config or TurnBasedConfig()
-        self.provider_schema = provider_schema or getattr(
-            pipeline.llm, "provider_schema", "canonical"
-        )
+        self.provider_schema = provider_schema or getattr(pipeline.llm, "provider_schema", ToolSchema.CANONICAL)
         self._clock = clock
 
         self._tools: list[dict[str, Any]] = []
@@ -216,11 +215,11 @@ class TurnBasedBackend(VoiceBackend):
         async with self._turn_lock:
             start = self._clock()
             played = bytearray()
-            async for frame in tts.synthesize(_one(text)):
+            async for frame in tts.synthesize(one_chunk(text)):
                 if frame.pcm_bytes:
                     played.extend(frame.pcm_bytes)
                     self._audio_io.play(frame)
-            total_ms = round((self._clock() - start) * 1000.0, 2)
+            total_ms = round(elapsed_ms(start, self._clock()), 2)
             return Turn(source=TurnSource.SAY, text_in=text, text_out=text, audio_out=bytes(played) or None,
                         latency_ms={"total_ms": total_ms})
 

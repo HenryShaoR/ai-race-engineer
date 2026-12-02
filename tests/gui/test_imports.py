@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 
-from aiohttp.test_utils import TestClient, TestServer
+from aiohttp.test_utils import TestClient
 
 from racing.common.recording import read_recording_header
-from racing.gui.app import create_app
 from racing.gui.context import GUI
+from racing.gui.imports import ImportState
 from racing.gui.supervisor import ProcState
+from tests.support.gui import run_gui
 
 
 async def _finished(client: TestClient, timeout_s: float = 60.0) -> dict:
@@ -23,14 +24,6 @@ async def _finished(client: TestClient, timeout_s: float = 60.0) -> dict:
         await asyncio.sleep(0.2)
 
 
-def _run(settings, scenario) -> None:
-    async def main() -> None:
-        async with TestClient(TestServer(create_app(settings))) as client:
-            await scenario(client)
-
-    asyncio.run(main())
-
-
 def test_a_recording_is_imported_at_its_recorded_time_and_only_once(settings, recording) -> None:
     async def scenario(client: TestClient) -> None:
         resp = await client.post("/api/recordings/import", json={"replay_path": recording.name})
@@ -40,7 +33,7 @@ def test_a_recording_is_imported_at_its_recorded_time_and_only_once(settings, re
         again = await client.post("/api/recordings/import", json={"replay_path": recording.name})
         assert again.status == 409 and "imported already" in (await again.json())["error"]
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
     conn = sqlite3.connect(settings.replay_db)
     started_at, ended_at = conn.execute("SELECT started_at, ended_at FROM sessions").fetchone()
     laps = conn.execute("SELECT COUNT(*) FROM laps").fetchone()[0]
@@ -60,7 +53,7 @@ def test_an_import_waits_for_a_replay_writing_the_same_database(settings, record
         await _finished(client)
         sampler.state = ProcState.STOPPED
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_a_broken_recording_is_refused_or_fails_with_its_reason(settings, recording) -> None:
@@ -76,16 +69,16 @@ def test_a_broken_recording_is_refused_or_fails_with_its_reason(settings, record
         info = await _finished(client)
         assert info["state"] == "failed" and "Truncated" in info["error"], info
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)
 
 
 def test_a_replay_waits_for_a_running_import(settings, recording) -> None:
     async def scenario(client: TestClient) -> None:
         importer = client.server.app[GUI].importer
-        importer.state, importer.recording = "running", "other.rec"
+        importer.state, importer.recording = ImportState.RUNNING, "other.rec"
         body = {"mode": "replay", "replay_path": recording.name, "speed": 0}
         resp = await client.post("/api/processes/sampler/start", json=body)
         assert resp.status == 409 and "other.rec" in (await resp.json())["error"]
-        importer.state = "idle"
+        importer.state = ImportState.IDLE
 
-    _run(settings, scenario)
+    run_gui(settings, scenario)

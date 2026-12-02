@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
+from enum import StrEnum
 from typing import Any
 
 from racing.app.harness.records import ToolResult
@@ -25,47 +26,79 @@ class Tool(ABC):
         """Execute the tool with validated JSON-like arguments."""
 
 
+class ToolSchema(StrEnum):
+    """How an LLM API wants tool definitions written (its function-calling dialect)."""
+
+    CANONICAL = "canonical"  # this harness's own form, with required_fields
+    OPENAI = "openai"  # chat completions
+    OPENAI_REALTIME = "openai_realtime"
+    GEMINI = "gemini"
+    ANTHROPIC = "anthropic"
+
+
+def _canonical_def(tool: Tool, schema: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "name": tool.name,
+        "description": tool.description,
+        "parameters": schema,
+        "required_fields": list(tool.required_fields),
+    }
+
+
+def _openai_def(tool: Tool, schema: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": tool.name,
+            "description": tool.description,
+            "parameters": schema,
+        },
+    }
+
+
+def _openai_realtime_def(tool: Tool, schema: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "name": tool.name,
+        "description": tool.description,
+        "parameters": schema,
+    }
+
+
+def _gemini_def(tool: Tool, schema: dict[str, Any]) -> dict[str, Any]:
+    decl: dict[str, Any] = {
+        "name": tool.name,
+        "description": tool.description,
+    }
+    sanitized = sanitize_gemini_schema(schema)
+    if sanitized.get("properties"):
+        decl["parameters"] = sanitized
+    return decl
+
+
+def _anthropic_def(tool: Tool, schema: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "name": tool.name,
+        "description": tool.description,
+        "input_schema": schema,
+    }
+
+
+_FORMATTERS: dict[ToolSchema, Callable[[Tool, dict[str, Any]], dict[str, Any]]] = {
+    ToolSchema.CANONICAL: _canonical_def,
+    ToolSchema.OPENAI: _openai_def,
+    ToolSchema.OPENAI_REALTIME: _openai_realtime_def,
+    ToolSchema.GEMINI: _gemini_def,
+    ToolSchema.ANTHROPIC: _anthropic_def,
+}
+
+
 def _format_provider_def(tool: Tool, provider: str) -> dict[str, Any]:
-    schema = deepcopy(tool.params_schema)
-    if provider == "canonical":
-        return {
-            "name": tool.name,
-            "description": tool.description,
-            "parameters": schema,
-            "required_fields": list(tool.required_fields),
-        }
-    if provider == "openai":
-        return {
-            "type": "function",
-            "function": {
-                "name": tool.name,
-                "description": tool.description,
-                "parameters": schema,
-            },
-        }
-    if provider == "openai_realtime":
-        return {
-            "type": "function",
-            "name": tool.name,
-            "description": tool.description,
-            "parameters": schema,
-        }
-    if provider == "gemini":
-        decl: dict[str, Any] = {
-            "name": tool.name,
-            "description": tool.description,
-        }
-        sanitized = sanitize_gemini_schema(schema)
-        if sanitized.get("properties"):
-            decl["parameters"] = sanitized
-        return decl
-    if provider == "anthropic":
-        return {
-            "name": tool.name,
-            "description": tool.description,
-            "input_schema": schema,
-        }
-    raise ValueError(f"Unsupported function-calling provider: '{provider}'")
+    try:
+        formatter = _FORMATTERS[ToolSchema(provider)]
+    except ValueError:
+        raise ValueError(f"Unsupported function-calling provider: '{provider}'") from None
+    return formatter(tool, deepcopy(tool.params_schema))
 
 
 class ToolRegistry:
@@ -103,7 +136,7 @@ class ToolRegistry:
 
     def as_function_defs(
         self,
-        provider: str = "canonical",
+        provider: str = ToolSchema.CANONICAL,
         capabilities: Mapping[str, Provenance] | None = None,
     ) -> list[dict[str, Any]]:
         """Render capability-filtered tool schemas for the requested LLM provider."""

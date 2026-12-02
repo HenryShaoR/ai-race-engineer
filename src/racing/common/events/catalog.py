@@ -44,6 +44,14 @@ class Response(StrEnum):
     SILENT = "silent"  # kept as conversation context only
 
 
+class AfterFinish(StrEnum):
+    """What becomes of an event once the player has taken the chequered flag."""
+
+    KEEP = "keep"  # handled as before the finish
+    SILENT = "silent"  # recorded, never spoken: the race is over
+    DROP = "drop"  # not recorded: after the flag some games teleport the car to the pit box
+
+
 @dataclass(frozen=True)
 class EventTypeSpec:
     """Metadata and subscription defaults for a single canonical event type."""
@@ -63,6 +71,9 @@ class EventTypeSpec:
     optional: bool = False
     # A flag announced once per lap while shown.
     once_per_lap_flag: FlagType | None = None
+    after_finish: AfterFinish = AfterFinish.KEEP
+    # A flashback can make it happen again (the same lap, position or pit stop), so its dedupe is forgotten.
+    repeats_after_rewind: bool = False
 
 
 def _session_defaults(
@@ -295,6 +306,7 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         required_capabilities=("own_car.current_lap",),
         default_ttl_s=30.0,
         optional=True,
+        repeats_after_rewind=True,
     ),
     EventTypeSpec(
         event_type=EventType.POSITION_CHANGED,
@@ -307,6 +319,8 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         required_capabilities=("own_car.position",),
         default_ttl_s=20.0,
         optional=True,
+        after_finish=AfterFinish.SILENT,
+        repeats_after_rewind=True,
     ),
     EventTypeSpec(
         event_type=EventType.PIT_ENTRY,
@@ -318,6 +332,8 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         default_subscribed=_session_defaults(race=True, qualifying=False, practice=False),
         required_capabilities=("own_car.in_pits",),
         default_ttl_s=25.0,
+        after_finish=AfterFinish.DROP,
+        repeats_after_rewind=True,
     ),
     EventTypeSpec(
         event_type=EventType.PIT_EXIT,
@@ -329,6 +345,8 @@ _SPECS: tuple[EventTypeSpec, ...] = (
         default_subscribed=_session_defaults(race=True, qualifying=False, practice=False),
         required_capabilities=("own_car.in_pits",),
         default_ttl_s=30.0,
+        after_finish=AfterFinish.DROP,
+        repeats_after_rewind=True,
     ),
 )
 
@@ -359,6 +377,21 @@ OPTIONAL_EVENT_TYPES: frozenset[EventType] = frozenset(t for t, spec in EVENT_CA
 ONCE_PER_LAP_FLAG_EVENTS: dict[FlagType, EventType] = {
     spec.once_per_lap_flag: t for t, spec in EVENT_CATALOG.items() if spec.once_per_lap_flag is not None
 }
+
+# Event types the sampler stops recording once the player has finished (AfterFinish.DROP).
+DROPPED_AFTER_FINISH: frozenset[EventType] = frozenset(
+    t for t, spec in EVENT_CATALOG.items() if spec.after_finish is AfterFinish.DROP
+)
+
+# Event types the engineer no longer speaks about once the race is finished.
+QUIET_AFTER_FINISH: frozenset[EventType] = frozenset(
+    t for t, spec in EVENT_CATALOG.items() if spec.after_finish is not AfterFinish.KEEP
+)
+
+# Event types a flashback can make happen again.
+REPEATS_AFTER_REWIND: frozenset[EventType] = frozenset(
+    t for t, spec in EVENT_CATALOG.items() if spec.repeats_after_rewind
+)
 
 # Event types the driver cannot unsubscribe from or mute.
 MANDATORY_EVENT_TYPES: frozenset[EventType] = frozenset(t for t, spec in EVENT_CATALOG.items() if not spec.mutable)

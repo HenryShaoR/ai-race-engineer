@@ -23,11 +23,13 @@ from racing.app.agent.audio import (
 from racing.app.agent.voice import FakeVoiceBackend, VoiceBackend, build_voice_backend
 from racing.app.harness import LocalHarness
 from racing.app.harness.records import EventRecord
+from racing.app.harness.registry import ToolSchema
 from racing.app.harness.repositories.sqlite import SqliteRaceRepository
-from racing.common.config import load_app_config
+from racing.common.config import VoiceStrategy, load_app_config
 from racing.common.db import apply_migrations, connect_db
 from racing.common.logging import configure_logging
 from racing.common.process import install_graceful_shutdown
+from racing.common.units import ms_to_s
 from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
@@ -120,8 +122,8 @@ def _build_parser() -> argparse.ArgumentParser:
     tools_p = subparsers.add_parser("tools", help="List available tools for the active session")
     tools_p.add_argument(
         "--provider",
-        default="canonical",
-        choices=["canonical", "openai", "openai_realtime", "gemini", "anthropic"],
+        default=ToolSchema.CANONICAL.value,
+        choices=[s.value for s in ToolSchema],
         help="Function-calling schema format",
     )
 
@@ -309,7 +311,7 @@ def _run_live(cfg: Any, args: argparse.Namespace, conn: Any) -> int:
 
 def _follow_events(args: argparse.Namespace, harness: LocalHarness) -> int:
     """Poll until Ctrl+C or ``--duration``; with ``--json`` and a duration, print them all at the end."""
-    poll_s = max(0.01, args.poll_ms / 1000.0)
+    poll_s = max(0.01, ms_to_s(args.poll_ms))
     timed = args.duration > 0.0
     start = time.monotonic()
     collected: list[EventRecord] = []
@@ -333,8 +335,7 @@ def _follow_events(args: argparse.Namespace, harness: LocalHarness) -> int:
 def describe_voice_backend(cfg: Any, *, fake: bool) -> tuple[str, str]:
     if fake:
         return "fake", "FakeVoiceBackend"
-    strategy = str(cfg.voice.strategy).strip().lower()
-    if strategy == "turn_based":
+    if cfg.voice.strategy == VoiceStrategy.TURN_BASED:
         tb = cfg.voice.turn_based
         level = 3 if tb.llm.emits_audio else (2 if tb.llm.accepts_audio else 1)
         stt_desc = (
@@ -428,7 +429,7 @@ def _execute_single_command(args: argparse.Namespace, harness: LocalHarness) -> 
         else:
             print(f"Available tools ({len(defs)}, provider={args.provider}):")
             for item in defs:
-                if args.provider == "openai":
+                if args.provider == ToolSchema.OPENAI:
                     fn = item["function"]
                     name = fn["name"]
                     desc = fn["description"]

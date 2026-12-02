@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 
 from racing.app.agent.voice.events import to_llm_json
 from racing.app.agent.voice.realtime.base import RealtimeBackend
+from racing.app.harness import ToolSchema
 
 logger = logging.getLogger("racing.app.agent.voice.openai")
 
@@ -17,7 +18,7 @@ logger = logging.getLogger("racing.app.agent.voice.openai")
 class OpenAIRealtimeBackend(RealtimeBackend):
     """OpenAI Realtime API WebSocket backend supporting PTT and server-VAD no-PTT modes."""
 
-    provider_schema: str = "openai_realtime"
+    provider_schema: str = ToolSchema.OPENAI_REALTIME
     input_sample_rate_hz: int = 24000
     output_sample_rate_hz: int = 24000
 

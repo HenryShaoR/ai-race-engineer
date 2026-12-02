@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import Any
 
 from racing.app.agent.audio.player import AudioFrame
-from racing.app.harness import EventRecord
+from racing.app.harness import EventRecord, ToolSchema
 
 
 @dataclass(frozen=True)
@@ -63,14 +63,14 @@ class Turn:
 SAY_PROMPT = "Voice test from the GUI. Read the following out exactly, word for word, and say nothing else:\n{text}"
 
 
-async def _one(text: str) -> AsyncIterator[str]:
+async def one_chunk(text: str) -> AsyncIterator[str]:
     yield text
 
 
 class VoiceBackend(ABC):
     """Primary abstraction separating RaceEngineerAgent from realtime or turn-based providers."""
 
-    provider_schema: str = "canonical"
+    provider_schema: str = ToolSchema.CANONICAL
 
     def set_turn_callback(self, callback: Callable[[Turn], None] | None) -> None:
         """Register optional callback invoked when an always-on server-VAD turn completes."""

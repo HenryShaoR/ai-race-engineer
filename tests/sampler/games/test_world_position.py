@@ -60,10 +60,15 @@ def test_f1_motion_packets_give_the_players_position(packets: str) -> None:
     assert (car.world_x, car.world_z) == (-250.5, 812.25)
 
 
-def test_old_recordings_replay_the_motion_packet_under_its_new_name(tmp_path) -> None:
-    from racing.sampler.buffers.replay import RecordingReader, RecordingWriter
+@pytest.mark.parametrize("packets", ["F1_25_PACKETS", "F1_26_PACKETS"])
+def test_f1_decodes_an_old_recordings_motion_packet(packets: str) -> None:
+    """Recordings made before the motion packet was decoded carry it as "f1.packet_0"."""
+    from racing.sampler.buffers.base import RawSlot, RawSnapshot
+    from tests.support import f1_packets
 
-    rec = tmp_path / "old.rec"
-    with RecordingWriter(rec, game_id="f1", transport="udp", created_at=0.0) as writer:
-        writer.write_slot("f1.packet_0", b"x", 0.0, 1)  # how the motion packet was recorded before
-    assert [r.channel for r in RecordingReader(rec)] == ["f1.motion"]
+    builder = getattr(f1_packets, packets)
+    payload = builder.pack_motion_packet(cars={3: (-250.5, 812.25)}, player_car_index=3)
+    frame = builder.spec.build_decoder().decode(
+        RawSnapshot(timestamp_s=1.0, slots={"f1.packet_0": RawSlot("f1.packet_0", payload, 1.0, 1)})
+    )
+    assert frame.own_car is not None and (frame.own_car.world_x, frame.own_car.world_z) == (-250.5, 812.2)

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from racing.gui.supervisor import child_env
-from racing.gui.tools import _last_error_line
+from racing.gui.tools import last_error_line
 
 logger = logging.getLogger("racing.gui.meter")
 IDLE_STOP_S = 5.0
@@ -72,7 +72,7 @@ class MicMeter:
                 except TimeoutError:
                     continue
                 if not line:
-                    self.error = _last_error_line(await proc.stderr.read()) if await proc.wait() else "The meter stopped"
+                    self.error = last_error_line(await proc.stderr.read()) if await proc.wait() else "The meter stopped"
                     self._failed_at = self._clock()
                     return
                 with contextlib.suppress(json.JSONDecodeError):

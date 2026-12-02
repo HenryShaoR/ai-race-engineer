@@ -33,6 +33,11 @@ def ms_to_s(ms: float) -> float:
     return ms / MS_PER_S
 
 
+def elapsed_ms(start_s: float, now_s: float) -> float:
+    """Milliseconds from ``start_s`` to ``now_s``; never negative (a clock can step back)."""
+    return max(0.0, (now_s - start_s) * MS_PER_S)
+
+
 def mps_to_kph(mps: float) -> float:
     return mps * KPH_PER_MPS
 

@@ -15,6 +15,8 @@ from racing.app.harness import EventRecord
 from racing.common.events.catalog import (
     CLEARED_BY,
     OPTIONAL_EVENT_TYPES,
+    QUIET_AFTER_FINISH,
+    REPEATS_AFTER_REWIND,
     EventType,
     Response,
     is_mandatory,
@@ -190,7 +192,7 @@ class EventPolicy:
 
     def _forget_after_flashback(self) -> None:
         """The race went back in time: lap, position and pit events may come again."""
-        stale = ("lap_completed:", "position_changed:", "pit_entry:", "pit_exit:")
+        stale = tuple(f"{event_type}:" for event_type in REPEATS_AFTER_REWIND)
         for k in [k for k in self._seen_keys if k.startswith(stale)]:
             del self._seen_keys[k]
 
@@ -205,12 +207,10 @@ class EventPolicy:
                 silent = "final_lap_silent"
             elif not lap_completed_highlights(payload):
                 silent = "routine_lap"
-        elif kind in (EventType.PIT_ENTRY, EventType.PIT_EXIT) and self._race_finished_seen:
+        elif kind in QUIET_AFTER_FINISH and self._race_finished_seen:
             silent = "post_finish_silent"
         elif kind == EventType.POSITION_CHANGED:
-            if self._race_finished_seen:
-                silent = "post_finish_silent"
-            elif (
+            if (
                 payload.get("after_pit_stop") is True
                 and self._last_pit_exit_ts is not None
                 and (now - self._last_pit_exit_ts) <= self.pit_exit_covers_position_s

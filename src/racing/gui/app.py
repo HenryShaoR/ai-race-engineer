@@ -18,7 +18,7 @@ from racing.gui.imports import RecordingImport
 from racing.gui.live import LiveHub
 from racing.gui.meter import MicMeter
 from racing.gui.routes import add_routes
-from racing.gui.settings import GuiSettings
+from racing.gui.settings import DbProfile, GuiSettings
 from racing.gui.supervisor import Supervisor
 from racing.gui.tools import PTT_MODULE
 
@@ -118,11 +118,11 @@ async def autostart(gui: GuiContext) -> None:
     if gui.settings.config_error:
         logger.warning("Not starting the sampler and engineer: config.yaml does not load")
         return
-    gui.db.switch("live")
+    gui.db.switch(DbProfile.LIVE)
     starts = (
         ("sampler", gui.supervisor.sampler_argv(gui.db.path),
-         {"db_profile": "live", "mode": "live", "replay": None, "speed": 1.0}),
-        ("agent", gui.supervisor.agent_argv(gui.db.path), {"db_profile": "live", "fake": False}),
+         {"db_profile": DbProfile.LIVE, "mode": DbProfile.LIVE, "replay": None, "speed": 1.0}),
+        ("agent", gui.supervisor.agent_argv(gui.db.path), {"db_profile": DbProfile.LIVE, "fake": False}),
     )
     for name, argv, meta in starts:
         try:

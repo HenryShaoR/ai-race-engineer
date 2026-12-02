@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from racing.common.units import MS_PER_S, ms_to_s
+
 if TYPE_CHECKING:
     from racing.app.agent.audio.player import AudioFrame, AudioOutputStream, AudioPlayer
     from racing.common.config import AudioConfig
@@ -41,11 +43,17 @@ class AudioFormat:
         return self.sample_rate_hz * self.frame_bytes
 
     def ms_to_bytes(self, duration_ms: float) -> int:
+        """Whole frames of PCM lasting ``duration_ms``."""
         if duration_ms <= 0:
             return 0
-        raw = int(round((duration_ms / 1000.0) * self.bytes_per_second))
+        raw = int(round(ms_to_s(duration_ms) * self.bytes_per_second))
         fb = self.frame_bytes
         return raw - (raw % fb)
+
+    def bytes_to_ms(self, n_bytes: int) -> float:
+        """How long ``n_bytes`` of PCM play for (0 for a format without samples)."""
+        bps = self.bytes_per_second
+        return n_bytes / bps * MS_PER_S if bps > 0 else 0.0
 
 
 @dataclass(frozen=True)
@@ -72,9 +80,7 @@ class PreRollRingBuffer:
 
     @property
     def buffered_ms(self) -> float:
-        if self.fmt.bytes_per_second <= 0:
-            return 0.0
-        return round((len(self._buf) / self.fmt.bytes_per_second) * 1000.0, 2)
+        return round(self.fmt.bytes_to_ms(len(self._buf)), 2)
 
     def push(self, pcm_bytes: bytes) -> None:
         """Append audio and discard oldest bytes beyond max_bytes."""
@@ -159,7 +165,7 @@ class AudioInputStream(ABC):
         """Stop capture and release underlying device resources."""
 
 
-class _WAVEFORMATEX(ctypes.Structure):
+class WAVEFORMATEX(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("wFormatTag", wintypes.WORD),
@@ -184,11 +190,11 @@ class _WAVEINCAPSW(ctypes.Structure):
     ]
 
 
-class _WAVEHDR(ctypes.Structure):
+class WAVEHDR(ctypes.Structure):
     pass
 
 
-_WAVEHDR._fields_ = [
+WAVEHDR._fields_ = [
     ("lpData", ctypes.c_void_p),
     ("dwBufferLength", wintypes.DWORD),
     ("dwBytesRecorded", wintypes.DWORD),
@@ -199,10 +205,10 @@ _WAVEHDR._fields_ = [
     ("reserved", ctypes.c_size_t),
 ]
 
-_WAVE_FORMAT_PCM = 1
-_WAVE_MAPPER = 0xFFFFFFFF
-_MMSYSERR_NOERROR = 0
-_WHDR_DONE = 0x00000001
+WAVE_FORMAT_PCM = 1
+WAVE_MAPPER = 0xFFFFFFFF
+MMSYSERR_NOERROR = 0
+WHDR_DONE = 0x00000001
 
 
 def _load_winmm_wavein():
@@ -220,17 +226,17 @@ def _load_winmm_wavein():
     winmm.waveInOpen.argtypes = [
         ctypes.POINTER(ctypes.c_void_p),
         wintypes.UINT,
-        ctypes.POINTER(_WAVEFORMATEX),
+        ctypes.POINTER(WAVEFORMATEX),
         ctypes.c_size_t,
         ctypes.c_size_t,
         wintypes.DWORD,
     ]
     winmm.waveInOpen.restype = wintypes.UINT
-    winmm.waveInPrepareHeader.argtypes = [ctypes.c_void_p, ctypes.POINTER(_WAVEHDR), wintypes.UINT]
+    winmm.waveInPrepareHeader.argtypes = [ctypes.c_void_p, ctypes.POINTER(WAVEHDR), wintypes.UINT]
     winmm.waveInPrepareHeader.restype = wintypes.UINT
-    winmm.waveInUnprepareHeader.argtypes = [ctypes.c_void_p, ctypes.POINTER(_WAVEHDR), wintypes.UINT]
+    winmm.waveInUnprepareHeader.argtypes = [ctypes.c_void_p, ctypes.POINTER(WAVEHDR), wintypes.UINT]
     winmm.waveInUnprepareHeader.restype = wintypes.UINT
-    winmm.waveInAddBuffer.argtypes = [ctypes.c_void_p, ctypes.POINTER(_WAVEHDR), wintypes.UINT]
+    winmm.waveInAddBuffer.argtypes = [ctypes.c_void_p, ctypes.POINTER(WAVEHDR), wintypes.UINT]
     winmm.waveInAddBuffer.restype = wintypes.UINT
     winmm.waveInStart.argtypes = [ctypes.c_void_p]
     winmm.waveInStart.restype = wintypes.UINT
@@ -253,7 +259,7 @@ def list_input_devices() -> list[AudioDeviceInfo]:
     caps_size = ctypes.sizeof(_WAVEINCAPSW)
     devices: list[AudioDeviceInfo] = []
     for idx in range(count):
-        if int(winmm.waveInGetDevCapsW(idx, ctypes.byref(caps), caps_size)) == _MMSYSERR_NOERROR:
+        if int(winmm.waveInGetDevCapsW(idx, ctypes.byref(caps), caps_size)) == MMSYSERR_NOERROR:
             devices.append(
                 AudioDeviceInfo(
                     index=idx,
@@ -281,7 +287,7 @@ class Win32WaveInStream(AudioInputStream):
         self.num_buffers = max(4, int(num_buffers))
         self._winmm = _load_winmm_wavein()
         self._handle: ctypes.c_void_p | None = None
-        self._buffers: list[tuple[_WAVEHDR, ctypes.Array[ctypes.c_char]]] = []
+        self._buffers: list[tuple[WAVEHDR, ctypes.Array[ctypes.c_char]]] = []
         self._queue: deque[bytes] = deque()
         self._lock = threading.Lock()
         self._stop_evt = threading.Event()
@@ -289,7 +295,7 @@ class Win32WaveInStream(AudioInputStream):
 
     def _resolve_device_id(self) -> int:
         if not self.device or self.device.strip().lower() == "default":
-            return _WAVE_MAPPER
+            return WAVE_MAPPER
         needle = self.device.strip().lower()
         for dev in list_input_devices():
             if needle in dev.name.lower():
@@ -300,8 +306,8 @@ class Win32WaveInStream(AudioInputStream):
         if self._handle is not None:
             return
         dev_id = self._resolve_device_id()
-        wfx = _WAVEFORMATEX(
-            wFormatTag=_WAVE_FORMAT_PCM,
+        wfx = WAVEFORMATEX(
+            wFormatTag=WAVE_FORMAT_PCM,
             nChannels=self.fmt.channels,
             nSamplesPerSec=self.fmt.sample_rate_hz,
             nAvgBytesPerSec=self.fmt.bytes_per_second,
@@ -320,26 +326,26 @@ class Win32WaveInStream(AudioInputStream):
                 0,
             )
         )
-        if rc != _MMSYSERR_NOERROR:
+        if rc != MMSYSERR_NOERROR:
             raise OSError(f"waveInOpen failed with MMSYSERR code {rc}")
 
         self._handle = handle
         buf_bytes = max(self.fmt.frame_bytes, self.fmt.ms_to_bytes(self.chunk_ms))
-        hdr_size = ctypes.sizeof(_WAVEHDR)
+        hdr_size = ctypes.sizeof(WAVEHDR)
         try:
             for _ in range(self.num_buffers):
                 raw_buf = ctypes.create_string_buffer(buf_bytes)
-                hdr = _WAVEHDR(
+                hdr = WAVEHDR(
                     lpData=ctypes.addressof(raw_buf),
                     dwBufferLength=buf_bytes,
                 )
-                if int(self._winmm.waveInPrepareHeader(handle, ctypes.byref(hdr), hdr_size)) != _MMSYSERR_NOERROR:
+                if int(self._winmm.waveInPrepareHeader(handle, ctypes.byref(hdr), hdr_size)) != MMSYSERR_NOERROR:
                     raise OSError("waveInPrepareHeader failed")
-                if int(self._winmm.waveInAddBuffer(handle, ctypes.byref(hdr), hdr_size)) != _MMSYSERR_NOERROR:
+                if int(self._winmm.waveInAddBuffer(handle, ctypes.byref(hdr), hdr_size)) != MMSYSERR_NOERROR:
                     raise OSError("waveInAddBuffer failed")
                 self._buffers.append((hdr, raw_buf))
 
-            if int(self._winmm.waveInStart(handle)) != _MMSYSERR_NOERROR:
+            if int(self._winmm.waveInStart(handle)) != MMSYSERR_NOERROR:
                 raise OSError("waveInStart failed")
         except Exception:
             self.stop()
@@ -356,18 +362,18 @@ class Win32WaveInStream(AudioInputStream):
         )
 
     def _pump_loop(self) -> None:
-        hdr_size = ctypes.sizeof(_WAVEHDR)
+        hdr_size = ctypes.sizeof(WAVEHDR)
         while not self._stop_evt.is_set() and self._handle is not None:
             any_done = False
             for hdr, raw_buf in self._buffers:
-                if hdr.dwFlags & _WHDR_DONE:
+                if hdr.dwFlags & WHDR_DONE:
                     any_done = True
                     nbytes = int(hdr.dwBytesRecorded)
                     if nbytes > 0:
                         chunk = bytes(raw_buf[:nbytes])
                         with self._lock:
                             self._queue.append(chunk)
-                    hdr.dwFlags &= ~_WHDR_DONE
+                    hdr.dwFlags &= ~WHDR_DONE
                     hdr.dwBytesRecorded = 0
                     self._winmm.waveInAddBuffer(self._handle, ctypes.byref(hdr), hdr_size)
             if not any_done:
@@ -387,7 +393,7 @@ class Win32WaveInStream(AudioInputStream):
             self._thread.join(timeout=1.0)
             self._thread = None
         if self._handle is not None:
-            hdr_size = ctypes.sizeof(_WAVEHDR)
+            hdr_size = ctypes.sizeof(WAVEHDR)
             self._winmm.waveInStop(self._handle)
             self._winmm.waveInReset(self._handle)
             for hdr, _ in self._buffers:

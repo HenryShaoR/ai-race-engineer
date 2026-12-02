@@ -25,7 +25,8 @@ from racing.app.agent.voice.base import (
 )
 from racing.app.agent.voice.events import event_turn
 from racing.app.agent.voice.tool_executor import ToolExecutor
-from racing.app.harness import EventRecord, Harness, ToolResult
+from racing.app.harness import EventRecord, Harness, ToolResult, ToolSchema
+from racing.common.units import elapsed_ms, ms_to_s
 
 
 def synthesize_tone_pcm(
@@ -35,7 +36,7 @@ def synthesize_tone_pcm(
     freq_hz: float = 440.0,
 ) -> bytes:
     """Generate deterministic 16-bit mono PCM sine-wave bytes for offline audio tests."""
-    num_samples = max(1, int(round((duration_ms / 1000.0) * sample_rate_hz)))
+    num_samples = max(1, int(round(ms_to_s(duration_ms) * sample_rate_hz)))
     t = np.arange(num_samples, dtype=np.float32) / float(sample_rate_hz)
     wave_i16 = (np.sin(2.0 * np.pi * freq_hz * t) * 8000.0).astype("<i2")
     return wave_i16.tobytes()
@@ -57,7 +58,7 @@ class ScriptedTurn:
 class FakeVoiceBackend(VoiceBackend):
     """Offline VoiceBackend running real Harness.call tools and AudioIO playback."""
 
-    provider_schema: str = "canonical"
+    provider_schema: str = ToolSchema.CANONICAL
 
     def __init__(
         self,
@@ -236,13 +237,13 @@ class FakeVoiceBackend(VoiceBackend):
             spec.audio_duration_ms,
             sample_rate_hz=self._sample_rate_hz,
         )
-        first_audio_ms = max(0.0, (self._clock() - t_start) * 1000.0)
+        first_audio_ms = elapsed_ms(t_start, self._clock())
         played_pcm, was_cancelled = await self._stream_pcm(
             total_pcm,
             chunk_count=spec.chunk_count,
             chunk_delay_s=spec.chunk_delay_s,
         )
-        total_ms = max(0.0, (self._clock() - t_start) * 1000.0)
+        total_ms = elapsed_ms(t_start, self._clock())
 
         turn = Turn(
             audio_in=bytes(audio_clip),

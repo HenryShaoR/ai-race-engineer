@@ -8,6 +8,7 @@ from aiohttp import web
 
 from racing.app.harness import LocalHarness
 from racing.app.harness.repositories.history import SqliteHistoryRepository
+from racing.common.db import SamplerStatus
 from racing.gui.access import viewer_allowed
 from racing.gui.context import GUI, json_error, request_role
 
@@ -138,7 +139,7 @@ def _is_being_written(repo: SqliteHistoryRepository, sid: int) -> bool:
     latest = repo.latest_session()
     return bool(
         session and session["ended_at"] is None and latest and latest["id"] == sid
-        and hb and hb["status"] == "running" and time.time() - hb["updated_at"] < HEARTBEAT_STALE_S
+        and hb and hb["status"] == SamplerStatus.RUNNING and time.time() - hb["updated_at"] < HEARTBEAT_STALE_S
     )
 
 

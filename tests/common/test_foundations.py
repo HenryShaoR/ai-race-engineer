@@ -84,15 +84,13 @@ class ConfigAndLoggingTests(unittest.TestCase):
             self.assertEqual(cfg.sampler.games.f1.udp.port, 20778)
             self.assertEqual(cfg.sampler.games.f1.udp.host, "127.0.0.1")
 
-    def test_moved_udp_keys_name_their_new_location(self) -> None:
+    def test_unknown_keys_are_named(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "racing.yaml"
             cfg_path.write_text("sampler:\n  udp_host: 0.0.0.0\n  udp_port: 20778\n", encoding="utf-8")
             with self.assertRaises(ValueError) as ctx:
                 load_config(cfg_path)
-            message = str(ctx.exception)
-            self.assertIn("config.sampler.udp_port moved to sampler.games.f1.udp.port", message)
-            self.assertIn("config.sampler.udp_host moved to sampler.games.f1.udp.host", message)
+            self.assertIn("Unknown config key(s) under config.sampler: udp_host, udp_port", str(ctx.exception))
 
     def test_gui_listens_on_the_network_only_when_allowed(self) -> None:
         self.assertEqual(load_config().gui.host, "127.0.0.1")

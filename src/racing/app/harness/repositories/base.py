@@ -18,6 +18,7 @@ from racing.common.canonical import (
     TyresState,
     WeatherState,
 )
+from racing.common.db import SamplerStatus
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,7 @@ class HeartbeatRecord:
 
     updated_at: float
     game_id: str | None
-    status: str
+    status: SamplerStatus
 
 
 @dataclass(frozen=True)

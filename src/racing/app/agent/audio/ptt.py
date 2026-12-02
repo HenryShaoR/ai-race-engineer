@@ -31,13 +31,18 @@ from racing.app.agent.audio.wheel import (
     Win32WheelBackend,
 )
 from racing.common import config as _config
-from racing.common.config import PushToTalkConfig, update_ptt_config
+from racing.common.config import BindTarget, PushToTalkConfig, update_ptt_config
+from racing.common.units import elapsed_ms
 
-_VALID_BIND_TARGETS = frozenset({"keyboard", "wheel", "any"})
+_BIND_PROMPTS = {
+    BindTarget.KEYBOARD: "Press the keyboard key to bind for Push-to-Talk",
+    BindTarget.WHEEL: "Press the racing wheel button to bind for Push-to-Talk",
+    BindTarget.ANY: "Press any keyboard key or racing wheel button for Push-to-Talk",
+}
 logger = logging.getLogger("racing.app.agent.ptt")
 
 
-def _pcm_dbfs(pcm_bytes: bytes) -> float:
+def pcm_dbfs(pcm_bytes: bytes) -> float:
     """Compute RMS level in dBFS for 16-bit signed PCM audio."""
     usable = len(pcm_bytes) - (len(pcm_bytes) % 2)
     if usable <= 0:
@@ -66,12 +71,12 @@ def _measure_active_speech(
     peak_dbfs = -120.0
     for offset in range(0, usable, frame_bytes):
         piece = pcm_bytes[offset : min(usable, offset + frame_bytes)]
-        dbfs = _pcm_dbfs(piece)
+        dbfs = pcm_dbfs(piece)
         if dbfs > peak_dbfs:
             peak_dbfs = dbfs
         if dbfs >= threshold_dbfs:
             active_bytes += len(piece)
-    active_ms = (active_bytes / fmt.bytes_per_second) * 1000.0
+    active_ms = fmt.bytes_to_ms(active_bytes)
     return active_ms, peak_dbfs
 
 
@@ -79,7 +84,7 @@ def _measure_active_speech(
 class BindResult:
     """Result returned after capturing a key or wheel button and updating config."""
 
-    kind: str  # "keyboard" | "wheel"
+    kind: BindTarget  # KEYBOARD or WHEEL: what was pressed
     key_binding: str | None = None
     wheel_device: str | None = None
     wheel_device_name: str | None = None
@@ -103,7 +108,7 @@ class CapturedClip:
 
 def capture_next_input(
     *,
-    target: str = "keyboard",
+    target: str = BindTarget.KEYBOARD,
     keyboard_backend: KeyboardBackend | None = None,
     wheel_backend: WheelBackend | None = None,
     timeout_s: float = 15.0,
@@ -112,14 +117,9 @@ def capture_next_input(
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> BindResult:
     """Wait for the next freshly pressed keyboard key or racing wheel button."""
-    target_norm = target.strip().lower()
-    if target_norm not in _VALID_BIND_TARGETS:
-        raise ValueError(
-            f"Invalid bind target '{target}'; expected one of {sorted(_VALID_BIND_TARGETS)}"
-        )
-
-    use_kb = target_norm in {"keyboard", "any"}
-    use_wheel = target_norm in {"wheel", "any"}
+    target_norm = BindTarget.parse(target)
+    use_kb = target_norm.listens_to_keyboard
+    use_wheel = target_norm.listens_to_wheel
 
     kb = keyboard_backend if (not use_kb or keyboard_backend is not None) else Win32KeyboardBackend()
     wb = wheel_backend if (not use_wheel or wheel_backend is not None) else Win32WheelBackend()
@@ -143,7 +143,7 @@ def capture_next_input(
             for vk in new_keys:
                 key_name = vk_to_key_name(vk)
                 if key_name is not None:
-                    return BindResult(kind="keyboard", key_binding=key_name)
+                    return BindResult(kind=BindTarget.KEYBOARD, key_binding=key_name)
 
         if use_wheel and wb is not None:
             if (now - last_dev_scan) >= 0.25:
@@ -156,7 +156,7 @@ def capture_next_input(
                 new_btns = sorted(curr_btns - prev_held)
                 if new_btns:
                     return BindResult(
-                        kind="wheel",
+                        kind=BindTarget.WHEEL,
                         wheel_device=dev.guid,
                         wheel_device_name=dev.name,
                         wheel_button=int(new_btns[0]),
@@ -172,7 +172,7 @@ def capture_next_input(
 def bind_push_to_talk_key(
     config_path: Path | str | None = None,
     *,
-    target: str = "keyboard",
+    target: str = BindTarget.KEYBOARD,
     source: str | None = None,
     timeout_s: float = 15.0,
     poll_interval_s: float = 0.01,
@@ -183,25 +183,9 @@ def bind_push_to_talk_key(
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> BindResult:
     """Prompt the user to press a key/button, capture it, and update the config file."""
-    target_norm = target.strip().lower()
-    if target_norm not in _VALID_BIND_TARGETS:
-        raise ValueError(
-            f"Invalid bind target '{target}'; expected one of {sorted(_VALID_BIND_TARGETS)}"
-        )
-
+    target_norm = BindTarget.parse(target)
     prompt_fn = on_prompt if on_prompt is not None else print
-    if target_norm == "keyboard":
-        prompt_fn(
-            f"Press the keyboard key to bind for Push-to-Talk (timeout {timeout_s:.0f}s)..."
-        )
-    elif target_norm == "wheel":
-        prompt_fn(
-            f"Press the racing wheel button to bind for Push-to-Talk (timeout {timeout_s:.0f}s)..."
-        )
-    else:
-        prompt_fn(
-            f"Press any keyboard key or racing wheel button for Push-to-Talk (timeout {timeout_s:.0f}s)..."
-        )
+    prompt_fn(f"{_BIND_PROMPTS[target_norm]} (timeout {timeout_s:.0f}s)...")
 
     captured = capture_next_input(
         target=target_norm,
@@ -214,7 +198,7 @@ def bind_push_to_talk_key(
     )
 
     target_config = _config.CONFIG_PATH if config_path is None else config_path
-    if captured.kind == "keyboard":
+    if captured.kind is BindTarget.KEYBOARD:
         written_path = update_ptt_config(
             target_config,
             key_binding=captured.key_binding,
@@ -282,8 +266,8 @@ class PushToTalk:
             self.fmt = audio_format or AudioFormat()
             self._audio_stream = Win32WaveInStream(self.fmt)
 
-        self._use_kb = config.source in {"keyboard", "both"}
-        self._use_wheel = config.source in {"wheel", "both"} and bool(config.wheel_device) and (
+        self._use_kb = config.source.uses_keyboard
+        self._use_wheel = config.source.uses_wheel and bool(config.wheel_device) and (
             config.wheel_button is not None
         )
 
@@ -331,7 +315,7 @@ class PushToTalk:
     @property
     def is_always_on(self) -> bool:
         """Return True when running without PTT gating (continuous always-on capture)."""
-        return self.config.source == "none"
+        return self.config.is_always_on
 
     @property
     def pre_roll_buffer(self) -> PreRollRingBuffer:
@@ -401,11 +385,7 @@ class PushToTalk:
                 )
                 return None
 
-        duration_ms = (
-            round((len(raw_pcm) / self.fmt.bytes_per_second) * 1000.0, 2)
-            if self.fmt.bytes_per_second > 0
-            else 0.0
-        )
+        duration_ms = round(self.fmt.bytes_to_ms(len(raw_pcm)), 2)
         clip = CapturedClip(
             pcm_bytes=raw_pcm,
             sample_rate_hz=self.fmt.sample_rate_hz,
@@ -449,7 +429,7 @@ class PushToTalk:
 
     def _update_level(self, chunk: bytes) -> None:
         if chunk:
-            dbfs = _pcm_dbfs(chunk)
+            dbfs = pcm_dbfs(chunk)
             self._level_dbfs = dbfs if self._level_dbfs is None else 0.6 * self._level_dbfs + 0.4 * dbfs
 
     def _step_always_on(self, chunk: bytes) -> None:
@@ -468,11 +448,7 @@ class PushToTalk:
         pre_bytes = self._pre_roll.snapshot_and_clear()
         self._pre_roll_bytes_len = len(pre_bytes)
         self._tail_pad_bytes_len = 0
-        self._pre_roll_actual_ms = (
-            (len(pre_bytes) / self.fmt.bytes_per_second) * 1000.0
-            if self.fmt.bytes_per_second > 0
-            else 0.0
-        )
+        self._pre_roll_actual_ms = self.fmt.bytes_to_ms(len(pre_bytes))
         self._clip_buf = bytearray(pre_bytes)
         if chunk:
             self._clip_buf.extend(chunk)
@@ -487,7 +463,7 @@ class PushToTalk:
     def _accumulate_pre_roll(self, chunk: bytes) -> None:
         """Keep the idle audio for the next pre-roll and track the ambient noise floor."""
         self._pre_roll.push(chunk)
-        chunk_dbfs = _pcm_dbfs(chunk)
+        chunk_dbfs = pcm_dbfs(chunk)
         self._ambient_dbfs = (
             chunk_dbfs if self._ambient_dbfs is None else (0.9 * self._ambient_dbfs + 0.1 * chunk_dbfs)
         )
@@ -499,7 +475,7 @@ class PushToTalk:
 
     def _step_recording(self, now: float, chunk: bytes, pressed: bool) -> CapturedClip | None:
         self._append_and_emit(chunk)
-        held_ms = max(0.0, (now - self._press_ts) * 1000.0)
+        held_ms = elapsed_ms(self._press_ts, now)
         if held_ms + 1e-6 >= self.config.max_clip_ms:
             return self._finalize_at_max_clip(pressed)
         if pressed:
@@ -527,7 +503,7 @@ class PushToTalk:
             return None
         if chunk:
             self._tail_pad_bytes_len += len(chunk)
-        tail_elapsed_ms = max(0.0, (now - self._release_ts) * 1000.0)
+        tail_elapsed_ms = elapsed_ms(self._release_ts, now)
         if tail_elapsed_ms + 1e-6 >= self.config.tail_pad_ms:
             self._state = _PttState.IDLE
             return self._finalize_clip(tail_pad_actual_ms=tail_elapsed_ms)

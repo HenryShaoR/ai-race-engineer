@@ -19,7 +19,7 @@ class ToolError(RuntimeError):
     """The command failed; the message is what it reported (or that it timed out)."""
 
 
-def _last_error_line(stderr: bytes) -> str:
+def last_error_line(stderr: bytes) -> str:
     lines = [line.strip() for line in stderr.decode("utf-8", errors="replace").splitlines() if line.strip()]
     for line in reversed(lines):
         if line.startswith("Error:"):
@@ -40,7 +40,7 @@ async def run_json(argv: list[str], *, cwd: Path, timeout_s: float) -> Any:
         await proc.wait()
         raise ToolError(f"timed out after {timeout_s:.0f}s") from None
     if proc.returncode != 0:
-        raise ToolError(_last_error_line(err))
+        raise ToolError(last_error_line(err))
     try:
         return json.loads(out)
     except json.JSONDecodeError:

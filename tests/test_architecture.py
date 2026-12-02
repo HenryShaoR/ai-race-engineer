@@ -156,19 +156,39 @@ _PROTOCOL_UNDERSCORE_NAMES = frozenset({
 })
 
 
+def _is_self(owner: ast.expr) -> bool:
+    if isinstance(owner, ast.Name) and owner.id in ("self", "cls"):
+        return True
+    return isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name) and owner.func.id == "super"
+
+
+def _private_by_name(node: ast.AST) -> str | None:
+    """``getattr(x, "_name")`` (or setattr/hasattr/delattr) on another object."""
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id in ("getattr", "setattr", "hasattr", "delattr") and len(node.args) >= 2):
+        return None
+    owner, name = node.args[0], node.args[1]
+    if not (isinstance(name, ast.Constant) and isinstance(name.value, str)):
+        return None
+    attr = name.value
+    if not attr.startswith("_") or attr.startswith("__") or attr in _PROTOCOL_UNDERSCORE_NAMES or _is_self(owner):
+        return None
+    return ast.unparse(node)
+
+
 def _private_access(tree: ast.Module) -> list[tuple[int, str]]:
-    """``x._name`` where ``x`` is not ``self``, ``cls`` or ``super()``."""
+    """``x._name`` (or ``getattr(x, "_name")``) where ``x`` is not ``self``, ``cls`` or ``super()``."""
     found = []
     for node in ast.walk(tree):
+        if (by_name := _private_by_name(node)) is not None:
+            found.append((node.lineno, by_name))
+            continue
         if not isinstance(node, ast.Attribute):
             continue
         attr = node.attr
         if not attr.startswith("_") or attr.startswith("__") or attr in _PROTOCOL_UNDERSCORE_NAMES:
             continue
-        owner = node.value
-        if isinstance(owner, ast.Name) and owner.id in ("self", "cls"):
-            continue
-        if isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name) and owner.func.id == "super":
+        if _is_self(node.value):
             continue
         found.append((node.lineno, ast.unparse(node)))
     return found
@@ -180,6 +200,17 @@ def test_no_object_reads_another_objects_private_attributes() -> None:
     for path in sorted((REPO_ROOT / "tests").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         found += [f"{path.relative_to(REPO_ROOT).as_posix()}:{line} {expr}" for line, expr in _private_access(tree)]
+    assert found == []
+
+
+def test_modules_import_no_private_names() -> None:
+    """A helper another module needs is part of its module's interface: it has a public name."""
+    found = []
+    for mod in MODULES:
+        for node in ast.walk(mod.tree):
+            if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("racing"):
+                found += [f"{mod.path}:{node.lineno} imports {node.module}.{a.name}"
+                          for a in node.names if a.name.startswith("_") and not a.name.startswith("__")]
     assert found == []
 
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from aiohttp import web
 
+from racing.common.config import BindTarget
 from racing.gui.context import GUI, GuiContext, json_error
 from racing.gui.tools import PTT_MODULE, ToolError, run_json
 
@@ -71,7 +72,7 @@ async def bind(request: web.Request) -> web.Response:
     gui = request.app[GUI]
     body = await request.json() if request.can_read_body else {}
     target = str(body.get("target", ""))
-    if target not in ("keyboard", "wheel"):
+    if target not in (BindTarget.KEYBOARD, BindTarget.WHEEL):
         raise json_error(400, "target must be keyboard or wheel")
     if gui.supervisor.get("agent").running:
         raise json_error(409, "Stop the engineer first: it is listening to the push-to-talk inputs")

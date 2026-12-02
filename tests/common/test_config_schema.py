@@ -54,8 +54,8 @@ def test_types_defaults_and_optional_sections() -> None:
 
 
 def test_choices_are_the_sets_validation_uses() -> None:
-    assert LEAVES["voice.strategy"]["choices"] == sorted(cfgmod.VALID_VOICE_STRATEGIES)
-    assert LEAVES["voice.push_to_talk.source"]["choices"] == sorted(cfgmod.VALID_PTT_SOURCES)
+    assert LEAVES["voice.strategy"]["choices"] == sorted(cfgmod.VoiceStrategy)
+    assert LEAVES["voice.push_to_talk.source"]["choices"] == sorted(cfgmod.PttSource)
     assert LEAVES["voice.turn_based.tts.provider"]["choices"] == sorted(cfgmod.VALID_TTS_PROVIDERS)
     assert LEAVES["voice.realtime.model"]["choices"] == sorted(cfgmod.REALTIME_MODEL_TO_PROVIDER)
     assert "f1_25" in LEAVES["sampler.game_id"]["choices"]

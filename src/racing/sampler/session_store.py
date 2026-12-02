@@ -22,6 +22,7 @@ from racing.common.db import (
     CURRENT_STATE_COLUMNS,
     CURRENT_STATE_KEYS,
     UPSERT_HEARTBEAT,
+    SamplerStatus,
     inserted_id,
     on_conflict_update,
 )
@@ -99,7 +100,7 @@ class SessionStore:
         if self.session_id is not None:
             batch.add(_END_SESSION, (ended_at, self.session_id))
 
-    def heartbeat(self, batch: WriteBatch, *, status: str, now: float) -> None:
+    def heartbeat(self, batch: WriteBatch, *, status: SamplerStatus, now: float) -> None:
         batch.add(UPSERT_HEARTBEAT, (now, self.game_id, status))
 
     # ------------------------------------------------------------------ steps

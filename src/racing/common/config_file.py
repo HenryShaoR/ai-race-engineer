@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from racing.common.config import AppConfig, _require_yaml_path, _yaml, from_mapping
+from racing.common.config import AppConfig, from_mapping, require_yaml_path, yaml_module
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,7 @@ def read_raw(path: Path | str) -> dict[str, Any]:
     cfg_path = Path(path)
     if not cfg_path.exists():
         return {}
-    loaded = _yaml().safe_load(cfg_path.read_text(encoding="utf-8"))
+    loaded = yaml_module().safe_load(cfg_path.read_text(encoding="utf-8"))
     return loaded if isinstance(loaded, dict) else {}
 
 
@@ -90,7 +90,7 @@ def update_config(
     ``dry_run`` it only checks: the file is left as it is either way.
     """
     cfg_path = Path(path)
-    _require_yaml_path(cfg_path)
+    require_yaml_path(cfg_path)
     rt = _round_trip()
     raw = cfg_path.read_bytes() if cfg_path.exists() else b""
     text = raw.decode("utf-8").replace("\r\n", "\n")
@@ -102,7 +102,7 @@ def update_config(
 
             data = CommentedMap()
     else:
-        loaded = _yaml().safe_load(text) if text.strip() else None
+        loaded = yaml_module().safe_load(text) if text.strip() else None
         data = loaded if isinstance(loaded, dict) else {}
 
     for dotted, value in (set_values or {}).items():
@@ -125,7 +125,7 @@ def _write_atomically(path: Path, data: Any, rt: Any | None, *, newline: str) ->
             if rt is not None:
                 rt.dump(data, handle)
             else:
-                handle.write(_yaml().safe_dump(data, sort_keys=False, allow_unicode=True))
+                handle.write(yaml_module().safe_dump(data, sort_keys=False, allow_unicode=True))
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)

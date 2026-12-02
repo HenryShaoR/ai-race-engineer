@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from racing.app.agent.voice.realtime.base import RealtimeBackend
+from racing.app.harness import ToolSchema
 from racing.common.gemini_schema import sanitize_gemini_function_declarations
 
 logger = logging.getLogger("racing.app.agent.voice.gemini")
@@ -18,7 +19,7 @@ logger = logging.getLogger("racing.app.agent.voice.gemini")
 class GeminiLiveBackend(RealtimeBackend):
     """Gemini Multimodal Live WebSocket backend supporting PTT and server-VAD no-PTT modes."""
 
-    provider_schema: str = "gemini"
+    provider_schema: str = ToolSchema.GEMINI
     input_sample_rate_hz: int = 16000
     output_sample_rate_hz: int = 24000
 

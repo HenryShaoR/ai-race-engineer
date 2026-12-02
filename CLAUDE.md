@@ -12,8 +12,8 @@ Read `docs/architecture.md` before changing structure. It has the component map 
 ## Commands
 
 ```bash
-pip install -e ".[dev]"                          # once per environment (aiohttp, pytest, ruff)
-python -m pytest -q -p no:cacheprovider          # full suite, ~20 s
+pip install -e ".[dev]"                          # once per environment (aiohttp, pytest, ruff, mypy)
+python -m pytest -q -p no:cacheprovider          # full suite, ~40 s
 ruff check .                                     # imports, unused names, bugbear, pyupgrade, function size and complexity
 mypy                                             # types of common/ and app/harness/ (see [tool.mypy])
 UPDATE_GOLDEN=1 python -m pytest tests/golden    # regenerate golden snapshots (behaviour changes only)
@@ -44,7 +44,7 @@ UPDATE_GOLDEN=1 python -m pytest tests/golden    # regenerate golden snapshots (
   |---|---|
   | Units and conversions | `common/units.py` |
   | Laps remaining | `common/race_math.py` |
-  | Event metadata (priority, TTL, response, mutability, required fields, what an all-clear clears, optional events, once-per-lap flags) | `common/events/catalog.py` |
+  | Event metadata (priority, TTL, response, mutability, required fields, what an all-clear clears, optional events, once-per-lap flags, what happens after the finish, what a flashback can repeat) | `common/events/catalog.py` |
   | Upsert SQL (`upsert()` builds them from a column list) | `common/db.py` |
   | Penalty vocabulary (`PenaltyCategory`, `PenaltyKind`) | `common/events/penalties.py` |
   | Gemini schema rules | `common/gemini_schema.py` |
@@ -61,7 +61,7 @@ UPDATE_GOLDEN=1 python -m pytest tests/golden    # regenerate golden snapshots (
   - the `Tool` subclasses;
   - the `VoiceBackend` interface;
   - the per-event registries (`_PROMPTS` in `voice/events.py`, `_active_detectors` in `subscriptions/service.py`).
-- **Talk through public interfaces.** Never read or write another object's `_private` attribute, in `src/` or in tests, and never import a private name in a test. If you need it, add a method or property, or let the test inject the collaborator. `tests/test_architecture.py` enforces this.
+- **Talk through public interfaces.** Never read or write another object's `_private` attribute (also not through `getattr`), in `src/` or in tests, and never import a private name from another module. A helper another module needs gets a public name. If you need it, add a method or property, or let the test inject the collaborator. `tests/test_architecture.py` enforces this.
 - **GUI routes are host-only by default.** Mark a handler `@viewer_allowed` (`gui/access.py`) only when it shows telemetry: no controls, config, radio, logs or paths. See "GUI" in `docs/architecture.md`.
 - **Small units.** ruff limits functions to complexity 12 and 50 statements (devtools are exempt). Split long functions into named helpers, one per step or per section of a result. Never silence them with `# noqa: C901` / `PLR0915`.
 - **Typed data:**

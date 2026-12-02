@@ -28,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from racing.devtools.install_ac_app import _steam_roots, library_folders
+from racing.devtools.install_ac_app import default_steam_roots, library_folders
 
 DLL_NAME = "rFactor2SharedMemoryMapPlugin64.dll"
 ENABLED_KEY = " Enabled"  # rF2's own spelling, leading space included
@@ -60,7 +60,7 @@ class InstallError(RuntimeError):
 
 
 def find_install(target: GameTarget, steam_roots: list[Path] | None = None) -> Path | None:
-    for root in steam_roots if steam_roots is not None else _steam_roots():
+    for root in steam_roots if steam_roots is not None else default_steam_roots():
         for lib in library_folders(root):
             candidate = lib / "steamapps" / "common" / target.folder
             if candidate.is_dir():

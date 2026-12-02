@@ -27,7 +27,7 @@ ENABLE_HINT = (
 )
 
 
-def _steam_roots() -> list[Path]:
+def default_steam_roots() -> list[Path]:
     roots: list[Path] = []
     try:
         import winreg
@@ -72,7 +72,7 @@ def library_folders(steam_root: Path) -> list[Path]:
 
 
 def find_ac(steam_roots: list[Path] | None = None) -> Path | None:
-    for root in steam_roots if steam_roots is not None else _steam_roots():
+    for root in steam_roots if steam_roots is not None else default_steam_roots():
         for lib in library_folders(root):
             candidate = lib / "steamapps" / "common" / AC_FOLDER
             if (candidate / "apps" / "python").is_dir():

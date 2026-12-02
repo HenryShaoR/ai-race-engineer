@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import struct
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from operator import attrgetter
 from typing import Any, ClassVar
 
@@ -266,6 +266,8 @@ TELEMETRY = "f1.car_telemetry"
 STATUS = "f1.car_status"
 DAMAGE = "f1.car_damage"
 MOTION = "f1.motion"
+# Recordings made before the motion packet was decoded carry it under its packet id.
+MOTION_UNNAMED = f"f1.packet_{PACKET_MOTION}"
 HISTORY = "f1.session_history"
 HISTORY_UNNAMED = f"f1.packet_{PACKET_SESSION_HISTORY}"
 
@@ -742,9 +744,20 @@ class F1Decoder(FieldMapDecoder):
         self._packets = packets
 
     def prepare(self, raw: RawSnapshot) -> tuple[RawSnapshot, F1Packets]:
+        raw = _motion_under_its_name(raw)
         self._packets.observe_events(raw)
         self._packets.observe_history(raw)
         return raw, self._packets
+
+
+def _motion_under_its_name(raw: RawSnapshot) -> RawSnapshot:
+    """An old recording's motion packet (``MOTION_UNNAMED``) decodes as ``MOTION``."""
+    old = raw.slots.get(MOTION_UNNAMED)
+    if old is None:
+        return raw
+    slots = {ch: slot for ch, slot in raw.slots.items() if ch != MOTION_UNNAMED}
+    slots.setdefault(MOTION, replace(old, channel=MOTION))
+    return RawSnapshot(timestamp_s=raw.timestamp_s, slots=slots, events=raw.events)
 
 
 # ---------------------------------------------------------------------- overrides

@@ -5,11 +5,19 @@ from __future__ import annotations
 import socket
 import sys
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 
 from racing.common.config import AppConfig
 
 STATIC_DIR = Path(__file__).with_name("static")
+
+
+class DbProfile(StrEnum):
+    """Which database the GUI shows, and where the sampler it starts writes."""
+
+    LIVE = "live"  # db.path: the race history, written by the sampler on the live game
+    REPLAY = "replay"  # gui.replay_db_path: replays started from the GUI
 
 
 def this_pc_names() -> tuple[str, ...]:
@@ -59,9 +67,5 @@ class GuiSettings:
                 setattr(settings, key, value)
         return settings
 
-    def db_path(self, profile: str) -> Path:
-        if profile == "live":
-            return self.live_db
-        if profile == "replay":
-            return self.replay_db
-        raise ValueError(f"Unknown database profile '{profile}'; expected live or replay")
+    def db_path(self, profile: DbProfile) -> Path:
+        return {DbProfile.LIVE: self.live_db, DbProfile.REPLAY: self.replay_db}[profile]

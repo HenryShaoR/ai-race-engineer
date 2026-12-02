@@ -10,8 +10,9 @@ from __future__ import annotations
 import types
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, is_dataclass
+from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, Union, get_args, get_origin, get_type_hints
+from typing import TYPE_CHECKING, Any, TypeVar, Union, get_args, get_origin, get_type_hints
 
 from racing.common.games import GAMES
 
@@ -21,17 +22,28 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="DataclassInstance")
 
 CONFIG_PATH = Path("config.yaml")
+
+
+class Provider(StrEnum):
+    """Who runs a voice model: a cloud API (its key under voice.providers) or an engine on this PC."""
+
+    GEMINI = "gemini"
+    OPENAI = "openai"
+    LOCAL_WHISPER = "local_whisper"  # speech-to-text on this PC
+    PIPER = "piper"  # text-to-speech on this PC
+
+
 DEFAULT_REALTIME_MODEL = "gemini-3.8-live"
 DEFAULT_GEMINI_VOICE = "Orus"
 DEFAULT_OPENAI_VOICE = "cedar"
-VALID_REALTIME_MODELS_BY_PROVIDER: dict[str, frozenset[str]] = {
-    "gemini": frozenset(
+VALID_REALTIME_MODELS_BY_PROVIDER: dict[Provider, frozenset[str]] = {
+    Provider.GEMINI: frozenset(
         {
             "gemini-3.8-live",
             "gemini-3.1-flash-live-preview",
         }
     ),
-    "openai": frozenset(
+    Provider.OPENAI: frozenset(
         {
             "gpt-realtime-2.1",
             "gpt-realtime-2.1-mini",
@@ -40,31 +52,31 @@ VALID_REALTIME_MODELS_BY_PROVIDER: dict[str, frozenset[str]] = {
         }
     ),
 }
-REALTIME_MODEL_TO_PROVIDER: dict[str, str] = {
+REALTIME_MODEL_TO_PROVIDER: dict[str, Provider] = {
     model: provider
     for provider, models in VALID_REALTIME_MODELS_BY_PROVIDER.items()
     for model in models
 }
-VALID_PTT_SOURCES = frozenset({"keyboard", "wheel", "both", "none"})
-VALID_VOICE_STRATEGIES = frozenset({"realtime", "turn_based"})
-VALID_STT_PROVIDERS = frozenset({"gemini", "openai", "local_whisper"})
-VALID_LLM_PROVIDERS = frozenset({"gemini", "openai"})
-VALID_TTS_PROVIDERS = frozenset({"gemini", "openai", "piper"})
+VALID_STT_PROVIDERS = frozenset({Provider.GEMINI, Provider.OPENAI, Provider.LOCAL_WHISPER})
+VALID_LLM_PROVIDERS = frozenset({Provider.GEMINI, Provider.OPENAI})
+VALID_TTS_PROVIDERS = frozenset({Provider.GEMINI, Provider.PIPER})
 _VALID_LMU_SOURCES = frozenset({"builtin", "rf2_plugin"})
 _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
-DEFAULT_TURN_BASED_LLM_MODEL = "gemini-3.8-flash"
-DEFAULT_TURN_BASED_OPENAI_LLM_MODEL = "gpt-6-luna"
+DEFAULT_VOICES = {Provider.GEMINI: DEFAULT_GEMINI_VOICE, Provider.OPENAI: DEFAULT_OPENAI_VOICE}
+DEFAULT_TURN_BASED_LLM_MODELS = {
+    Provider.GEMINI: "gemini-3.8-flash",
+    Provider.OPENAI: "gpt-6-luna",
+}
 DEFAULT_TURN_BASED_STT_MODELS = {
-    "gemini": "gemini-3.5-transcribe",
-    "openai": "gpt-transcribe",
+    Provider.GEMINI: "gemini-3.5-transcribe",
+    Provider.OPENAI: "gpt-transcribe",
 }
 DEFAULT_TURN_BASED_TTS_MODELS = {
-    "gemini": "gemini-3.8-flash-lite-tts",
-    "openai": "gpt-4o-mini-tts",
+    Provider.GEMINI: "gemini-3.8-flash-lite-tts",
 }
 
 
-def derive_realtime_provider(model: str) -> str:
+def derive_realtime_provider(model: str) -> Provider:
     """Derive the realtime backend provider from a supported model identifier."""
     cleaned = str(model).strip()
     provider = REALTIME_MODEL_TO_PROVIDER.get(cleaned)
@@ -100,6 +112,11 @@ def _convert(hint: Any, value: Any, path: str, *, auto: bool = False) -> Any:
         return None if isinstance(converted, str) and not converted and not auto else converted
     if isinstance(hint, type) and is_dataclass(hint):
         return from_mapping(hint, value, path)
+    return _convert_leaf(hint, value, path)
+
+
+def _convert_leaf(hint: Any, value: Any, path: str) -> Any:
+    """A single value: bool, number, string, StrEnum member or path."""
     if hint is bool:
         if not isinstance(value, bool):
             raise ValueError(f"{path} must be true or false, got {value!r}")
@@ -113,6 +130,12 @@ def _convert(hint: Any, value: Any, path: str, *, auto: bool = False) -> Any:
             raise ValueError(f"{path} must be a number, got {value!r}") from None
     if hint is str:
         return str(value).strip()
+    if isinstance(hint, type) and issubclass(hint, StrEnum):
+        try:
+            return hint(value.strip().lower() if isinstance(value, str) else value)
+        except ValueError:
+            name = path.removeprefix("config.")
+            raise ValueError(f"Invalid {name} '{value}'; expected one of {sorted(m.value for m in hint)}") from None
     if hint is Path:
         return Path(value)
     return value
@@ -127,11 +150,6 @@ def from_mapping(cls: type[T], data: Any, path: str) -> T:
     hints = get_type_hints(cls)
     known = {f.name: f for f in fields(cls) if f.init}
     unknown = sorted(set(data) - set(known))
-    moved: dict[str, str] = getattr(cls, "moved_keys", {})
-    if any(key in moved for key in unknown):
-        raise ValueError(
-            "; ".join(f"{path}.{key} moved to {moved[key]}" for key in unknown if key in moved)
-        )
     if unknown:
         raise ValueError(f"Unknown config key(s) under {path}: {', '.join(unknown)}")
     kwargs = {
@@ -253,24 +271,57 @@ class GamesConfig:
 class SamplerConfig:
     """Sampler loop and transport configuration."""
 
-    #: Keys that used to live in this section -> where they are now (named in the load error).
-    moved_keys: ClassVar[dict[str, str]] = {
-        "udp_host": "sampler.games.f1.udp.host",
-        "udp_port": "sampler.games.f1.udp.port",
-    }
-
     game_id: str = _meta("auto", choices=frozenset(GAMES))
     tick_hz: float = 20.0
     shm: ShmConfig = field(default_factory=ShmConfig)
     games: GamesConfig = field(default_factory=GamesConfig)
 
 
+class PttSource(StrEnum):
+    """What the driver presses to talk; NONE keeps the microphone always on (realtime only)."""
+
+    KEYBOARD = "keyboard"
+    WHEEL = "wheel"
+    BOTH = "both"
+    NONE = "none"
+
+    @property
+    def uses_keyboard(self) -> bool:
+        return self in (PttSource.KEYBOARD, PttSource.BOTH)
+
+    @property
+    def uses_wheel(self) -> bool:
+        return self in (PttSource.WHEEL, PttSource.BOTH)
+
+
+class BindTarget(StrEnum):
+    """What a push-to-talk bind waits for: a keyboard key, a wheel button, or either."""
+
+    KEYBOARD = "keyboard"
+    WHEEL = "wheel"
+    ANY = "any"
+
+    @classmethod
+    def parse(cls, raw: str) -> BindTarget:
+        try:
+            return cls(raw.strip().lower())
+        except ValueError:
+            raise ValueError(f"Invalid bind target '{raw}'; expected one of {sorted(t.value for t in cls)}") from None
+
+    @property
+    def listens_to_keyboard(self) -> bool:
+        return self in (BindTarget.KEYBOARD, BindTarget.ANY)
+
+    @property
+    def listens_to_wheel(self) -> bool:
+        return self in (BindTarget.WHEEL, BindTarget.ANY)
+
+
 @dataclass
 class PushToTalkConfig:
     """Push-to-talk hotkey, wheel button, and clip-window configuration."""
 
-    # keyboard | wheel | both | none (null also means none: always-on microphone)
-    source: str | None = _meta("both", choices=VALID_PTT_SOURCES)
+    source: PttSource = _meta(PttSource.BOTH, choices=frozenset(PttSource))
     key_binding: str = "F9"
     wheel_device: str | None = None
     wheel_button: int | None = None
@@ -285,10 +336,9 @@ class PushToTalkConfig:
     min_speech_ms: int = 40
 
     def __post_init__(self) -> None:
-        self.source = (self.source or "none").strip().lower()
+        self.source = PttSource(self.source)
 
     def validate(self) -> None:
-        _one_of(self.source, VALID_PTT_SOURCES, "push_to_talk.source")
         _check(
             min(self.min_clip_ms, self.pre_roll_ms, self.tail_pad_ms, self.min_speech_ms) >= 0,
             "Push-to-talk durations (min_clip_ms, pre_roll_ms, tail_pad_ms, min_speech_ms) must be >= 0",
@@ -301,7 +351,7 @@ class PushToTalkConfig:
     @property
     def is_always_on(self) -> bool:
         """Return True when PTT gating is disabled (always-on mic for realtime strategy)."""
-        return self.source == "none"
+        return self.source is PttSource.NONE
 
 
 @dataclass
@@ -335,14 +385,12 @@ class VoiceProvidersConfig:
     gemini: ProviderCredentialsConfig = field(default_factory=ProviderCredentialsConfig)
     openai: ProviderCredentialsConfig = field(default_factory=ProviderCredentialsConfig)
 
-    def get(self, provider: str) -> ProviderCredentialsConfig:
-        """Return credentials config for 'gemini' or 'openai'."""
-        cleaned = provider.strip().lower()
-        if cleaned == "gemini":
-            return self.gemini
-        if cleaned == "openai":
-            return self.openai
-        raise ValueError(f"Unsupported voice provider: '{provider}'")
+    def get(self, provider: Provider) -> ProviderCredentialsConfig:
+        """The API credentials of a cloud provider (Gemini or OpenAI)."""
+        creds = {Provider.GEMINI: self.gemini, Provider.OPENAI: self.openai}.get(provider)
+        if creds is None:
+            raise ValueError(f"Voice provider '{provider}' runs locally and has no API credentials")
+        return creds
 
 
 # Stands for "the provider's default voice" until __post_init__ resolves it.
@@ -362,15 +410,15 @@ class RealtimeConfig:
     def __post_init__(self) -> None:
         if self.voice == _PROVIDER_DEFAULT_VOICE:
             provider = REALTIME_MODEL_TO_PROVIDER.get(self.model)
-            self.voice = {"gemini": DEFAULT_GEMINI_VOICE, "openai": DEFAULT_OPENAI_VOICE}.get(provider or "")
+            self.voice = DEFAULT_VOICES.get(provider) if provider is not None else None
 
     def validate(self) -> None:
         derive_realtime_provider(self.model)  # raises for an unsupported model
         _check(self.session_max_age_s > 0, "voice.realtime.session_max_age_s must be positive")
 
     @property
-    def provider(self) -> str:
-        """Derive active provider ('gemini' or 'openai') from model name."""
+    def provider(self) -> Provider:
+        """The provider that runs ``model``."""
         return derive_realtime_provider(self.model)
 
 
@@ -378,14 +426,14 @@ class RealtimeConfig:
 class TurnBasedSTTConfig:
     """Speech-to-text stage configuration for TurnBasedBackend."""
 
-    provider: str = _meta("gemini", choices=VALID_STT_PROVIDERS)
+    provider: Provider = _meta(Provider.GEMINI, choices=VALID_STT_PROVIDERS)
     # None: the provider's default model.
     model: str | None = None
     language: str | None = None
     endpoint: str | None = None
 
     def __post_init__(self) -> None:
-        self.provider = self.provider.strip().lower()
+        self.provider = Provider(self.provider)
         if self.model is None:
             self.model = DEFAULT_TURN_BASED_STT_MODELS.get(self.provider)
 
@@ -397,7 +445,7 @@ class TurnBasedSTTConfig:
 class TurnBasedLLMConfig:
     """Streaming LLM stage configuration for TurnBasedBackend."""
 
-    provider: str = _meta("gemini", choices=VALID_LLM_PROVIDERS)
+    provider: Provider = _meta(Provider.GEMINI, choices=VALID_LLM_PROVIDERS)
     # None: the provider's default model.
     model: str | None = None
     accepts_audio: bool = False
@@ -408,11 +456,9 @@ class TurnBasedLLMConfig:
     endpoint: str | None = None
 
     def __post_init__(self) -> None:
-        self.provider = self.provider.strip().lower()
+        self.provider = Provider(self.provider)
         if self.model is None:
-            self.model = (
-                DEFAULT_TURN_BASED_OPENAI_LLM_MODEL if self.provider == "openai" else DEFAULT_TURN_BASED_LLM_MODEL
-            )
+            self.model = DEFAULT_TURN_BASED_LLM_MODELS.get(self.provider)
 
     def validate(self) -> None:
         _one_of(self.provider, VALID_LLM_PROVIDERS, "voice.turn_based.llm.provider")
@@ -424,14 +470,14 @@ class TurnBasedLLMConfig:
 class TurnBasedTTSConfig:
     """Text-to-speech stage configuration for TurnBasedBackend."""
 
-    provider: str = _meta("gemini", choices=VALID_TTS_PROVIDERS)
+    provider: Provider = _meta(Provider.GEMINI, choices=VALID_TTS_PROVIDERS)
     # None: the provider's default model.
     model: str | None = None
     voice: str | None = None
     endpoint: str | None = None
 
     def __post_init__(self) -> None:
-        self.provider = self.provider.strip().lower()
+        self.provider = Provider(self.provider)
         if self.model is None:
             self.model = DEFAULT_TURN_BASED_TTS_MODELS.get(self.provider)
 
@@ -468,11 +514,18 @@ class TurnBasedConfig:
         _check(self.max_tool_rounds >= 1, "voice.turn_based.max_tool_rounds must be >= 1")
 
 
+class VoiceStrategy(StrEnum):
+    """How the engineer talks: one speech-to-speech model, or speech-to-text -> LLM -> text-to-speech."""
+
+    REALTIME = "realtime"
+    TURN_BASED = "turn_based"
+
+
 @dataclass
 class VoiceConfig:
     """Top-level voice agent configuration."""
 
-    strategy: str = _meta("realtime", choices=VALID_VOICE_STRATEGIES)
+    strategy: VoiceStrategy = _meta(VoiceStrategy.REALTIME, choices=frozenset(VoiceStrategy))
     providers: VoiceProvidersConfig = field(default_factory=VoiceProvidersConfig)
     push_to_talk: PushToTalkConfig = field(default_factory=PushToTalkConfig)
     realtime: RealtimeConfig = field(default_factory=RealtimeConfig)
@@ -480,11 +533,10 @@ class VoiceConfig:
     audio: AudioConfig = field(default_factory=AudioConfig)
 
     def __post_init__(self) -> None:
-        self.strategy = self.strategy.strip().lower()
+        self.strategy = VoiceStrategy(self.strategy)
 
     def validate(self) -> None:
-        _one_of(self.strategy, VALID_VOICE_STRATEGIES, "voice.strategy")
-        _check(not (self.push_to_talk.is_always_on and self.strategy != "realtime"),
+        _check(not (self.push_to_talk.is_always_on and self.strategy is not VoiceStrategy.REALTIME),
                "voice.push_to_talk.source='none' (always-on) is only supported when voice.strategy is 'realtime'")
 
 
@@ -529,12 +581,12 @@ class AppConfig:
 # ---------------------------------------------------------------------- files
 
 
-def _require_yaml_path(path: Path) -> None:
+def require_yaml_path(path: Path) -> None:
     if path.suffix.lower() not in {".yaml", ".yml"}:
         raise ValueError(f"Unsupported config format '{path.suffix}'; only YAML (.yaml/.yml) is supported")
 
 
-def _yaml() -> Any:
+def yaml_module() -> Any:
     try:
         import yaml
     except ImportError as exc:
@@ -543,8 +595,8 @@ def _yaml() -> Any:
 
 
 def _parse_config_file(path: Path) -> dict[str, Any]:
-    _require_yaml_path(path)
-    loaded = _yaml().safe_load(path.read_text(encoding="utf-8"))
+    require_yaml_path(path)
+    loaded = yaml_module().safe_load(path.read_text(encoding="utf-8"))
     return loaded if isinstance(loaded, dict) else {}
 
 
@@ -578,14 +630,14 @@ def update_ptt_config(
     from racing.common.config_file import read_raw, update_config  # config_file builds on this module
 
     path = Path(config_path)
-    _require_yaml_path(path)
+    require_yaml_path(path)
     voice = read_raw(path).get("voice")
     ptt = voice.get("push_to_talk") if isinstance(voice, dict) else None
     current = ptt if isinstance(ptt, dict) else {}
     updates = {"source": source.strip().lower() if source is not None else None, "key_binding": key_binding,
                "wheel_device": wheel_device, "wheel_button": int(wheel_button) if wheel_button is not None else None}
     values = {key: value for key, value in updates.items() if value is not None}
-    for key, default in (("source", "both"), ("key_binding", "F9")):
+    for key, default in (("source", PttSource.BOTH.value), ("key_binding", "F9")):
         if key not in values and key not in current:
             values[key] = default
     return update_config(path, {f"voice.push_to_talk.{key}": value for key, value in values.items()}).path

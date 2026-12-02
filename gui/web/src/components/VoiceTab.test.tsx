@@ -19,7 +19,7 @@ const VOICE = section({
                       session_max_age_s: { type: "float", nullable: false }, endpoint: str() }),
   turn_based: section({
     stt: stage(["gemini", "local_whisper", "openai"]), history_stt: stage(["gemini"]),
-    llm: stage(["gemini", "openai"], false), tts: stage(["gemini", "openai", "piper"]),
+    llm: stage(["gemini", "openai"], false), tts: stage(["gemini", "piper"]),
     max_history_turns: { type: "int", nullable: false }, max_history_chars: { type: "int", nullable: false },
     keep_recent_turns: { type: "int", nullable: false }, pending_context_max_items: { type: "int", nullable: false },
     pending_context_ttl_s: { type: "float", nullable: false }, max_tool_rounds: { type: "int", nullable: false },
@@ -34,7 +34,7 @@ const CATALOG = {
   realtime_models: { gemini: ["gemini-3.8-live"], openai: ["gpt-realtime-2.1"] },
   stt_models: { gemini: ["gemini-3.5-transcribe"], local_whisper: ["tiny"], openai: [] },
   llm_models: { gemini: [{ model: "gemini-3.8-flash", accepts_audio: true, emits_audio: false }], openai: [] },
-  tts_models: { gemini: ["gemini-3.8-flash-lite-tts"], openai: [], piper: [] },
+  tts_models: { gemini: ["gemini-3.8-flash-lite-tts"], piper: [] },
   defaults: { stt: { gemini: "gemini-3.5-transcribe" }, llm: { gemini: "gemini-3.8-flash" }, tts: { gemini: "gemini-3.8-flash-lite-tts" },
               voice: { gemini: "Orus" } },
 };

@@ -74,7 +74,7 @@ def test_an_invalid_edit_leaves_the_file_untouched(cfg: Path) -> None:
     before = cfg.read_bytes()
     with pytest.raises(ValueError, match="sampler.games.f1.udp.port must be 1-65535"):
         update_config(cfg, {"sampler.games.f1.udp.port": 0})
-    with pytest.raises(ValueError, match="moved to sampler.games.f1.udp.port"):
+    with pytest.raises(ValueError, match="Unknown config key"):
         update_config(cfg, {"sampler.udp_port": 20800})
     assert cfg.read_bytes() == before
     assert not cfg.with_name("config.yaml.bak").exists()

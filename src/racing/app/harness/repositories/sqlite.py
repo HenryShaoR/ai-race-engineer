@@ -31,7 +31,7 @@ from racing.common.canonical import (
     TyresState,
     WeatherState,
 )
-from racing.common.db import UPSERT_SUBSCRIPTION, UPSERT_SUBSCRIPTION_KEEP_PARAMS, inserted_id
+from racing.common.db import UPSERT_SUBSCRIPTION, UPSERT_SUBSCRIPTION_KEEP_PARAMS, SamplerStatus, inserted_id
 from racing.common.events.catalog import spec_for
 
 _DOMAIN_MODELS: dict[DomainName, type[Any]] = {
@@ -187,7 +187,7 @@ class SqliteRaceRepository(RaceRepository):
         return HeartbeatRecord(
             updated_at=float(row["updated_at"]),
             game_id=row["game_id"],
-            status=str(row["status"]),
+            status=SamplerStatus(row["status"]),
         )
 
     def current(
@@ -507,7 +507,7 @@ class SqliteSubscriptionRepository(SubscriptionRepository):
                 )
 
 
-def _row_to_conversation_turn(row: sqlite3.Row) -> ConversationTurnRecord:
+def row_to_conversation_turn(row: sqlite3.Row) -> ConversationTurnRecord:
     raw_tools = row["tool_calls"]
     parsed_tools = json.loads(raw_tools) if raw_tools else []
     raw_latency = row["latency_ms"]
@@ -604,4 +604,4 @@ class SqliteConversationRepository(ConversationRepository):
                 (lim,),
             ).fetchall()
         rows.reverse()
-        return [_row_to_conversation_turn(row) for row in rows]
+        return [row_to_conversation_turn(row) for row in rows]

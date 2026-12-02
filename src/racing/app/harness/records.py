@@ -8,7 +8,7 @@ from typing import Any
 from racing.common.serde import Serde
 
 
-@dataclass
+@dataclass(frozen=True)
 class EventRecord(Serde):
     """Persisted event emitted by EventSink and consumed via EventFeed."""
 
@@ -28,7 +28,7 @@ class EventRecord(Serde):
         return self.valid_until is not None and now_s > self.valid_until
 
 
-@dataclass
+@dataclass(frozen=True)
 class ToolResult(Serde):
     """Standardised semantic response returned by every harness tool."""
 
@@ -46,7 +46,7 @@ class ToolResult(Serde):
         return cls(available=False, data=None, reason=reason, data_age=data_age)
 
 
-@dataclass
+@dataclass(frozen=True)
 class ConversationTurnRecord(Serde):
     """Persisted driver/engineer radio turn stored in the conversation_turns table."""
 

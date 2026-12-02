@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 from collections.abc import Mapping
 from typing import Any
@@ -12,6 +13,7 @@ from racing.app.agent import RaceEngineerAgent
 from racing.app.agent.voice.fake import FakeVoiceBackend
 from racing.app.harness.harness import Harness
 from racing.app.harness.records import EventRecord, ToolResult
+from tests.support.events import event_record
 
 
 class _RecordingHarness(Harness):
@@ -37,8 +39,7 @@ class _RecordingHarness(Harness):
         self.statuses.append(status)
 
 
-def _event(kind: str, created_at: float = 100.0) -> EventRecord:
-    return EventRecord(id=1, session_id=1, type=kind, priority=2, lap=3, created_at=created_at, valid_until=None)
+_event = functools.partial(event_record, event_id=1, lap=3)
 
 
 def _agent(harness: _RecordingHarness) -> RaceEngineerAgent:

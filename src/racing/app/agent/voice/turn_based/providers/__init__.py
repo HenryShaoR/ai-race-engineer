@@ -17,7 +17,6 @@ from racing.app.agent.voice.turn_based.providers.stt import (
 )
 from racing.app.agent.voice.turn_based.providers.tts import (
     GeminiTTS,
-    OpenAITTS,
     PiperTTS,
 )
 
@@ -28,7 +27,6 @@ __all__ = [
     "LocalWhisperSTT",
     "OpenAILLMClient",
     "OpenAISTT",
-    "OpenAITTS",
     "PiperTTS",
     "SessionFactory",
     "build_turn_based_backend",

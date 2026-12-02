@@ -37,7 +37,6 @@ from racing.app.agent.voice.turn_based import (
     LocalWhisperSTT,
     OpenAILLMClient,
     OpenAISTT,
-    OpenAITTS,
     PiperTTS,
     SentenceChunker,
     TurnBasedBackend,
@@ -45,7 +44,12 @@ from racing.app.agent.voice.turn_based import (
     build_turn_based_backend,
 )
 from racing.app.harness import Harness
-from racing.common.config import AppConfig
+from racing.common.config import AppConfig, VoiceStrategy
+
+_BACKEND_BUILDERS = {
+    VoiceStrategy.REALTIME: build_realtime_backend,
+    VoiceStrategy.TURN_BASED: build_turn_based_backend,
+}
 
 
 def build_voice_backend(
@@ -54,13 +58,8 @@ def build_voice_backend(
     harness: Harness,
     audio_io: AudioIO,
 ) -> VoiceBackend:
-    """Instantiate the configured VoiceBackend ('realtime' or 'turn_based')."""
-    strategy = config.voice.strategy.strip().lower()
-    if strategy == "realtime":
-        return build_realtime_backend(config, harness=harness, audio_io=audio_io)
-    if strategy == "turn_based":
-        return build_turn_based_backend(config, harness=harness, audio_io=audio_io)
-    raise ValueError(f"Unsupported voice.strategy: '{config.voice.strategy}'")
+    """Instantiate the VoiceBackend of the configured voice.strategy."""
+    return _BACKEND_BUILDERS[config.voice.strategy](config, harness=harness, audio_io=audio_io)
 
 
 __all__ = [
@@ -78,7 +77,6 @@ __all__ = [
     "OpenAILLMClient",
     "OpenAIRealtimeBackend",
     "OpenAISTT",
-    "OpenAITTS",
     "PiperTTS",
     "RealtimeBackend",
     "STT",

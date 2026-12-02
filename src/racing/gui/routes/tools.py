@@ -12,7 +12,7 @@ from typing import Any
 
 from aiohttp import web
 
-from racing.app.harness import LocalHarness
+from racing.app.harness import LocalHarness, ToolSchema
 from racing.gui.context import GUI, json_error
 
 routes = web.RouteTableDef()
@@ -24,7 +24,7 @@ def _read_only(name: str) -> bool:
 
 def _definitions(conn) -> list[dict[str, Any]]:
     harness = LocalHarness.from_db(conn)
-    return [d for d in harness.list_tools("canonical") if _read_only(d["name"])]
+    return [d for d in harness.list_tools(ToolSchema.CANONICAL) if _read_only(d["name"])]
 
 
 def _arg(raw: str) -> Any:

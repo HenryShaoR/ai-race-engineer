@@ -7,11 +7,29 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from enum import StrEnum
 from typing import Any
 
 from racing.common.db import UPSERT_AGENT_STATUS, inserted_id
 
-COMMAND_KINDS = frozenset({"text_message", "say", "test_callout", "cancel_speech"})
+
+class CommandKind(StrEnum):
+    """What the GUI asks the running agent to do."""
+
+    TEXT_MESSAGE = "text_message"  # answer a typed message on the radio
+    SAY = "say"  # read a text out in the engineer's voice
+    TEST_CALLOUT = "test_callout"  # play a fixed callout
+    CANCEL_SPEECH = "cancel_speech"  # stop talking
+
+
+class CommandStatus(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    EXPIRED = "expired"  # queued too long before the agent took it
+
+
 COMMAND_MAX_AGE_S = 30.0
 
 
@@ -78,12 +96,12 @@ class SqliteAgentStateRepository:
     # ------------------------------------------------------------------ commands
 
     def enqueue_command(self, kind: str, payload: dict[str, Any], created_at: float) -> int:
-        if kind not in COMMAND_KINDS:
-            raise ValueError(f"Unknown command: {kind}")
+        """Queue a command; an unknown ``kind`` raises ValueError."""
+        command_kind = CommandKind(kind)
         with self._conn:
             cur = self._conn.execute(
-                "INSERT INTO agent_commands (created_at, kind, payload) VALUES (?, ?, ?)",
-                (float(created_at), kind, json.dumps(payload, separators=(",", ":"))),
+                "INSERT INTO agent_commands (created_at, kind, payload, status) VALUES (?, ?, ?, ?)",
+                (float(created_at), command_kind, json.dumps(payload, separators=(",", ":")), CommandStatus.PENDING),
             )
             return inserted_id(cur)
 
@@ -92,25 +110,24 @@ class SqliteAgentStateRepository:
         a message typed before the agent (re)started is no longer what the driver wants."""
         with self._conn:
             self._conn.execute(
-                "UPDATE agent_commands SET status = 'expired', completed_at = ? "
-                "WHERE status = 'pending' AND created_at < ?",
-                (float(now), float(now) - max_age_s),
+                "UPDATE agent_commands SET status = ?, completed_at = ? WHERE status = ? AND created_at < ?",
+                (CommandStatus.EXPIRED, float(now), CommandStatus.PENDING, float(now) - max_age_s),
             )
             rows = self._conn.execute(
-                "SELECT * FROM agent_commands WHERE status = 'pending' ORDER BY id ASC"
+                "SELECT * FROM agent_commands WHERE status = ? ORDER BY id ASC", (CommandStatus.PENDING,)
             ).fetchall()
             if rows:
                 self._conn.execute(
-                    f"UPDATE agent_commands SET status = 'running' WHERE id IN ({','.join('?' * len(rows))})",
-                    [row["id"] for row in rows],
+                    f"UPDATE agent_commands SET status = ? WHERE id IN ({','.join('?' * len(rows))})",
+                    [CommandStatus.RUNNING, *(row["id"] for row in rows)],
                 )
-        return [self._command(row) | {"status": "running"} for row in rows]
+        return [self._command(row) | {"status": CommandStatus.RUNNING} for row in rows]
 
     def complete_command(self, command_id: int, *, ok: bool, result: Any, completed_at: float) -> None:
         with self._conn:
             self._conn.execute(
                 "UPDATE agent_commands SET status = ?, result = ?, completed_at = ? WHERE id = ?",
-                ("done" if ok else "failed", json.dumps(result, separators=(",", ":")), float(completed_at),
+                (CommandStatus.DONE if ok else CommandStatus.FAILED, json.dumps(result, separators=(",", ":")), float(completed_at),
                  int(command_id)),
             )
 

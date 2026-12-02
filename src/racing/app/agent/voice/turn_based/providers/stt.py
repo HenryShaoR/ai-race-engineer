@@ -22,7 +22,7 @@ from racing.app.agent.voice.turn_based.providers.http import (
     SessionFactory,
     pcm16_to_wav_bytes,
 )
-from racing.common.config import DEFAULT_TURN_BASED_STT_MODELS
+from racing.common.config import DEFAULT_TURN_BASED_STT_MODELS, Provider
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based.stt")
 
@@ -48,7 +48,7 @@ class OpenAISTT(BaseAiohttpClient, STT):
     ) -> None:
         super().__init__(session_factory=session_factory, timeout_s=timeout_s)
         self.api_key = api_key
-        self.model = model or DEFAULT_TURN_BASED_STT_MODELS["openai"]
+        self.model = model or DEFAULT_TURN_BASED_STT_MODELS[Provider.OPENAI]
         self.language = language
         self.base_url = (base_url or DEFAULT_OPENAI_BASE_URL).rstrip("/")
         self.endpoint = endpoint
@@ -92,7 +92,7 @@ class GeminiSTT(BaseAiohttpClient, STT):
     ) -> None:
         super().__init__(session_factory=session_factory, timeout_s=timeout_s)
         self.api_key = api_key
-        self.model = model or DEFAULT_TURN_BASED_STT_MODELS["gemini"]
+        self.model = model or DEFAULT_TURN_BASED_STT_MODELS[Provider.GEMINI]
         self.language = language
         self.base_url = (base_url or DEFAULT_GEMINI_BASE_URL).rstrip("/")
         self.endpoint = endpoint

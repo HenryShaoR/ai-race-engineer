@@ -14,7 +14,7 @@ Only `racing/sampler/games/` (one package per game family) knows any game's data
 - the agent imports only `racing.app.harness`;
 - the GUI (`racing/gui/`, a third process) starts the sampler and agent only as subprocesses (`python -m ...`) and reads the database through `racing.app.harness`; it imports neither process, nor `racing.cli` or devtools, and nothing imports it;
 - game ids are compared only in game modules, the registry, `common/games.py` and devtools;
-- no object reads another object's `_private` attributes (in `src/` or in tests), tests import no private names, and no test module imports another (shared helpers live in `tests/support/`).
+- no object reads another object's `_private` attributes (in `src/` or in tests, directly or through `getattr`), no module imports another module's private names, and no test module imports another (shared helpers live in `tests/support/`).
 
 Every process calls `common/process.install_graceful_shutdown()` first: a supervisor stops a child with Ctrl+Break, which then raises `KeyboardInterrupt` so the session is closed and the heartbeat says `stopped`. A replay started with `--wall-clock` (the default at `--speed > 0`) shifts the recording's timestamps to the current time, so a live agent can follow it.
 
