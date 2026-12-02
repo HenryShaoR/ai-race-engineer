@@ -91,6 +91,23 @@ def test_cross_origin_requests_are_refused(settings) -> None:
     run_gui(settings, scenario)
 
 
+def test_requests_under_a_foreign_host_name_are_refused(settings) -> None:
+    """DNS rebinding: a site's own name resolved to 127.0.0.1, with a matching Origin."""
+    port = 8765
+    settings.host_names = ("racing-pc", "racing-pc.local")
+
+    async def scenario(client: TestClient) -> None:
+        rebound = {"Host": f"evil.example:{port}", "Origin": f"http://evil.example:{port}"}
+        assert (await client.put("/api/config", headers=rebound, json={})).status == 403
+        assert (await client.get("/api/status", headers=rebound)).status == 403
+        for name in ("localhost", "127.0.0.1", "[::1]", "192.168.1.20", "RACING-PC", "racing-pc.local"):
+            host = f"{name}:{port}"
+            resp = await client.get("/api/status", headers={"Host": host, "Origin": f"http://{host}"})
+            assert resp.status == 200, name
+
+    run_gui(settings, scenario)
+
+
 def test_the_page_explains_how_to_build_the_frontend(settings) -> None:
     async def scenario(client: TestClient) -> None:
         resp = await client.get("/sessions/3")
