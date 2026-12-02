@@ -43,10 +43,7 @@ class AudioFrame:
     @property
     def duration_ms(self) -> float:
         """Return playback duration of this frame in milliseconds."""
-        bps = self.fmt.bytes_per_second
-        if bps <= 0:
-            return 0.0
-        return (len(self.pcm_bytes) / bps) * 1000.0
+        return self.fmt.bytes_to_ms(len(self.pcm_bytes))
 
 
 class AudioOutputStream(ABC):

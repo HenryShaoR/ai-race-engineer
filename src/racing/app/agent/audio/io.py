@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from racing.common.units import MS_PER_S, ms_to_s
+
 if TYPE_CHECKING:
     from racing.app.agent.audio.player import AudioFrame, AudioOutputStream, AudioPlayer
     from racing.common.config import AudioConfig
@@ -41,11 +43,17 @@ class AudioFormat:
         return self.sample_rate_hz * self.frame_bytes
 
     def ms_to_bytes(self, duration_ms: float) -> int:
+        """Whole frames of PCM lasting ``duration_ms``."""
         if duration_ms <= 0:
             return 0
-        raw = int(round((duration_ms / 1000.0) * self.bytes_per_second))
+        raw = int(round(ms_to_s(duration_ms) * self.bytes_per_second))
         fb = self.frame_bytes
         return raw - (raw % fb)
+
+    def bytes_to_ms(self, n_bytes: int) -> float:
+        """How long ``n_bytes`` of PCM play for (0 for a format without samples)."""
+        bps = self.bytes_per_second
+        return n_bytes / bps * MS_PER_S if bps > 0 else 0.0
 
 
 @dataclass(frozen=True)
@@ -72,9 +80,7 @@ class PreRollRingBuffer:
 
     @property
     def buffered_ms(self) -> float:
-        if self.fmt.bytes_per_second <= 0:
-            return 0.0
-        return round((len(self._buf) / self.fmt.bytes_per_second) * 1000.0, 2)
+        return round(self.fmt.bytes_to_ms(len(self._buf)), 2)
 
     def push(self, pcm_bytes: bytes) -> None:
         """Append audio and discard oldest bytes beyond max_bytes."""

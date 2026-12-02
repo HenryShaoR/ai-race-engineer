@@ -75,7 +75,7 @@ def _measure_active_speech(
             peak_dbfs = dbfs
         if dbfs >= threshold_dbfs:
             active_bytes += len(piece)
-    active_ms = (active_bytes / fmt.bytes_per_second) * 1000.0
+    active_ms = fmt.bytes_to_ms(active_bytes)
     return active_ms, peak_dbfs
 
 
@@ -384,11 +384,7 @@ class PushToTalk:
                 )
                 return None
 
-        duration_ms = (
-            round((len(raw_pcm) / self.fmt.bytes_per_second) * 1000.0, 2)
-            if self.fmt.bytes_per_second > 0
-            else 0.0
-        )
+        duration_ms = round(self.fmt.bytes_to_ms(len(raw_pcm)), 2)
         clip = CapturedClip(
             pcm_bytes=raw_pcm,
             sample_rate_hz=self.fmt.sample_rate_hz,
@@ -451,11 +447,7 @@ class PushToTalk:
         pre_bytes = self._pre_roll.snapshot_and_clear()
         self._pre_roll_bytes_len = len(pre_bytes)
         self._tail_pad_bytes_len = 0
-        self._pre_roll_actual_ms = (
-            (len(pre_bytes) / self.fmt.bytes_per_second) * 1000.0
-            if self.fmt.bytes_per_second > 0
-            else 0.0
-        )
+        self._pre_roll_actual_ms = self.fmt.bytes_to_ms(len(pre_bytes))
         self._clip_buf = bytearray(pre_bytes)
         if chunk:
             self._clip_buf.extend(chunk)

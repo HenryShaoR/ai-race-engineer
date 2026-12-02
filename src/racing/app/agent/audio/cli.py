@@ -297,7 +297,7 @@ def _test_always_on(args: argparse.Namespace, cfg: Any, stream: Win32WaveInStrea
           flush=True)
     _run_until(args.duration, PushToTalk(cfg.voice.push_to_talk, audio_stream=stream, keyboard_backend=keyboard_backend,
                                          wheel_backend=wheel_backend, on_audio=on_audio))
-    duration_ms = (total / fmt.bytes_per_second) * 1000.0 if fmt.bytes_per_second > 0 else 0.0
+    duration_ms = fmt.bytes_to_ms(total)
     print(f"[Always-on] Captured {duration_ms:.0f}ms (bytes={total})", flush=True)
     if args.save_wav is not None and captured:
         print(f"[Always-on] Saved WAV to {save_wav(args.save_wav, bytes(captured), fmt)}", flush=True)
