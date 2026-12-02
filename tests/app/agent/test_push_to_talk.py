@@ -217,14 +217,13 @@ class KeyMappingAndConfigTests(unittest.TestCase):
             self.assertEqual(loaded.voice.push_to_talk.source, "none")
             self.assertTrue(loaded.voice.push_to_talk.is_always_on)
 
-            # YAML `null` also normalizes to 'none'
+            # One spelling: `none`, not YAML `null`
             rt_cfg.write_text(
                 "voice:\n  strategy: realtime\n  push_to_talk:\n    source: null\n",
                 encoding="utf-8",
             )
-            loaded_null = load_config(rt_cfg)
-            self.assertEqual(loaded_null.voice.push_to_talk.source, "none")
-            self.assertTrue(loaded_null.voice.push_to_talk.is_always_on)
+            with self.assertRaisesRegex(ValueError, "Invalid voice.push_to_talk.source 'None'"):
+                load_config(rt_cfg)
 
             update_ptt_config(rt_cfg, source="none")
             self.assertEqual(load_config(rt_cfg).voice.push_to_talk.source, "none")

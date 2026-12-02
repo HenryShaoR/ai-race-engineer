@@ -46,7 +46,6 @@ REALTIME_MODEL_TO_PROVIDER: dict[str, str] = {
     for provider, models in VALID_REALTIME_MODELS_BY_PROVIDER.items()
     for model in models
 }
-VALID_PTT_SOURCES = frozenset({"keyboard", "wheel", "both", "none"})
 VALID_VOICE_STRATEGIES = frozenset({"realtime", "turn_based"})
 VALID_STT_PROVIDERS = frozenset({"gemini", "openai", "local_whisper"})
 VALID_LLM_PROVIDERS = frozenset({"gemini", "openai"})
@@ -120,7 +119,7 @@ def _convert_leaf(hint: Any, value: Any, path: str) -> Any:
         return str(value).strip()
     if isinstance(hint, type) and issubclass(hint, StrEnum):
         try:
-            return hint(str(value).strip().lower())
+            return hint(value.strip().lower() if isinstance(value, str) else value)
         except ValueError:
             name = path.removeprefix("config.")
             raise ValueError(f"Invalid {name} '{value}'; expected one of {sorted(m.value for m in hint)}") from None
@@ -265,12 +264,51 @@ class SamplerConfig:
     games: GamesConfig = field(default_factory=GamesConfig)
 
 
+class PttSource(StrEnum):
+    """What the driver presses to talk; NONE keeps the microphone always on (realtime only)."""
+
+    KEYBOARD = "keyboard"
+    WHEEL = "wheel"
+    BOTH = "both"
+    NONE = "none"
+
+    @property
+    def uses_keyboard(self) -> bool:
+        return self in (PttSource.KEYBOARD, PttSource.BOTH)
+
+    @property
+    def uses_wheel(self) -> bool:
+        return self in (PttSource.WHEEL, PttSource.BOTH)
+
+
+class BindTarget(StrEnum):
+    """What a push-to-talk bind waits for: a keyboard key, a wheel button, or either."""
+
+    KEYBOARD = "keyboard"
+    WHEEL = "wheel"
+    ANY = "any"
+
+    @classmethod
+    def parse(cls, raw: str) -> BindTarget:
+        try:
+            return cls(raw.strip().lower())
+        except ValueError:
+            raise ValueError(f"Invalid bind target '{raw}'; expected one of {sorted(t.value for t in cls)}") from None
+
+    @property
+    def listens_to_keyboard(self) -> bool:
+        return self in (BindTarget.KEYBOARD, BindTarget.ANY)
+
+    @property
+    def listens_to_wheel(self) -> bool:
+        return self in (BindTarget.WHEEL, BindTarget.ANY)
+
+
 @dataclass
 class PushToTalkConfig:
     """Push-to-talk hotkey, wheel button, and clip-window configuration."""
 
-    # keyboard | wheel | both | none (null also means none: always-on microphone)
-    source: str | None = _meta("both", choices=VALID_PTT_SOURCES)
+    source: PttSource = _meta(PttSource.BOTH, choices=frozenset(PttSource))
     key_binding: str = "F9"
     wheel_device: str | None = None
     wheel_button: int | None = None
@@ -285,10 +323,9 @@ class PushToTalkConfig:
     min_speech_ms: int = 40
 
     def __post_init__(self) -> None:
-        self.source = (self.source or "none").strip().lower()
+        self.source = PttSource(self.source)
 
     def validate(self) -> None:
-        _one_of(self.source, VALID_PTT_SOURCES, "push_to_talk.source")
         _check(
             min(self.min_clip_ms, self.pre_roll_ms, self.tail_pad_ms, self.min_speech_ms) >= 0,
             "Push-to-talk durations (min_clip_ms, pre_roll_ms, tail_pad_ms, min_speech_ms) must be >= 0",
@@ -301,7 +338,7 @@ class PushToTalkConfig:
     @property
     def is_always_on(self) -> bool:
         """Return True when PTT gating is disabled (always-on mic for realtime strategy)."""
-        return self.source == "none"
+        return self.source is PttSource.NONE
 
 
 @dataclass
@@ -585,7 +622,7 @@ def update_ptt_config(
     updates = {"source": source.strip().lower() if source is not None else None, "key_binding": key_binding,
                "wheel_device": wheel_device, "wheel_button": int(wheel_button) if wheel_button is not None else None}
     values = {key: value for key, value in updates.items() if value is not None}
-    for key, default in (("source", "both"), ("key_binding", "F9")):
+    for key, default in (("source", PttSource.BOTH.value), ("key_binding", "F9")):
         if key not in values and key not in current:
             values[key] = default
     return update_config(path, {f"voice.push_to_talk.{key}": value for key, value in values.items()}).path

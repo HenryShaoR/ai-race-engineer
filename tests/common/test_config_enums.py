@@ -28,3 +28,5 @@ def test_an_enum_field_reads_its_member() -> None:
 def test_an_unknown_value_names_the_choices() -> None:
     with pytest.raises(ValueError, match=r"Invalid paint.colour 'green'; expected one of \['blue', 'red'\]"):
         from_mapping(Section, {"colour": "green"}, "config.paint")
+    with pytest.raises(ValueError, match="Invalid paint.colour 'None'"):
+        from_mapping(Section, {"colour": None}, "config.paint")

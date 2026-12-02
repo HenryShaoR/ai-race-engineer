@@ -31,9 +31,13 @@ from racing.app.agent.audio.wheel import (
     Win32WheelBackend,
 )
 from racing.common import config as _config
-from racing.common.config import PushToTalkConfig, update_ptt_config
+from racing.common.config import BindTarget, PushToTalkConfig, update_ptt_config
 
-_VALID_BIND_TARGETS = frozenset({"keyboard", "wheel", "any"})
+_BIND_PROMPTS = {
+    BindTarget.KEYBOARD: "Press the keyboard key to bind for Push-to-Talk",
+    BindTarget.WHEEL: "Press the racing wheel button to bind for Push-to-Talk",
+    BindTarget.ANY: "Press any keyboard key or racing wheel button for Push-to-Talk",
+}
 logger = logging.getLogger("racing.app.agent.ptt")
 
 
@@ -79,7 +83,7 @@ def _measure_active_speech(
 class BindResult:
     """Result returned after capturing a key or wheel button and updating config."""
 
-    kind: str  # "keyboard" | "wheel"
+    kind: BindTarget  # KEYBOARD or WHEEL: what was pressed
     key_binding: str | None = None
     wheel_device: str | None = None
     wheel_device_name: str | None = None
@@ -103,7 +107,7 @@ class CapturedClip:
 
 def capture_next_input(
     *,
-    target: str = "keyboard",
+    target: str = BindTarget.KEYBOARD,
     keyboard_backend: KeyboardBackend | None = None,
     wheel_backend: WheelBackend | None = None,
     timeout_s: float = 15.0,
@@ -112,14 +116,9 @@ def capture_next_input(
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> BindResult:
     """Wait for the next freshly pressed keyboard key or racing wheel button."""
-    target_norm = target.strip().lower()
-    if target_norm not in _VALID_BIND_TARGETS:
-        raise ValueError(
-            f"Invalid bind target '{target}'; expected one of {sorted(_VALID_BIND_TARGETS)}"
-        )
-
-    use_kb = target_norm in {"keyboard", "any"}
-    use_wheel = target_norm in {"wheel", "any"}
+    target_norm = BindTarget.parse(target)
+    use_kb = target_norm.listens_to_keyboard
+    use_wheel = target_norm.listens_to_wheel
 
     kb = keyboard_backend if (not use_kb or keyboard_backend is not None) else Win32KeyboardBackend()
     wb = wheel_backend if (not use_wheel or wheel_backend is not None) else Win32WheelBackend()
@@ -143,7 +142,7 @@ def capture_next_input(
             for vk in new_keys:
                 key_name = vk_to_key_name(vk)
                 if key_name is not None:
-                    return BindResult(kind="keyboard", key_binding=key_name)
+                    return BindResult(kind=BindTarget.KEYBOARD, key_binding=key_name)
 
         if use_wheel and wb is not None:
             if (now - last_dev_scan) >= 0.25:
@@ -156,7 +155,7 @@ def capture_next_input(
                 new_btns = sorted(curr_btns - prev_held)
                 if new_btns:
                     return BindResult(
-                        kind="wheel",
+                        kind=BindTarget.WHEEL,
                         wheel_device=dev.guid,
                         wheel_device_name=dev.name,
                         wheel_button=int(new_btns[0]),
@@ -172,7 +171,7 @@ def capture_next_input(
 def bind_push_to_talk_key(
     config_path: Path | str | None = None,
     *,
-    target: str = "keyboard",
+    target: str = BindTarget.KEYBOARD,
     source: str | None = None,
     timeout_s: float = 15.0,
     poll_interval_s: float = 0.01,
@@ -183,25 +182,9 @@ def bind_push_to_talk_key(
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> BindResult:
     """Prompt the user to press a key/button, capture it, and update the config file."""
-    target_norm = target.strip().lower()
-    if target_norm not in _VALID_BIND_TARGETS:
-        raise ValueError(
-            f"Invalid bind target '{target}'; expected one of {sorted(_VALID_BIND_TARGETS)}"
-        )
-
+    target_norm = BindTarget.parse(target)
     prompt_fn = on_prompt if on_prompt is not None else print
-    if target_norm == "keyboard":
-        prompt_fn(
-            f"Press the keyboard key to bind for Push-to-Talk (timeout {timeout_s:.0f}s)..."
-        )
-    elif target_norm == "wheel":
-        prompt_fn(
-            f"Press the racing wheel button to bind for Push-to-Talk (timeout {timeout_s:.0f}s)..."
-        )
-    else:
-        prompt_fn(
-            f"Press any keyboard key or racing wheel button for Push-to-Talk (timeout {timeout_s:.0f}s)..."
-        )
+    prompt_fn(f"{_BIND_PROMPTS[target_norm]} (timeout {timeout_s:.0f}s)...")
 
     captured = capture_next_input(
         target=target_norm,
@@ -214,7 +197,7 @@ def bind_push_to_talk_key(
     )
 
     target_config = _config.CONFIG_PATH if config_path is None else config_path
-    if captured.kind == "keyboard":
+    if captured.kind is BindTarget.KEYBOARD:
         written_path = update_ptt_config(
             target_config,
             key_binding=captured.key_binding,
@@ -282,8 +265,8 @@ class PushToTalk:
             self.fmt = audio_format or AudioFormat()
             self._audio_stream = Win32WaveInStream(self.fmt)
 
-        self._use_kb = config.source in {"keyboard", "both"}
-        self._use_wheel = config.source in {"wheel", "both"} and bool(config.wheel_device) and (
+        self._use_kb = config.source.uses_keyboard
+        self._use_wheel = config.source.uses_wheel and bool(config.wheel_device) and (
             config.wheel_button is not None
         )
 
@@ -331,7 +314,7 @@ class PushToTalk:
     @property
     def is_always_on(self) -> bool:
         """Return True when running without PTT gating (continuous always-on capture)."""
-        return self.config.source == "none"
+        return self.config.is_always_on
 
     @property
     def pre_roll_buffer(self) -> PreRollRingBuffer:

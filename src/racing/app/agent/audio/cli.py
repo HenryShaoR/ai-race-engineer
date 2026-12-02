@@ -31,7 +31,7 @@ from racing.app.agent.audio.meter import run_meter
 from racing.app.agent.audio.player import AudioOutputStream, AudioPlayer, Win32WaveOutStream, list_output_devices
 from racing.app.agent.audio.ptt import CapturedClip, PushToTalk, bind_push_to_talk_key
 from racing.app.agent.audio.wheel import WheelBackend, Win32WheelBackend
-from racing.common.config import load_app_config
+from racing.common.config import BindTarget, load_app_config
 from racing.common.process import install_graceful_shutdown
 
 PLAYBACK_GRACE_S = 1.0  # waited past the clip's own length for the device to finish
@@ -146,7 +146,7 @@ def _bind(args: argparse.Namespace, keyboard_backend: KeyboardBackend | None,
         payload = asdict(result)
         payload["config_path"] = str(result.config_path) if result.config_path else None
         print(json.dumps(payload, indent=2))
-    elif result.kind == "keyboard":
+    elif result.kind is BindTarget.KEYBOARD:
         print(f"Bound keyboard key '{result.key_binding}' -> {result.config_path}")
     else:
         print(f"Bound wheel '{result.wheel_device_name}' ({result.wheel_device}) "
