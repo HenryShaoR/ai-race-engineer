@@ -96,7 +96,7 @@ describe("live reducer", () => {
     const state = apply(initialState,
       { t: "proc", proc: { name: "agent", state: "running", pid: 7, exit_code: null, started_at: 1, argv: [] } },
       { t: "log", proc: "agent", lines: [{ ts: 1, stream: "stderr", text: "hi" }] },
-      { t: "profile", db_profile: "replay", db_path: "x" });
+      { t: "profile", db_profile: "replay" });
     expect(state.procs.agent?.state).toBe("running");
     expect(state.logs.agent.map((l) => l.text)).toEqual(["hi"]);
     expect(state.dbProfile).toBe("replay");

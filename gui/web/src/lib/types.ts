@@ -275,7 +275,7 @@ export type ServerMessage =
     }
   | { t: "session"; session: SessionRow | null }
   | { t: "session_info"; session: SessionRow | null }
-  | { t: "profile"; db_profile: string; db_path: string }
+  | { t: "profile"; db_profile: string }
   | { t: "state"; sid: number; domains: Partial<Record<DomainName, DomainRow>> }
   | ({ t: "heartbeat" } & Heartbeat)
   | { t: "event"; event: RaceEvent }

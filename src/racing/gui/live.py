@@ -235,7 +235,7 @@ class LiveHub:
     async def poll_once(self) -> None:
         if self.db.profile != self._poller_profile:
             self._poller, self._poller_profile = self._poller_factory(), self.db.profile
-            self.publish({"t": "profile", "db_profile": self.db.profile, "db_path": str(self.db.path)})
+            self.publish({"t": "profile", "db_profile": self.db.profile})
         poller, profile = self._poller, self._poller_profile
         for msg in await self.db.run(poller.poll, profile=profile):
             self.publish(msg)
