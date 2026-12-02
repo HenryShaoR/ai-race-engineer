@@ -26,7 +26,6 @@ class CancellationToken:
         self._cancelled = False
         self._reason: str | None = None
         self._event: asyncio.Event | None = None
-        self._callbacks: list[Callable[[], None]] = []
 
     @property
     def is_cancelled(self) -> bool:
@@ -36,25 +35,14 @@ class CancellationToken:
     def reason(self) -> str | None:
         return self._reason
 
-    def on_cancel(self, callback: Callable[[], None]) -> None:
-        """Register a synchronous callback invoked when cancelled."""
-        if self._cancelled:
-            callback()
-            return
-        self._callbacks.append(callback)
-
     def cancel(self, reason: str = "cancelled") -> None:
-        """Mark cancelled, wake waiters, and notify registered callbacks."""
+        """Mark cancelled and wake waiters."""
         if self._cancelled:
             return
         self._cancelled = True
         self._reason = reason
         if self._event is not None:
             self._event.set()
-        callbacks = list(self._callbacks)
-        self._callbacks.clear()
-        for cb in callbacks:
-            cb()
 
     async def wait(self) -> None:
         """Suspend until cancelled."""

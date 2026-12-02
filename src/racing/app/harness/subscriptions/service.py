@@ -143,7 +143,6 @@ class SubscriptionService:
     ) -> dict[str, SubscriptionRecord]:
         if curr_lap is None:
             return rows
-        updated = False
         for ev_type, row in list(rows.items()):
             if row.muted_until_lap is not None and curr_lap >= row.muted_until_lap:
                 self._sub_repo.upsert(
@@ -160,8 +159,7 @@ class SubscriptionService:
                     params=row.params,
                     muted_until_lap=None,
                 )
-                updated = True
-        return rows if not updated else rows
+        return rows
 
     def _detect_active_state(
         self,

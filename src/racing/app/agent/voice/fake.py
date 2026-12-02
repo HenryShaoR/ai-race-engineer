@@ -115,10 +115,6 @@ class FakeVoiceBackend(VoiceBackend):
             if self._on_turn_complete is not None:
                 self._on_turn_complete(turn)
 
-    def enqueue_turn(self, turn: ScriptedTurn) -> None:
-        """Queue an additional scripted driver turn response."""
-        self._script.append(turn)
-
     async def start(self, tools: list[dict[str, Any]], system_prompt: str) -> None:
         self.tools = list(tools)
         self.system_prompt = system_prompt

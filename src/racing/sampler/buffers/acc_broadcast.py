@@ -369,8 +369,3 @@ class AccBroadcastBuffer(TelemetryBuffer):
                 self._waiting_logged = True
                 logger.info("Waiting for ACC broadcasting to answer (is the game running?)")
             self.pump()
-
-    def _pop_events_locked(self) -> list[RawEvent]:
-        drained = list(self._events)
-        self._events.clear()
-        return drained

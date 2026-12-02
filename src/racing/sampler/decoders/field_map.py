@@ -83,15 +83,6 @@ def _ensure_domain(frame: CanonicalFrame, domain: str, game_id: str) -> Any:
     return created
 
 
-def _get_field_path(frame: CanonicalFrame, path: str) -> Any:
-    obj: Any = frame
-    for part in path.split("."):
-        if obj is None:
-            return None
-        obj = getattr(obj, part)
-    return obj
-
-
 def _set_field_path(frame: CanonicalFrame, path: str, value: Any, game_id: str) -> None:
     parts = path.split(".")
     target = _ensure_domain(frame, parts[0], game_id)
