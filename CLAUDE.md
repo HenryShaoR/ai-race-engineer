@@ -12,8 +12,8 @@ Read `docs/architecture.md` before changing structure. It has the component map 
 ## Commands
 
 ```bash
-pip install -e ".[dev]"                          # once per environment (aiohttp, pytest, ruff)
-python -m pytest -q -p no:cacheprovider          # full suite, ~20 s
+pip install -e ".[dev]"                          # once per environment (aiohttp, pytest, ruff, mypy)
+python -m pytest -q -p no:cacheprovider          # full suite, ~40 s
 ruff check .                                     # imports, unused names, bugbear, pyupgrade, function size and complexity
 mypy                                             # types of common/ and app/harness/ (see [tool.mypy])
 UPDATE_GOLDEN=1 python -m pytest tests/golden    # regenerate golden snapshots (behaviour changes only)
