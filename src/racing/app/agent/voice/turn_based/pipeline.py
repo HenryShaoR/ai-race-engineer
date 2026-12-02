@@ -22,6 +22,7 @@ from racing.app.agent.voice.events import is_silence_only_text, to_llm_json
 from racing.app.agent.voice.tool_executor import ToolExecutor
 from racing.app.agent.voice.turn_based.sentence_chunker import SentenceChunker
 from racing.app.harness import Harness
+from racing.common.units import elapsed_ms
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based.pipeline")
 
@@ -122,7 +123,7 @@ class _TurnRun:
         return self.cancel_event is not None and self.cancel_event.is_set()
 
     def _since_start_ms(self) -> float:
-        return max(0.0, (self.p.clock() - self.t0) * 1000.0)
+        return elapsed_ms(self.t0, self.p.clock())
 
     def _play(self, frame: AudioFrame) -> None:
         if self.first_audio_ms is None:
@@ -139,7 +140,7 @@ class _TurnRun:
         assert stt is not None
         t_stt = self.p.clock()
         transcript = await stt.transcribe(self.turn.audio_in, sample_rate_hz=self.p.input_sample_rate_hz)
-        self.turn.latency_ms["stt_ms"] = round(max(0.0, (self.p.clock() - t_stt) * 1000.0), 2)
+        self.turn.latency_ms["stt_ms"] = round(elapsed_ms(t_stt, self.p.clock()), 2)
         self.turn.text_in = transcript.strip() or None
         if self.cancelled():
             self.turn.cancelled = True
@@ -352,7 +353,7 @@ class _TurnRun:
             transcript = await asyncio.wait_for(task, timeout=timeout_s)
             if self.history_t0 is not None:
                 self.turn.latency_ms["history_stt_ms"] = round(
-                    max(0.0, (self.p.clock() - self.history_t0) * 1000.0), 2
+                    elapsed_ms(self.history_t0, self.p.clock()), 2
                 )
             if self.turn.text_in is None and transcript.strip():
                 self.turn.text_in = transcript.strip()

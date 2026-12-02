@@ -20,6 +20,7 @@ from racing.app.agent.voice.events import (
 from racing.app.agent.voice.turn_based.pipeline import VoicePipeline
 from racing.app.harness import EventRecord, Harness, ToolSchema
 from racing.common.config import TurnBasedConfig
+from racing.common.units import elapsed_ms
 
 logger = logging.getLogger("racing.app.agent.voice.turn_based")
 
@@ -218,7 +219,7 @@ class TurnBasedBackend(VoiceBackend):
                 if frame.pcm_bytes:
                     played.extend(frame.pcm_bytes)
                     self._audio_io.play(frame)
-            total_ms = round((self._clock() - start) * 1000.0, 2)
+            total_ms = round(elapsed_ms(start, self._clock()), 2)
             return Turn(source=TurnSource.SAY, text_in=text, text_out=text, audio_out=bytes(played) or None,
                         latency_ms={"total_ms": total_ms})
 

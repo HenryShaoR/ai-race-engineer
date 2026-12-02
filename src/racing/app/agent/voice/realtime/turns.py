@@ -14,6 +14,7 @@ from racing.app.agent.voice.base import Turn, TurnSource
 from racing.app.agent.voice.events import is_silent_optional_turn
 from racing.app.agent.voice.tool_executor import ToolExecutor
 from racing.app.harness import Harness, ToolResult
+from racing.common.units import elapsed_ms
 
 logger = logging.getLogger("racing.app.agent.voice.realtime")
 
@@ -39,7 +40,7 @@ class TurnAccumulator:
     def to_turn(self, now_s: float) -> Turn:
         latency: dict[str, float] = {
             "tool_ms": round(self.tool_ms, 2),
-            "total_ms": round(max(0.0, (now_s - self.started_at) * 1000.0), 2),
+            "total_ms": round(elapsed_ms(self.started_at, now_s), 2),
         }
         if self.first_audio_ms is not None:
             latency["first_audio_ms"] = round(self.first_audio_ms, 2)
@@ -129,7 +130,7 @@ class RealtimeTurns:
             return
         acc = self.ensure()
         if acc.first_audio_ms is None:
-            acc.first_audio_ms = max(0.0, (self._clock() - acc.started_at) * 1000.0)
+            acc.first_audio_ms = elapsed_ms(acc.started_at, self._clock())
             logger.debug("First output audio chunk (%d bytes, first_audio_ms=%.1fms)", len(pcm_bytes),
                          acc.first_audio_ms)
         else:

@@ -15,6 +15,7 @@ from racing.app.agent.audio.player import AudioFrame
 from racing.app.harness import EventRecord
 from racing.common.canonical import SafetyCarStatus
 from racing.common.events.catalog import EventType, Response, types_with
+from racing.common.units import ms_to_s
 
 logger = logging.getLogger("racing.app.agent.callouts")
 
@@ -139,7 +140,7 @@ def synthesize_callout_fallback(
     """Generate a deterministic PCM callout tone keyed by event_type when no WAV exists."""
     digest = hashlib.sha256(event_type.encode("utf-8")).digest()
     base_freq = 440.0 + (digest[0] % 8) * 55.0
-    n_samples = max(1, int(round((duration_ms / 1000.0) * sample_rate_hz)))
+    n_samples = max(1, int(round(ms_to_s(duration_ms) * sample_rate_hz)))
     t = np.arange(n_samples, dtype=np.float32) / float(sample_rate_hz)
     envelope = np.linspace(1.0, 0.25, num=n_samples, dtype=np.float32)
     pcm = (np.sin(2.0 * np.pi * base_freq * t) * 7000.0 * envelope).astype("<i2").tobytes()

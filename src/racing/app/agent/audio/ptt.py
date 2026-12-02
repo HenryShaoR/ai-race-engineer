@@ -32,6 +32,7 @@ from racing.app.agent.audio.wheel import (
 )
 from racing.common import config as _config
 from racing.common.config import BindTarget, PushToTalkConfig, update_ptt_config
+from racing.common.units import elapsed_ms
 
 _BIND_PROMPTS = {
     BindTarget.KEYBOARD: "Press the keyboard key to bind for Push-to-Talk",
@@ -474,7 +475,7 @@ class PushToTalk:
 
     def _step_recording(self, now: float, chunk: bytes, pressed: bool) -> CapturedClip | None:
         self._append_and_emit(chunk)
-        held_ms = max(0.0, (now - self._press_ts) * 1000.0)
+        held_ms = elapsed_ms(self._press_ts, now)
         if held_ms + 1e-6 >= self.config.max_clip_ms:
             return self._finalize_at_max_clip(pressed)
         if pressed:
@@ -502,7 +503,7 @@ class PushToTalk:
             return None
         if chunk:
             self._tail_pad_bytes_len += len(chunk)
-        tail_elapsed_ms = max(0.0, (now - self._release_ts) * 1000.0)
+        tail_elapsed_ms = elapsed_ms(self._release_ts, now)
         if tail_elapsed_ms + 1e-6 >= self.config.tail_pad_ms:
             self._state = _PttState.IDLE
             return self._finalize_clip(tail_pad_actual_ms=tail_elapsed_ms)

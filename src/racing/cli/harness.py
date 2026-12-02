@@ -29,6 +29,7 @@ from racing.common.config import VoiceStrategy, load_app_config
 from racing.common.db import apply_migrations, connect_db
 from racing.common.logging import configure_logging
 from racing.common.process import install_graceful_shutdown
+from racing.common.units import ms_to_s
 from racing.sampler.buffers.replay import RecordingReader, ReplayBuffer
 from racing.sampler.registry import default_registry
 from racing.sampler.sampler import Sampler
@@ -310,7 +311,7 @@ def _run_live(cfg: Any, args: argparse.Namespace, conn: Any) -> int:
 
 def _follow_events(args: argparse.Namespace, harness: LocalHarness) -> int:
     """Poll until Ctrl+C or ``--duration``; with ``--json`` and a duration, print them all at the end."""
-    poll_s = max(0.01, args.poll_ms / 1000.0)
+    poll_s = max(0.01, ms_to_s(args.poll_ms))
     timed = args.duration > 0.0
     start = time.monotonic()
     collected: list[EventRecord] = []

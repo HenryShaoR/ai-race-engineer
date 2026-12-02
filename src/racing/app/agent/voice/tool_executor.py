@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from racing.app.harness import Harness, ToolResult
+from racing.common.units import elapsed_ms
 
 logger = logging.getLogger("racing.app.agent.voice.tools")
 
@@ -32,9 +33,9 @@ class ToolExecutor:
     def call(self, name: str, args: Mapping[str, Any]) -> ToolCall:
         start = self._clock()
         result = self._harness.call(name, args)
-        elapsed_ms = max(0.0, (self._clock() - start) * 1000.0)
+        took_ms = elapsed_ms(start, self._clock())
         logger.info(
             "Tool call %s(%s) -> available=%s (%.1fms)%s",
-            name, dict(args), result.available, elapsed_ms, "" if result.available else f" reason={result.reason}",
+            name, dict(args), result.available, took_ms, "" if result.available else f" reason={result.reason}",
         )
-        return ToolCall(name=name, arguments=dict(args), result=result, elapsed_ms=elapsed_ms)
+        return ToolCall(name=name, arguments=dict(args), result=result, elapsed_ms=took_ms)

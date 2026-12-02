@@ -33,6 +33,7 @@ from racing.app.agent.audio.ptt import CapturedClip, PushToTalk, bind_push_to_ta
 from racing.app.agent.audio.wheel import WheelBackend, Win32WheelBackend
 from racing.common.config import BindTarget, load_app_config
 from racing.common.process import install_graceful_shutdown
+from racing.common.units import ms_to_s
 
 PLAYBACK_GRACE_S = 1.0  # waited past the clip's own length for the device to finish
 
@@ -227,7 +228,7 @@ def _play_callout(args: argparse.Namespace, output_stream: AudioOutputStream | N
         player = AudioPlayer(stream)
         player.start()
         player.play(clip)
-        deadline = time.monotonic() + clip.duration_ms / 1000.0 + PLAYBACK_GRACE_S
+        deadline = time.monotonic() + ms_to_s(clip.duration_ms) + PLAYBACK_GRACE_S
         while stream.is_playing and time.monotonic() < deadline:
             time.sleep(0.05)
     except (OSError, RuntimeError, ValueError) as exc:
