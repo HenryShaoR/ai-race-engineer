@@ -140,7 +140,7 @@ class RealtimeConfigTests(unittest.TestCase):
     def test_realtime_config_validation_and_factory_ptt_vs_always_on(self) -> None:
         default_cfg = load_config()
         self.assertEqual(default_cfg.voice.realtime.provider, "gemini")
-        self.assertEqual(default_cfg.voice.realtime.model, "gemini-3.8-live")
+        self.assertEqual(default_cfg.voice.realtime.model, "gemini-4-live")
         self.assertEqual(default_cfg.voice.realtime.voice, "Orus")
 
         with tempfile.TemporaryDirectory() as tmp:

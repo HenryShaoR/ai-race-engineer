@@ -64,7 +64,7 @@ voice:
     source: both              # keyboard | wheel | both | none (always listening; realtime only)
     key_binding: F9
   realtime:
-    model: gemini-3.8-live    # the provider follows from the model
+    model: gemini-4-live    # the provider follows from the model
     voice: Orus
 ```
 

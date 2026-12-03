@@ -99,7 +99,7 @@ voice:
 
   realtime:
     # Active realtime model (derives provider automatically; see README.md for supported models)
-    model: gemini-3.8-live
+    model: gemini-4-live
     # Voice name for the active realtime model (e.g. Gemini: Orus, Kore, Sadaltager; OpenAI: alloy, ash)
     voice: Orus
     # Reconnect and resync session before provider duration limits (seconds, > 0)

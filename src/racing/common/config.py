@@ -33,7 +33,7 @@ class Provider(StrEnum):
     PIPER = "piper"  # text-to-speech on this PC
 
 
-DEFAULT_REALTIME_MODEL = "gemini-3.8-live"
+DEFAULT_REALTIME_MODEL = "gemini-4-live"
 DEFAULT_GEMINI_VOICE = "Orus"
 DEFAULT_OPENAI_VOICE = "cedar"
 VALID_REALTIME_MODELS_BY_PROVIDER: dict[Provider, frozenset[str]] = {
