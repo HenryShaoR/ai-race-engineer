@@ -104,7 +104,7 @@ Two ways to run the engineer's voice (`voice.strategy`):
 
 | Provider | Models |
 |---|---|
-| `gemini` | `gemini-3.8-live`, `gemini-3.1-flash-live-preview` |
+| `gemini` | `gemini-4-live`, `gemini-3.8-live`, `gemini-3.1-flash-live-preview` |
 | `openai` | `gpt-realtime-2.1`, `gpt-realtime-2.1-mini`, `gpt-realtime-2`, `gpt-realtime-1.5` |
 
 ### Speech-to-text (`voice.turn_based.stt` / `history_stt`)
@@ -121,7 +121,7 @@ Two ways to run the engineer's voice (`voice.strategy`):
 
 | Provider | Audio | `accepts_audio` / `emits_audio` | Models |
 |---|---|---|---|
-| `gemini` | Audio in, text out | `true` / `false` | `gemini-4-carbon`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.1-pro`, `gemini-3-flash-preview` |
+| `gemini` | Audio in, text out | `true` / `false` | `gemini-4-carbon`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.1-pro`, `gemini-3-flash-preview` |
 | `openai` | Text only | `false` / `false` | `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`, `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6-sol`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5`, `gpt-5.5-pro`, `gpt-5.4`, `gpt-5.4-pro`, `gpt-5.4-mini`, `gpt-5.2`, `gpt-5.2-pro` |
 | `openai` | Audio in, audio out | `true` / `true` | `gpt-audio-1.5` |
 

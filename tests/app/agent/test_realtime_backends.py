@@ -146,6 +146,7 @@ class RealtimeConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             for gem_model in (
+                "gemini-4-live",
                 "gemini-3.8-live",
                 "gemini-3.1-flash-live-preview",
             ):
