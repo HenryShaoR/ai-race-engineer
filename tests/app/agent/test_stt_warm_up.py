@@ -11,7 +11,7 @@ import pytest
 
 from racing.app.agent.engineer import collect_outcome
 from racing.app.agent.voice.turn_based.backend import TurnBasedBackend
-from racing.app.agent.voice.turn_based.providers.stt import LocalWhisperSTT
+from racing.app.agent.voice.turn_based.providers.stt import FasterWhisperSTT
 
 
 class _MissingModel:
@@ -21,7 +21,7 @@ class _MissingModel:
 
 def test_a_model_that_cannot_load_says_what_to_do() -> None:
     with mock.patch.dict("sys.modules", {"faster_whisper": types.SimpleNamespace(WhisperModel=_MissingModel)}):
-        stt = LocalWhisperSTT(model="large-v3-turbo", device="cpu")
+        stt = FasterWhisperSTT(model="large-v3-turbo", device="cpu")
         with pytest.raises(RuntimeError, match="connect to the internet once") as err:
             asyncio.run(stt.warm_up())
     assert "large-v3-turbo" in str(err.value) and "model.bin" in str(err.value)

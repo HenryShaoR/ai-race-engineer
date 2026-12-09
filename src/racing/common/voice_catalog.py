@@ -18,8 +18,9 @@ from racing.common.config import (
     Provider,
 )
 
-PROVIDER_NAMES = {Provider.GEMINI: "Google Gemini", Provider.OPENAI: "OpenAI", Provider.LOCAL_WHISPER: "Local Whisper (offline)",
-                  Provider.PIPER: "Piper (offline)"}
+PROVIDER_NAMES = {Provider.GEMINI: "Google Gemini", Provider.OPENAI: "OpenAI", Provider.OLLAMA: "Ollama (local)",
+                  Provider.OPENROUTER: "OpenRouter", Provider.FASTER_WHISPER: "Faster Whisper (local)",
+                  Provider.PIPER: "Piper (local)"}
 
 VOICES: dict[Provider, list[str]] = {
     Provider.GEMINI: ["Orus", "Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Zephyr", "Sadaltager"],
@@ -29,7 +30,7 @@ VOICES: dict[Provider, list[str]] = {
 STT_MODELS: dict[Provider, list[str]] = {
     Provider.GEMINI: ["gemini-3.5-transcribe", "gemini-3.5-transcribe-live"],
     Provider.OPENAI: ["gpt-transcribe", "gpt-live-transcribe"],
-    Provider.LOCAL_WHISPER: ["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"],
+    Provider.FASTER_WHISPER: ["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"],
 }
 
 # Model -> what it can do with audio: accepts = can hear the driver directly (no STT needed),
@@ -44,6 +45,8 @@ LLM_MODELS: dict[Provider, list[dict[str, Any]]] = {
     Provider.GEMINI: [{"model": m, "accepts_audio": True, "emits_audio": False} for m in _GEMINI_LLMS],
     Provider.OPENAI: [{"model": m, "accepts_audio": False, "emits_audio": False} for m in _OPENAI_TEXT_LLMS]
     + [{"model": "gpt-audio-1.5", "accepts_audio": True, "emits_audio": True}],
+    Provider.OLLAMA: [],  # user enters any local model installed in Ollama
+    Provider.OPENROUTER: [],  # user enters any OpenRouter model slug
 }
 
 # Where each provider lists its voices (the lists change too often to copy here).

@@ -28,6 +28,8 @@ class Vendor:
 
 GEMINI = Vendor("gemini", "Gemini", "x-goog-api-key")
 OPENAI = Vendor("openai", "OpenAI", "Authorization", "Bearer ")
+OLLAMA = Vendor("ollama", "Ollama", "Authorization", "Bearer ")
+OPENROUTER = Vendor("openrouter", "OpenRouter", "Authorization", "Bearer ")
 
 
 class Pcm16Aligner:

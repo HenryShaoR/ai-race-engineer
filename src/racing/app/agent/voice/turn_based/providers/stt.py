@@ -1,4 +1,4 @@
-"""Concrete STT providers (Gemini, OpenAI, and optional local_whisper)."""
+"""Concrete STT providers (Gemini, OpenAI, and optional faster_whisper)."""
 
 from __future__ import annotations
 
@@ -220,7 +220,7 @@ def _is_cuda_runtime_error(exc: BaseException) -> bool:
     return any(token in msg for token in _CUDA_RUNTIME_ERROR_TOKENS)
 
 
-class LocalWhisperSTT(STT):
+class FasterWhisperSTT(STT):
     """Optional local faster-whisper STT adapter loaded lazily on first use."""
 
     def __init__(
@@ -247,7 +247,7 @@ class LocalWhisperSTT(STT):
             from faster_whisper import WhisperModel
         except ImportError as exc:
             raise RuntimeError(
-                "faster-whisper is required for voice.turn_based.stt.provider='local_whisper'; "
+                "faster-whisper is required for voice.turn_based.stt.provider='faster_whisper'; "
                 "install it with `pip install faster-whisper` or use provider 'gemini'/'openai'."
             ) from exc
         try:
@@ -260,7 +260,7 @@ class LocalWhisperSTT(STT):
             if isinstance(exc, RuntimeError) and _is_cuda_runtime_error(exc):
                 raise  # the caller falls back to the CPU
             raise RuntimeError(
-                f"Could not load the local Whisper model '{self.model_name}': {exc}. A model is downloaded the "
+                f"Could not load the Faster Whisper model '{self.model_name}': {exc}. A model is downloaded the "
                 "first time it is used; if that download did not finish, connect to the internet once so it can, "
                 "or choose a model that is already downloaded."
             ) from exc

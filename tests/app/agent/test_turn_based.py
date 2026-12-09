@@ -25,13 +25,15 @@ from racing.app.agent.voice import (
     FakeLLMClient,
     FakeSTT,
     FakeTTS,
+    FasterWhisperSTT,
     GeminiLLMClient,
     GeminiSTT,
     GeminiTTS,
     LLMClient,
-    LocalWhisperSTT,
+    OllamaLLMClient,
     OpenAILLMClient,
     OpenAISTT,
+    OpenRouterLLMClient,
     PiperTTS,
     SentenceChunker,
     StreamChunk,
@@ -863,7 +865,7 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_optional_local_adapters_raise_clear_errors_when_missing(self) -> None:
         with mock.patch.dict("sys.modules", {"faster_whisper": None}):
-            stt = LocalWhisperSTT()
+            stt = FasterWhisperSTT()
             with self.assertRaises(RuntimeError) as ctx:
                 await stt.transcribe(synthesize_tone_pcm(40))
             self.assertIn("faster-whisper", str(ctx.exception))
@@ -910,7 +912,7 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
             return 1
 
         with mock.patch.dict("sys.modules", {"faster_whisper": fake_mod}):
-            stt = LocalWhisperSTT(model="medium", cuda_device_count=one_gpu)
+            stt = FasterWhisperSTT(model="medium", cuda_device_count=one_gpu)
             self.assertEqual(await stt.transcribe(pcm), "box this lap")
             self.assertEqual(
                 constructed,
@@ -920,14 +922,14 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(constructed), 2)
 
             constructed.clear()
-            stt_lang = LocalWhisperSTT(model="large-v3", language="en", cuda_device_count=one_gpu)
+            stt_lang = FasterWhisperSTT(model="large-v3", language="en", cuda_device_count=one_gpu)
             self.assertEqual(await stt_lang.transcribe(pcm), "box this lap")
             self.assertEqual(
                 constructed,
                 [("large-v3", "cuda", "float16"), ("large-v3", "cpu", "int8")],
             )
 
-            stt_cuda = LocalWhisperSTT(model="base", device="cuda", cuda_device_count=one_gpu)
+            stt_cuda = FasterWhisperSTT(model="base", device="cuda", cuda_device_count=one_gpu)
             with self.assertRaises(RuntimeError) as ctx:
                 await stt_cuda.transcribe(pcm)
             self.assertIn("cublas64_12.dll", str(ctx.exception))
@@ -956,12 +958,12 @@ class ConcreteHttpProvidersTests(unittest.IsolatedAsyncioTestCase):
         with mock.patch.dict("sys.modules", {"faster_whisper": fake_mod}):
             for model, gpus, device, compute in cases:
                 constructed.clear()
-                stt = LocalWhisperSTT(model=model, cuda_device_count=lambda gpus=gpus: gpus)
+                stt = FasterWhisperSTT(model=model, cuda_device_count=lambda gpus=gpus: gpus)
                 await stt.transcribe(synthesize_tone_pcm(40))
                 self.assertEqual(constructed, [(model, device, compute)], model)
 
             constructed.clear()
-            await LocalWhisperSTT(model="base", device="cuda").transcribe(synthesize_tone_pcm(40))
+            await FasterWhisperSTT(model="base", device="cuda").transcribe(synthesize_tone_pcm(40))
             self.assertEqual(constructed, [("base", "cuda", "default")])  # explicit device is kept
 
     async def test_piper_tts_resolves_stem_onnx_and_json_paths(self) -> None:
@@ -1260,7 +1262,7 @@ class Level2AudioInTests(unittest.IsolatedAsyncioTestCase):
                 "    gemini: { api_key: gm-key }\n"
                 "    openai: { api_key: sk-key }\n"
                 "  turn_based:\n"
-                "    stt: { provider: local_whisper, model: base }\n"
+                "    stt: { provider: faster_whisper, model: base }\n"
                 "    history_stt: { provider: gemini, model: gemini-3.5-transcribe }\n"
                 "    llm: { provider: gemini, model: gemini-3.8-flash-lite, accepts_audio: true, emits_audio: false }\n"
                 "    tts: { provider: gemini, model: gemini-3.8-flash-lite-tts, voice: Sadaltager }\n",
@@ -1626,6 +1628,121 @@ class Level3AudioOutTests(unittest.IsolatedAsyncioTestCase):
             )
             cfg_tb = load_config(p_oai_tb)
             self.assertEqual(cfg_tb.voice.turn_based.llm.model, "gpt-6-luna")
+
+    async def test_openrouter_and_ollama_llm_clients(self) -> None:
+        sse_stream = [
+            b'data: {"choices":[{"delta":{"content":"Box this lap. "}}]}\n\n',
+            b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_or_1","function":{"name":"get_fuel_status","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+            b"data: [DONE]\n\n",
+        ]
+        or_sess = _FakeHttpSession([_FakeHttpResponse(chunks=sse_stream)])
+        or_llm = OpenRouterLLMClient(
+            api_key="or-secret",
+            model="anthropic/claude-sonnet-4",
+            session_factory=lambda: or_sess,
+        )
+        or_chunks = [c async for c in or_llm.stream([{"role": "user", "content": "status?"}], [])]
+        self.assertEqual(
+            or_chunks,
+            [
+                TextDelta("Box this lap. "),
+                ToolCall(id="call_or_1", name="get_fuel_status", arguments={}),
+            ],
+        )
+        self.assertEqual(or_sess.calls[0]["url"], "https://openrouter.ai/api/v1/chat/completions")
+        self.assertEqual(or_sess.calls[0]["headers"]["Authorization"], "Bearer or-secret")
+        self.assertEqual(or_sess.calls[0]["json"]["model"], "anthropic/claude-sonnet-4")
+        await or_llm.aclose()
+
+        or_missing_key = OpenRouterLLMClient(api_key=None, model="anthropic/claude-sonnet-4")
+        with self.assertRaisesRegex(RuntimeError, r"voice\.providers\.openrouter\.api_key"):
+            async for _ in or_missing_key.stream([{"role": "user", "content": "hi"}], []):
+                pass
+
+        ollama_sess = _FakeHttpSession(
+            [_FakeHttpResponse(chunks=[b'data: {"choices":[{"delta":{"content":"Two laps left."}}]}\n\n', b"data: [DONE]\n\n"])]
+        )
+        ollama_llm = OllamaLLMClient(model="qwen3:8b", session_factory=lambda: ollama_sess)
+        ollama_chunks = [c async for c in ollama_llm.stream([{"role": "user", "content": "fuel?"}], [])]
+        self.assertEqual(ollama_chunks, [TextDelta("Two laps left.")])
+        self.assertEqual(ollama_sess.calls[0]["url"], "http://localhost:11434/v1/chat/completions")
+        self.assertNotIn("Authorization", ollama_sess.calls[0]["headers"])
+        self.assertEqual(ollama_sess.calls[0]["json"]["model"], "qwen3:8b")
+        self.assertEqual(ollama_sess.calls[0]["json"]["reasoning_effort"], "none")
+        await ollama_llm.aclose()
+
+    def test_ollama_and_openrouter_config_factory_and_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            db_path = tmp_path / "empty.db"
+
+            ollama_cfg_path = tmp_path / "ollama.yaml"
+            ollama_cfg_path.write_text(
+                "voice:\n"
+                "  strategy: turn_based\n"
+                "  providers:\n"
+                "    gemini: { api_key: gm-key }\n"
+                "  turn_based:\n"
+                "    stt: { provider: gemini }\n"
+                "    llm: { provider: ollama, model: qwen3:8b }\n"
+                "    tts: { provider: gemini }\n",
+                encoding="utf-8",
+            )
+            ollama_cfg = load_config(ollama_cfg_path)
+
+            or_cfg_path = tmp_path / "openrouter.yaml"
+            or_cfg_path.write_text(
+                "voice:\n"
+                "  strategy: turn_based\n"
+                "  providers:\n"
+                "    gemini: { api_key: gm-key }\n"
+                "    openrouter: { api_key: or-key }\n"
+                "  turn_based:\n"
+                "    stt: { provider: gemini }\n"
+                "    llm: { provider: openrouter, model: openai/gpt-4o-mini }\n"
+                "    tts: { provider: gemini }\n",
+                encoding="utf-8",
+            )
+            or_cfg = load_config(or_cfg_path)
+
+            audio_io = AudioIO(
+                ollama_cfg.voice.audio,
+                input_stream=FakeAudioInputStream(),
+                output_stream=MemoryAudioOutputStream(),
+            )
+            with LocalHarness.from_db(db_path) as harness:
+                ollama_backend = build_voice_backend(ollama_cfg, harness=harness, audio_io=audio_io)
+                assert isinstance(ollama_backend, TurnBasedBackend)
+                self.assertIsInstance(ollama_backend.pipeline.llm, OllamaLLMClient)
+                self.assertEqual(ollama_backend.pipeline.llm.model, "qwen3:8b")
+
+                or_backend = build_voice_backend(or_cfg, harness=harness, audio_io=audio_io)
+                assert isinstance(or_backend, TurnBasedBackend)
+                self.assertIsInstance(or_backend.pipeline.llm, OpenRouterLLMClient)
+                self.assertEqual(or_backend.pipeline.llm.model, "openai/gpt-4o-mini")
+
+            missing_model_path = tmp_path / "missing_model.yaml"
+            missing_model_path.write_text(
+                "voice:\n"
+                "  strategy: turn_based\n"
+                "  turn_based:\n"
+                "    llm: { provider: ollama }\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, r"voice\.turn_based\.llm\.model is required"):
+                load_config(missing_model_path)
+
+            for audio_flag in ("accepts_audio", "emits_audio"):
+                bad_audio_path = tmp_path / f"bad_{audio_flag}.yaml"
+                bad_audio_path.write_text(
+                    "voice:\n"
+                    "  strategy: turn_based\n"
+                    "  turn_based:\n"
+                    f"    llm: {{ provider: openrouter, model: openai/gpt-4o-mini, {audio_flag}: true }}\n",
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ValueError, r"text only"):
+                    load_config(bad_audio_path)
 
 
 if __name__ == "__main__":

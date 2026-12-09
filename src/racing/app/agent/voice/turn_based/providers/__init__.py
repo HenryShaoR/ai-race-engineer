@@ -8,11 +8,13 @@ from racing.app.agent.voice.turn_based.providers.http import (
 )
 from racing.app.agent.voice.turn_based.providers.llm import (
     GeminiLLMClient,
+    OllamaLLMClient,
     OpenAILLMClient,
+    OpenRouterLLMClient,
 )
 from racing.app.agent.voice.turn_based.providers.stt import (
+    FasterWhisperSTT,
     GeminiSTT,
-    LocalWhisperSTT,
     OpenAISTT,
 )
 from racing.app.agent.voice.turn_based.providers.tts import (
@@ -21,12 +23,14 @@ from racing.app.agent.voice.turn_based.providers.tts import (
 )
 
 __all__ = [
+    "FasterWhisperSTT",
     "GeminiLLMClient",
     "GeminiSTT",
     "GeminiTTS",
-    "LocalWhisperSTT",
+    "OllamaLLMClient",
     "OpenAILLMClient",
     "OpenAISTT",
+    "OpenRouterLLMClient",
     "PiperTTS",
     "SessionFactory",
     "build_turn_based_backend",

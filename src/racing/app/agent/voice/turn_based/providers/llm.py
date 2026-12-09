@@ -1,4 +1,4 @@
-"""Concrete Level 1, 2 & 3 streaming LLMClient providers (Gemini and OpenAI via aiohttp)."""
+"""Concrete Level 1, 2 & 3 streaming LLMClient providers (Gemini, OpenAI, Ollama, and OpenRouter via aiohttp)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,9 @@ from racing.app.agent.audio.player import AudioFrame
 from racing.app.agent.voice.base import LLMClient, StreamChunk, TextDelta, ToolCall
 from racing.app.agent.voice.turn_based.providers.http import (
     GEMINI,
+    OLLAMA,
     OPENAI,
+    OPENROUTER,
     BaseAiohttpClient,
     Pcm16Aligner,
     ProviderHttpError,
@@ -29,6 +31,8 @@ logger = logging.getLogger("racing.app.agent.voice.turn_based.llm")
 
 DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434/v1"
+DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 _GPT_VERSION_RE = re.compile(r"^gpt-(\d+)(?:\.(\d+))?")
 
 
@@ -441,3 +445,74 @@ class OpenAILLMClient(_SseLLMClient):
         if calls and not calls.emitted:
             for tc in calls.flush():
                 yield tc
+
+
+# --------------------------------------------------------------------------- OpenAI-compatible (Ollama, OpenRouter)
+
+
+class OpenRouterLLMClient(OpenAILLMClient):
+    """Streaming OpenRouter Chat Completions LLMClient (Level 1 text + tools)."""
+
+    vendor = OPENROUTER
+
+    def __init__(
+        self,
+        *,
+        api_key: str | None,
+        model: str,
+        temperature: float | None = None,
+        max_output_tokens: int | None = None,
+        base_url: str | None = None,
+        endpoint: str | None = None,
+        session_factory: SessionFactory | None = None,
+        timeout_s: float = 30.0,
+    ) -> None:
+        super().__init__(
+            api_key=api_key,
+            model=model,
+            temperature=temperature,
+            max_output_tokens=max_output_tokens,
+            base_url=base_url or DEFAULT_OPENROUTER_BASE_URL,
+            endpoint=endpoint,
+            session_factory=session_factory,
+            timeout_s=timeout_s,
+        )
+
+
+class OllamaLLMClient(OpenAILLMClient):
+    """Streaming local Ollama LLMClient via its OpenAI-compatible /v1 API (Level 1 text + tools)."""
+
+    vendor = OLLAMA
+
+    def __init__(
+        self,
+        *,
+        model: str,
+        api_key: str | None = None,
+        temperature: float | None = None,
+        max_output_tokens: int | None = None,
+        base_url: str | None = None,
+        endpoint: str | None = None,
+        session_factory: SessionFactory | None = None,
+        timeout_s: float = 30.0,
+    ) -> None:
+        super().__init__(
+            api_key=api_key,
+            model=model,
+            temperature=temperature,
+            max_output_tokens=max_output_tokens,
+            base_url=base_url or DEFAULT_OLLAMA_BASE_URL,
+            endpoint=endpoint,
+            session_factory=session_factory,
+            timeout_s=timeout_s,
+        )
+
+    def _require_credentials(self) -> None:
+        return  # local server; no key needed
+
+    def _build_payload(
+        self, messages: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]]
+    ) -> dict[str, Any]:
+        payload = super()._build_payload(messages, tools)
+        payload["reasoning_effort"] = "none"
+        return payload

@@ -65,6 +65,7 @@ def test_choices_are_the_sets_validation_uses() -> None:
 def test_secrets_are_marked_and_have_no_default() -> None:
     assert set(secret_paths(SCHEMA)) == {
         "voice.providers.gemini.api_key", "voice.providers.openai.api_key",
+        "voice.providers.ollama.api_key", "voice.providers.openrouter.api_key",
         "sampler.games.acc.broadcast.password", "sampler.games.acc.broadcast.command_password",
     }
     for path in secret_paths(SCHEMA):

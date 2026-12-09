@@ -18,7 +18,7 @@ The **GUI** (`racing-gui`) starts and stops both and shows what they see. You ca
 - A Windows PC running the game. AiRaceEngineer must run on the same PC (shared memory, push-to-talk and audio are Windows features).
 - Python 3.11 or newer.
 - Node.js 20 or newer, once, to build the web page.
-- An API key for **Gemini** or **OpenAI**, which the engineer's language model uses. Speech-to-text and text-to-speech can [run locally](#voice-models) instead.
+- An API key for **Gemini**, **OpenAI** or **OpenRouter**, which the engineer's language model uses, or a local [Ollama](https://ollama.com) server for the turn-based language model. Speech-to-text and text-to-speech can [run locally](#voice-models) instead.
 
 ## Install
 
@@ -113,9 +113,9 @@ Two ways to run the engineer's voice (`voice.strategy`):
 |---|---|
 | `gemini` | `gemini-3.5-transcribe`, `gemini-3.5-transcribe-live` |
 | `openai` | `gpt-transcribe`, `gpt-live-transcribe` |
-| `local_whisper` | `tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo` |
+| `faster_whisper` | `tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo` |
 
-`local_whisper` needs `pip install -e ".[local-stt]"`. `tiny`, `base` and `small` run on the CPU; `medium` and larger use an NVIDIA GPU when one is available. Install `.[local-stt-cuda]` for the CUDA 12 cuBLAS and cuDNN 9 libraries; without them they fall back to the CPU.
+`faster_whisper` needs `pip install -e ".[local-stt]"`. `tiny`, `base` and `small` run on the CPU; `medium` and larger use an NVIDIA GPU when one is available. Install `.[local-stt-cuda]` for the CUDA 12 cuBLAS and cuDNN 9 libraries; without them they fall back to the CPU.
 
 ### Language model (`voice.turn_based.llm`)
 
@@ -124,6 +124,10 @@ Two ways to run the engineer's voice (`voice.strategy`):
 | `gemini` | Audio in, text out | `true` / `false` | `gemini-4-carbon`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.1-pro`, `gemini-3-flash-preview` |
 | `openai` | Text only | `false` / `false` | `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`, `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6-sol`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5`, `gpt-5.5-pro`, `gpt-5.4`, `gpt-5.4-pro`, `gpt-5.4-mini`, `gpt-5.2`, `gpt-5.2-pro` |
 | `openai` | Audio in, audio out | `true` / `true` | `gpt-audio-1.5` |
+| `ollama` | Text only | `false` / `false` | Any local model with tool calling (e.g. `qwen3:8b`); `model` is required |
+| `openrouter` | Text only | `false` / `false` | Any OpenRouter model slug with tool calling (e.g. `anthropic/claude-sonnet-4`); `model` is required |
+
+`ollama` and `openrouter` use the OpenAI-compatible Chat Completions API. Set their credentials under `voice.providers.ollama` (no key needed; `base_url` defaults to `http://localhost:11434/v1`) and `voice.providers.openrouter` (`api_key` required; `base_url` defaults to `https://openrouter.ai/api/v1`). Ollama's default context window is small, so raise `num_ctx` in a Modelfile or set the `OLLAMA_CONTEXT_LENGTH` server variable so the prompt, tools and history fit.
 
 ### Text-to-speech (`voice.turn_based.tts`)
 

@@ -18,8 +18,8 @@ const VOICE = section({
   realtime: section({ model: str({ choices: ["gemini-3.8-live", "gpt-realtime-2.1"] }), voice: str(),
                       session_max_age_s: { type: "float", nullable: false }, endpoint: str() }),
   turn_based: section({
-    stt: stage(["gemini", "local_whisper", "openai"]), history_stt: stage(["gemini"]),
-    llm: stage(["gemini", "openai"], false), tts: stage(["gemini", "piper"]),
+    stt: stage(["gemini", "faster_whisper", "openai"]), history_stt: stage(["gemini"]),
+    llm: stage(["gemini", "openai", "ollama", "openrouter"], false), tts: stage(["gemini", "piper"]),
     max_history_turns: { type: "int", nullable: false }, max_history_chars: { type: "int", nullable: false },
     keep_recent_turns: { type: "int", nullable: false }, pending_context_max_items: { type: "int", nullable: false },
     pending_context_ttl_s: { type: "float", nullable: false }, max_tool_rounds: { type: "int", nullable: false },
@@ -28,12 +28,12 @@ const VOICE = section({
 });
 
 const CATALOG = {
-  provider_names: { gemini: "Google Gemini", openai: "OpenAI", local_whisper: "Local Whisper", piper: "Piper" },
+  provider_names: { gemini: "Google Gemini", openai: "OpenAI", ollama: "Ollama (local)", openrouter: "OpenRouter", faster_whisper: "Faster Whisper", piper: "Piper" },
   voices: { gemini: ["Orus", "Kore"], openai: ["cedar"] },
   voice_docs: { gemini: "https://example.test/gemini-voices", openai: "https://example.test/openai-voices" },
   realtime_models: { gemini: ["gemini-3.8-live"], openai: ["gpt-realtime-2.1"] },
-  stt_models: { gemini: ["gemini-3.5-transcribe"], local_whisper: ["tiny"], openai: [] },
-  llm_models: { gemini: [{ model: "gemini-3.8-flash", accepts_audio: true, emits_audio: false }], openai: [] },
+  stt_models: { gemini: ["gemini-3.5-transcribe"], faster_whisper: ["tiny"], openai: [] },
+  llm_models: { gemini: [{ model: "gemini-3.8-flash", accepts_audio: true, emits_audio: false }], openai: [], ollama: [], openrouter: [] },
   tts_models: { gemini: ["gemini-3.8-flash-lite-tts"], piper: [] },
   defaults: { stt: { gemini: "gemini-3.5-transcribe" }, llm: { gemini: "gemini-3.8-flash" }, tts: { gemini: "gemini-3.8-flash-lite-tts" },
               voice: { gemini: "Orus" } },
@@ -80,8 +80,8 @@ describe("VoiceTab", () => {
     const [sttProvider] = await screen.findAllByDisplayValue("Google Gemini"); // names come with the catalog
     fireEvent.change(sttProvider, { target: { value: "" } });
     expect(set).toHaveBeenCalledWith("voice.turn_based.stt", null);
-    fireEvent.change(sttProvider, { target: { value: "local_whisper" } });
-    expect(set).toHaveBeenCalledWith("voice.turn_based.stt", { provider: "local_whisper", model: null });
+    fireEvent.change(sttProvider, { target: { value: "faster_whisper" } });
+    expect(set).toHaveBeenCalledWith("voice.turn_based.stt", { provider: "faster_whisper", model: null });
   });
 
   it("turn-based models are picked from a dropdown; the default option saves null", async () => {
@@ -98,5 +98,21 @@ describe("VoiceTab", () => {
     renderTab({ ...turnBased, turn_based: { ...turnBased.turn_based, stt: null,
       llm: { ...turnBased.turn_based.llm, accepts_audio: true } } });
     expect(screen.getByText("The language model hears you directly.")).toBeTruthy();
+  });
+
+  it("text-only LLM providers disable the audio checkboxes", async () => {
+    renderTab({ ...turnBased, turn_based: { ...turnBased.turn_based,
+      llm: { provider: "ollama", model: "qwen3:8b", accepts_audio: false, emits_audio: false } } });
+    await screen.findByPlaceholderText("Model name (required)");
+    const hears = screen.getByLabelText("Hears your voice directly") as HTMLInputElement;
+    const speaks = screen.getByLabelText("Speaks itself") as HTMLInputElement;
+    expect(hears.disabled).toBe(true);
+    expect(speaks.disabled).toBe(true);
+
+    renderTab(turnBased);
+    await waitFor(() => {
+      const geminiHears = screen.getAllByLabelText("Hears your voice directly")[1] as HTMLInputElement;
+      expect(geminiHears.disabled).toBe(false);
+    });
   });
 });

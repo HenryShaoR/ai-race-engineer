@@ -29,7 +29,9 @@ class Provider(StrEnum):
 
     GEMINI = "gemini"
     OPENAI = "openai"
-    LOCAL_WHISPER = "local_whisper"  # speech-to-text on this PC
+    OLLAMA = "ollama"
+    OPENROUTER = "openrouter"
+    FASTER_WHISPER = "faster_whisper"  # speech-to-text on this PC
     PIPER = "piper"  # text-to-speech on this PC
 
 
@@ -58,8 +60,9 @@ REALTIME_MODEL_TO_PROVIDER: dict[str, Provider] = {
     for provider, models in VALID_REALTIME_MODELS_BY_PROVIDER.items()
     for model in models
 }
-VALID_STT_PROVIDERS = frozenset({Provider.GEMINI, Provider.OPENAI, Provider.LOCAL_WHISPER})
-VALID_LLM_PROVIDERS = frozenset({Provider.GEMINI, Provider.OPENAI})
+VALID_STT_PROVIDERS = frozenset({Provider.GEMINI, Provider.OPENAI, Provider.FASTER_WHISPER})
+VALID_LLM_PROVIDERS = frozenset({Provider.GEMINI, Provider.OPENAI, Provider.OLLAMA, Provider.OPENROUTER})
+_NO_DEFAULT_MODEL_LLM_PROVIDERS = frozenset({Provider.OLLAMA, Provider.OPENROUTER})
 VALID_TTS_PROVIDERS = frozenset({Provider.GEMINI, Provider.PIPER})
 _VALID_LMU_SOURCES = frozenset({"builtin", "rf2_plugin"})
 _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
@@ -381,14 +384,21 @@ class ProviderCredentialsConfig:
 
 @dataclass
 class VoiceProvidersConfig:
-    """Shared provider credentials used across realtime and turn-based backends."""
+    """Shared provider credentials and endpoints used across realtime and turn-based backends."""
 
     gemini: ProviderCredentialsConfig = field(default_factory=ProviderCredentialsConfig)
     openai: ProviderCredentialsConfig = field(default_factory=ProviderCredentialsConfig)
+    ollama: ProviderCredentialsConfig = field(default_factory=ProviderCredentialsConfig)
+    openrouter: ProviderCredentialsConfig = field(default_factory=ProviderCredentialsConfig)
 
     def get(self, provider: Provider) -> ProviderCredentialsConfig:
-        """The API credentials of a cloud provider (Gemini or OpenAI)."""
-        creds = {Provider.GEMINI: self.gemini, Provider.OPENAI: self.openai}.get(provider)
+        """The API credentials of a configured provider (Gemini, OpenAI, Ollama, or OpenRouter)."""
+        creds = {
+            Provider.GEMINI: self.gemini,
+            Provider.OPENAI: self.openai,
+            Provider.OLLAMA: self.ollama,
+            Provider.OPENROUTER: self.openrouter,
+        }.get(provider)
         if creds is None:
             raise ValueError(f"Voice provider '{provider}' runs locally and has no API credentials")
         return creds
@@ -463,6 +473,14 @@ class TurnBasedLLMConfig:
 
     def validate(self) -> None:
         _one_of(self.provider, VALID_LLM_PROVIDERS, "voice.turn_based.llm.provider")
+        _check(
+            self.provider not in _NO_DEFAULT_MODEL_LLM_PROVIDERS or bool(self.model and self.model.strip()),
+            f"voice.turn_based.llm.model is required when provider is '{self.provider}'",
+        )
+        _check(
+            self.provider not in _NO_DEFAULT_MODEL_LLM_PROVIDERS or not (self.accepts_audio or self.emits_audio),
+            f"voice.turn_based.llm.accepts_audio/emits_audio are not supported for provider '{self.provider}' (text only)",
+        )
         _check(self.max_output_tokens is None or self.max_output_tokens > 0,
                "voice.turn_based.llm.max_output_tokens must be positive")
 

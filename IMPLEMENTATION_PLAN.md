@@ -606,8 +606,8 @@ voice:
     provider: openai            # or gemini
     model: "<model name>"
   turn_based:
-    stt:         { provider: local_whisper }      # or null for audio-in LLMs
-    history_stt: { provider: local_whisper, model: "<model name>" }  # local transcription for history/logs only; null if LLM returns input transcription
+    stt:         { provider: faster_whisper }      # or null for audio-in LLMs
+    history_stt: { provider: faster_whisper, model: "<model name>" }  # local transcription for history/logs only; null if LLM returns input transcription
     llm:         { provider: gemini, model: "<model name>", accepts_audio: false, emits_audio: false }
     tts:         { provider: piper }              # or null when the LLM emits audio
   audio:

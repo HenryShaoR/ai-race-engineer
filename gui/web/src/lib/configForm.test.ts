@@ -45,11 +45,11 @@ describe("config draft", () => {
     let draft = setValue(emptyDraft, `${stt}.model`, "tiny");
     draft = setValue(draft, stt, null);
     expect(toRequest(draft)).toEqual({ set: { [stt]: null }, unset: [] });
-    draft = setValue(draft, stt, { provider: "local_whisper" });
-    expect(shownValue(draft, {}, `${stt}.provider`, provider)).toBe("local_whisper");
+    draft = setValue(draft, stt, { provider: "faster_whisper" });
+    expect(shownValue(draft, {}, `${stt}.provider`, provider)).toBe("faster_whisper");
     expect(shownValue(draft, {}, `${stt}.model`, { type: "str", nullable: true })).toBeNull();
     draft = setValue(draft, `${stt}.model`, "small");
-    expect(toRequest(draft).set).toEqual({ [stt]: { provider: "local_whisper" }, [`${stt}.model`]: "small" });
+    expect(toRequest(draft).set).toEqual({ [stt]: { provider: "faster_whisper" }, [`${stt}.model`]: "small" });
   });
 
   it("knows which keys the file sets", () => {

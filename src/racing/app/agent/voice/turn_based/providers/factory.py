@@ -12,11 +12,13 @@ from racing.app.agent.voice.turn_based.pipeline import VoicePipeline
 from racing.app.agent.voice.turn_based.providers.http import SessionFactory
 from racing.app.agent.voice.turn_based.providers.llm import (
     GeminiLLMClient,
+    OllamaLLMClient,
     OpenAILLMClient,
+    OpenRouterLLMClient,
 )
 from racing.app.agent.voice.turn_based.providers.stt import (
+    FasterWhisperSTT,
     GeminiSTT,
-    LocalWhisperSTT,
     OpenAISTT,
 )
 from racing.app.agent.voice.turn_based.providers.tts import (
@@ -49,14 +51,14 @@ def _openai_stt(cfg: TurnBasedSTTConfig, providers: VoiceProvidersConfig, sessio
                      endpoint=cfg.endpoint, session_factory=session_factory)
 
 
-def _local_whisper_stt(cfg: TurnBasedSTTConfig, _providers: VoiceProvidersConfig, _sf: SessionFactory | None) -> STT:
-    return LocalWhisperSTT(model=cfg.model, language=cfg.language)
+def _faster_whisper_stt(cfg: TurnBasedSTTConfig, _providers: VoiceProvidersConfig, _sf: SessionFactory | None) -> STT:
+    return FasterWhisperSTT(model=cfg.model, language=cfg.language)
 
 
 _STT_BUILDERS: dict[Provider, Callable[[TurnBasedSTTConfig, VoiceProvidersConfig, SessionFactory | None], STT]] = {
     Provider.GEMINI: _gemini_stt,
     Provider.OPENAI: _openai_stt,
-    Provider.LOCAL_WHISPER: _local_whisper_stt,
+    Provider.FASTER_WHISPER: _faster_whisper_stt,
 }
 
 
@@ -113,9 +115,51 @@ def _openai_llm(
     )
 
 
+def _validate_text_only_llm(llm_cfg: TurnBasedLLMConfig) -> str:
+    if llm_cfg.accepts_audio or llm_cfg.emits_audio:
+        raise ValueError(
+            f"voice.turn_based.llm.accepts_audio/emits_audio are not supported for provider '{llm_cfg.provider}' (text only)"
+        )
+    if not llm_cfg.model or not llm_cfg.model.strip():
+        raise ValueError(f"voice.turn_based.llm.model is required when provider is '{llm_cfg.provider}'")
+    return llm_cfg.model
+
+
+def _ollama_llm(
+    llm_cfg: TurnBasedLLMConfig, creds: ProviderCredentialsConfig, session_factory: SessionFactory | None
+) -> LLMClient:
+    model = _validate_text_only_llm(llm_cfg)
+    return OllamaLLMClient(
+        api_key=creds.api_key,
+        model=model,
+        temperature=llm_cfg.temperature,
+        max_output_tokens=llm_cfg.max_output_tokens,
+        base_url=creds.base_url,
+        endpoint=llm_cfg.endpoint,
+        session_factory=session_factory,
+    )
+
+
+def _openrouter_llm(
+    llm_cfg: TurnBasedLLMConfig, creds: ProviderCredentialsConfig, session_factory: SessionFactory | None
+) -> LLMClient:
+    model = _validate_text_only_llm(llm_cfg)
+    return OpenRouterLLMClient(
+        api_key=creds.api_key,
+        model=model,
+        temperature=llm_cfg.temperature,
+        max_output_tokens=llm_cfg.max_output_tokens,
+        base_url=creds.base_url,
+        endpoint=llm_cfg.endpoint,
+        session_factory=session_factory,
+    )
+
+
 _LLM_BUILDERS: dict[Provider, Callable[[TurnBasedLLMConfig, ProviderCredentialsConfig, SessionFactory | None], LLMClient]] = {
     Provider.GEMINI: _gemini_llm,
     Provider.OPENAI: _openai_llm,
+    Provider.OLLAMA: _ollama_llm,
+    Provider.OPENROUTER: _openrouter_llm,
 }
 
 

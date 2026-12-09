@@ -68,6 +68,14 @@ voice:
       api_key: null
       # Optional OpenAI REST base URL override (null uses api.openai.com/v1)
       base_url: null
+    ollama:
+      # Optional OpenAI-compatible base URL override
+      base_url: null
+    openrouter:
+      # OpenRouter API key (required when turn_based.llm.provider is openrouter)
+      api_key: null
+      # Optional base URL override
+      base_url: null
 
   push_to_talk:
     # Input source: keyboard | wheel | both | none (always-on; requires strategy: realtime)
@@ -109,7 +117,7 @@ voice:
 
   turn_based:
     # Speech-to-text stage (required when llm.accepts_audio is false; set to null when true)
-    # Providers: gemini | openai | local_whisper (see README.md for supported models)
+    # Providers: gemini | openai | faster_whisper (see README.md for supported models)
     stt:
       provider: gemini
       model: gemini-3.5-transcribe

@@ -7,6 +7,8 @@ import { api } from "../lib/api";
 import { isSection, type LeafNode, type SchemaNode, type SectionNode, shownValue } from "../lib/configForm";
 import { Field, Section, useForm } from "./SchemaForm";
 
+const TEXT_ONLY_LLM_PROVIDERS = new Set(["ollama", "openrouter"]);
+
 export interface VoiceCatalog {
   provider_names: Record<string, string>;
   voices: Record<string, string[]>;
@@ -182,6 +184,7 @@ function PipelineSettings({ root, catalog }: { root: SectionNode; catalog: Voice
   const caps = catalog?.llm_models[llmProvider]?.find((m) => m.model === llmModel);
   const hears = value("voice.turn_based.llm.accepts_audio") === true;
   const speaks = value("voice.turn_based.llm.emits_audio") === true;
+  const textOnly = TEXT_ONLY_LLM_PROVIDERS.has(llmProvider);
   const modelField = (stage: Stage, provider: string, options: string[]) => (
     <Field path={`voice.turn_based.${stage}.model`} node={leaf(stage, "model")}>
       {options.length ? (
@@ -191,7 +194,7 @@ function PipelineSettings({ root, catalog }: { root: SectionNode; catalog: Voice
       ) : (
         // No list to pick from (Piper takes a path to a local .onnx voice).
         <Suggest value={value(`voice.turn_based.${stage}.model`)} options={[]}
-                 placeholder={provider === "piper" ? "path\\to\\voice.onnx" : "Provider default"}
+                 placeholder={provider === "piper" ? "path\\to\\voice.onnx" : TEXT_ONLY_LLM_PROVIDERS.has(provider) && stage === "llm" ? "Model name (required)" : "Provider default"}
                  onChange={(v) => set(`voice.turn_based.${stage}.model`, v)} />
       )}
     </Field>
@@ -224,11 +227,15 @@ function PipelineSettings({ root, catalog }: { root: SectionNode; catalog: Voice
             <>
               {modelField("llm", provider, (catalog?.llm_models[provider] ?? []).map((m) => m.model))}
               <Field path="voice.turn_based.llm.accepts_audio" node={leaf("llm", "accepts_audio")}>
-                <label><input type="checkbox" checked={hears} disabled={caps ? !caps.accepts_audio && !hears : false}
+                <label><input type="checkbox" checked={hears}
+                              disabled={textOnly ? !hears : caps ? !caps.accepts_audio && !hears : false}
+                              title={textOnly ? "Not supported by this provider (text only)" : undefined}
                               onChange={(e) => set("voice.turn_based.llm.accepts_audio", e.target.checked)} /> Hears your voice directly</label>
               </Field>
               <Field path="voice.turn_based.llm.emits_audio" node={leaf("llm", "emits_audio")}>
-                <label><input type="checkbox" checked={speaks} disabled={caps ? !caps.emits_audio && !speaks : false}
+                <label><input type="checkbox" checked={speaks}
+                              disabled={textOnly ? !speaks : caps ? !caps.emits_audio && !speaks : false}
+                              title={textOnly ? "Not supported by this provider (text only)" : undefined}
                               onChange={(e) => set("voice.turn_based.llm.emits_audio", e.target.checked)} /> Speaks itself</label>
               </Field>
               {speaks ? voiceField("llm", provider) : null}
